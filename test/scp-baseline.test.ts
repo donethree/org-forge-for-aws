@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { BASELINE_LEAVE_CLOSE_SCP, decideScpStrategy, findAdoptedPolicyId } from '../lib/policies/scp-baseline.js';
 
 test('baseline denies leave and self-close only', () => {
@@ -30,4 +30,17 @@ test('finds adopted policy ID', () => {
       { Name: 'DefaultSecurityControls', Id: 'p-def' },
     ]),
   ).toBe('p-def');
+});
+
+test('lists all policy pages', async () => {
+  const { listOrganizationPolicies } = await import('../lib/policies/scp-baseline.js');
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce({ Policies: [{ Name: 'A', Id: '1' }], NextToken: 't' })
+    .mockResolvedValueOnce({ Policies: [{ Name: 'B', Id: '2' }] });
+  await expect(listOrganizationPolicies({ send } as never)).resolves.toEqual([
+    { Name: 'A', Id: '1' },
+    { Name: 'B', Id: '2' },
+  ]);
+  expect(send).toHaveBeenCalledTimes(2);
 });
