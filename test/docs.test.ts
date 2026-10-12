@@ -1,0 +1,34 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { expect, test } from 'vitest';
+
+function doc(path: string): string {
+  expect(existsSync(path), `${path} exists`).toBe(true);
+  return readFileSync(path, 'utf8');
+}
+
+test('docs cover manual steps, costs, and recovery', () => {
+  const readme = doc('README.md');
+  for (const required of [
+    'root MFA',
+    'ALL features',
+    'Identity Center',
+    'registrar',
+    'Control Tower',
+    'org-forge:preflight',
+    'org-forge:retire-account',
+  ]) {
+    expect(readme, `README names ${required}`).toContain(required);
+  }
+  const quickstart = doc('docs/QUICKSTART.md');
+  for (const required of ['organization.config', 'config:check', 'preflight', 'bootstrap', 'first project']) {
+    expect(quickstart, `QUICKSTART names ${required}`).toContain(required);
+  }
+  const architecture = doc('docs/ARCHITECTURE.md');
+  for (const required of ['org-infra', 'source', 'GitOps', 'trust']) {
+    expect(architecture, `ARCHITECTURE names ${required}`).toContain(required);
+  }
+  const recovery = doc('docs/RECOVERY.md');
+  for (const required of ['ROLLBACK', 'placeholder', '90-day', 'wrong account']) {
+    expect(recovery, `RECOVERY names ${required}`).toContain(required);
+  }
+});
