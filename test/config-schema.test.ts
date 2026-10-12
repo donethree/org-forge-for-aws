@@ -1,0 +1,90 @@
+import { expect, test } from 'vitest';
+import { assertStableKeys, validateOrganizationConfig } from '../lib/config/schema.js';
+import example from '../config/organization.config.example.js';
+
+function betaProdConfig(overrides: Record<string, unknown> = {}) {
+  return {
+    organizationName: 'example-org',
+    homeRegion: 'us-west-2',
+    accountEmail: { domain: 'example.com', localPartPrefix: 'aws' },
+    foundation: {
+      orgInfra: { accountName: 'org-infra' },
+      source: { accountName: 'source' },
+      dns: { accountName: 'dns', enabled: true },
+      images: { accountName: 'images', enabled: true },
+    },
+    identity: {
+      enabled: true,
+      identitySource: 'identity-center-directory',
+      groups: ['OrgAdmins'],
+      permissionSets: { PlatformOperator: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/ReadOnlyAccess'] } },
+      delegatedAdminAccount: 'org-infra',
+    },
+    dns: { parentDomains: ['example.com'], autoDelegateProjectZones: true },
+    security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal' },
+    projects: [
+      {
+        key: 'payments',
+        repository: 'payments',
+        environments: {
+          beta: { accountName: 'payments-beta', enabled: true, email: 'aws+payments-beta@example.com', dns: { mode: 'shared', parentDomain: 'example.com' } },
+          prod: { accountName: 'payments-prod', enabled: true, email: 'aws+payments-prod@example.com', dns: { mode: 'shared', parentDomain: 'example.com' } },
+        },
+        pipeline: { requireProductionApproval: true },
+      },
+    ],
+    ...overrides,
+  };
+}
+
+test('valid example passes', () => {
+  expect(() => validateOrganizationConfig(example)).not.toThrow();
+});
+
+test('duplicate project keys fail', () => {
+  const cfg = betaProdConfig() as { projects: unknown[] };
+  cfg.projects = [...cfg.projects, (cfg.projects[0] as Record<string, unknown>)];
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/duplicate project key/i);
+});
+
+test('duplicate emails fail', () => {
+  const cfg = betaProdConfig() as any;
+  cfg.projects[0].environments.prod.email = 'aws+payments-beta@example.com';
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/duplicate email/i);
+});
+
+test('delegated DNS without parent fails', () => {
+  const cfg = betaProdConfig() as any;
+  cfg.projects[0].environments.beta.dns = { mode: 'delegated' };
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/parentDomain/i);
+});
+
+test('prod without approval contract fails', () => {
+  const cfg = betaProdConfig() as any;
+  cfg.projects[0].pipeline.requireProductionApproval = false;
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/approval/i);
+});
+
+test('unknown fields rejected', () => {
+  const cfg = { ...betaProdConfig(), somedayFeature: true };
+  expect(() => validateOrganizationConfig(cfg)).toThrow();
+});
+
+test('plus-address email passes only as literal', () => {
+  const cfg = betaProdConfig() as any;
+  cfg.projects[0].environments.beta.email = 'aws+payments-beta@example.com';
+  expect(() => validateOrganizationConfig(cfg)).not.toThrow();
+});
+
+test('key rename detected', () => {
+  expect(() => assertStableKeys([{ key: 'a', envs: [] }], [{ key: 'b', envs: [] }])).toThrow(/migration/i);
+});
+
+test('account rename detected', () => {
+  expect(() =>
+    assertStableKeys(
+      [{ key: 'a', envs: [{ env: 'beta', accountName: 'a-beta' }] }],
+      [{ key: 'a', envs: [{ env: 'beta', accountName: 'a-beta2' }] }],
+    ),
+  ).toThrow(/migration/i);
+});
