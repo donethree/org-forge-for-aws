@@ -42,7 +42,19 @@ export class OrganizationPipelineStack extends cdk.Stack {
     artifacts.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
 
     const validate = new codebuild.Project(this, 'OrgForgeValidate', {
-      description: 'Validate organization config and synthesize',
+      description: 'Validate organization config and synthesize (checks only, no mutations)',
+      environment: { buildImage: codebuild.LinuxBuildImage.STANDARD_7_0 },
+      buildSpec: codebuild.BuildSpec.fromObject({
+        version: '0.2',
+        phases: {
+          install: { commands: ['pnpm install'] },
+          build: { commands: ['pnpm config:check', 'pnpm synth'] },
+        },
+      }),
+    });
+
+    const deployBuild = new codebuild.Project(this, 'OrgForgeDeploy', {
+      description: 'Deploy approved organization changes (phase-2 loop)',
       environment: { buildImage: codebuild.LinuxBuildImage.STANDARD_7_0 },
       buildSpec: codebuild.BuildSpec.fromObject({
         version: '0.2',
@@ -89,6 +101,29 @@ export class OrganizationPipelineStack extends cdk.Stack {
               actionTypeId: { category: 'Build', owner: 'AWS', provider: 'CodeBuild', version: '1' },
               configuration: { ProjectName: validate.projectName },
               inputArtifacts: [{ name: 'SourceOutput' }],
+              outputArtifacts: [{ name: 'ValidateOutput' }],
+              runOrder: 1,
+            },
+          ],
+        },
+        {
+          name: 'Approval',
+          actions: [
+            {
+              name: 'ApproveDeploy',
+              actionTypeId: { category: 'Approval', owner: 'AWS', provider: 'Manual', version: '1' },
+              runOrder: 1,
+            },
+          ],
+        },
+        {
+          name: 'Deploy',
+          actions: [
+            {
+              name: 'Deploy',
+              actionTypeId: { category: 'Build', owner: 'AWS', provider: 'CodeBuild', version: '1' },
+              configuration: { ProjectName: deployBuild.projectName },
+              inputArtifacts: [{ name: 'ValidateOutput' }],
               runOrder: 1,
             },
           ],
@@ -137,8 +172,8 @@ export class OrganizationPipelineStack extends cdk.Stack {
 
     const deployRole = new iam.Role(this, 'OrgForgePipelineDeployRole', {
       roleName: 'OrgForgePipelineDeployRole',
-      assumedBy: new iam.ArnPrincipal(validate.role!.roleArn),
-      description: 'Assumed by the validate build to deploy approved management stacks',
+      assumedBy: new iam.ArnPrincipal(deployBuild.role!.roleArn),
+      description: 'Assumed by the deploy build to deploy approved management stacks',
     });
 
     new cdk.CfnOutput(this, 'OrgForgePipelineDeployRoleArn', {

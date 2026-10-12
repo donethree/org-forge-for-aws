@@ -48,14 +48,35 @@ test('source confined, bus locked to source account, deploy role exported', () =
   t.hasOutput('OrgForgePipelineDeployRoleArn', {});
 
   const projects = Object.values(t.findResources('AWS::CodeBuild::Project')) as any[];
-  const buildspec = JSON.stringify(projects[0].Properties.Source.BuildSpec);
-  expect(buildspec).toContain('bin/phase2.ts');
+  const specs = projects.map((p) => JSON.stringify(p.Properties.Source.BuildSpec));
+  expect(specs.some((s) => s.includes('config:check') && s.includes('pnpm synth'))).toBe(true);
+  expect(specs.some((s) => s.includes('bin/phase2.ts'))).toBe(true);
+  expect(specs.filter((s) => s.includes('bin/phase2.ts'))).toHaveLength(1);
 });
 
 test('pipeline has a fixed name for handoff', () => {
   const t = synth();
   const pipelines = Object.values(t.findResources('AWS::CodePipeline::Pipeline')) as any[];
   expect(pipelines[0].Properties.Name).toBe('OrgForgeOrganizationPipeline');
+});
+
+test('deploy follows approval follows validate', () => {
+  const t = synth();
+  const pipelines = Object.values(t.findResources('AWS::CodePipeline::Pipeline')) as any[];
+  const stages = pipelines[0].Properties.Stages as any[];
+  expect(stages.map((s: any) => s.Name)).toEqual(['Source', 'Validate', 'Approval', 'Deploy']);
+  const byName = Object.fromEntries(stages.map((s: any) => [s.Name, s]));
+  expect(byName['Validate'].Actions[0].ActionTypeId.Provider).toBe('CodeBuild');
+  expect(byName['Validate'].Actions[0].OutputArtifacts).toEqual([{ Name: 'ValidateOutput' }]);
+  expect(byName['Approval'].Actions[0].ActionTypeId).toEqual({ Category: 'Approval', Owner: 'AWS', Provider: 'Manual', Version: '1' });
+  expect(byName['Approval'].Actions[0].InputArtifacts ?? []).toEqual([]);
+  const deploy = byName['Deploy'].Actions[0];
+  expect(deploy.ActionTypeId.Provider).toBe('CodeBuild');
+  expect(deploy.InputArtifacts).toEqual([{ Name: 'ValidateOutput' }]);
+  const projects = Object.values(t.findResources('AWS::CodeBuild::Project')) as any[];
+  const deployProject = projects.find((p) => JSON.stringify(p.Properties.Source.BuildSpec).includes('bin/phase2.ts'));
+  expect(deployProject).toBeTruthy();
+  expect(JSON.stringify(deploy.Configuration)).toContain('OrgForgeDeploy');
 });
 
 test('trigger targets pipeline ARN via events-dedicated role', () => {
