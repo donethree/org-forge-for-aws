@@ -50,6 +50,14 @@ test('exactly one group source required', () => {
   expect(() => synth({ groups: ['A'], groupIds: { A: 'g-1' } })).toThrow(/exactly one/i);
 });
 
+test('delegated mode emits group ID outputs', () => {
+  const t = synth({
+    groups: ['OrgAdmins'],
+    assignments: [],
+  });
+  t.hasOutput('GroupIdOrgAdmins', {});
+});
+
 test('unknown group or set in assignments fails', () => {
   expect(() =>
     synth({ groups: ['OrgAdmins'], assignments: [{ group: 'Nope', permissionSet: 'PlatformOperator', targetAccountId: '1' }] }),

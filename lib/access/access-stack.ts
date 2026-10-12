@@ -45,6 +45,7 @@ export class OrgForgeAccessStack extends cdk.Stack {
         displayName: name,
       });
       groupRefs[name] = group.ref;
+      new cdk.CfnOutput(this, `GroupId${stableId(name)}`, { value: group.attrGroupId });
     }
     for (const [name, groupId] of Object.entries(props.groupIds ?? {})) {
       groupRefs[name] = groupId;
