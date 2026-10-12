@@ -1,0 +1,83 @@
+import { App } from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
+import { expect, test } from 'vitest';
+import { AppReposStack } from '../lib/source/app-repos-stack.js';
+import { OrgForgeProjectPipelineStack } from '../lib/infrastructure/project-pipeline-stack.js';
+import type { ProjectConfig } from '../lib/config/schema.js';
+
+function project(overrides: Record<string, unknown> = {}): ProjectConfig {
+  return {
+    key: 'payments',
+    repository: 'payments',
+    environments: {
+      beta: { accountName: 'payments-beta', enabled: true, email: 'aws+b@example.com' },
+      prod: { accountName: 'payments-prod', enabled: true, email: 'aws+p@example.com', deployRegions: ['us-west-2', 'eu-west-1'] },
+    },
+    pipeline: { requireProductionApproval: true },
+    ...overrides,
+  } as ProjectConfig;
+}
+
+function synthRepos(projects: { key: string; repository: string | false }[]) {
+  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
+  const stack = new AppReposStack(app, 'R', { projects, orgInfraAccountId: '222222222222', env: { account: '333333333333', region: 'us-west-2' } });
+  return Template.fromStack(stack);
+}
+
+function synthPipeline(p: ProjectConfig) {
+  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
+  const stack = new OrgForgeProjectPipelineStack(app, 'P', {
+    project: p,
+    homeRegion: 'us-west-2',
+    accountIds: { beta: '666666666666', prod: '777777777777' },
+    appRepositoryName: 'payments',
+    appRepositoryArn: 'arn:aws:codecommit:us-west-2:333333333333:payments',
+    appGitReadRoleArn: 'arn:aws:iam::333333333333:role/AppGitReadRolePayments',
+    env: { account: '222222222222', region: 'us-west-2' },
+  });
+  return Template.fromStack(stack);
+}
+
+test('app repos retained, organization name rejected', () => {
+  const t = synthRepos([
+    { key: 'payments', repository: 'payments' },
+    { key: 'analytics', repository: false },
+  ]);
+  const repos = Object.values(t.findResources('AWS::CodeCommit::Repository')) as any[];
+  expect(repos).toHaveLength(1);
+  expect(repos[0].DeletionPolicy).toBe('Retain');
+  expect(repos[0].Properties.RepositoryName).toBe('payments');
+  expect(() => synthRepos([{ key: 'x', repository: 'organization' }])).toThrow(/organization/i);
+});
+
+test('pipeline stages beta, approval, prod with regions', () => {
+  const t = synthPipeline(project());
+  const pipelines = Object.values(t.findResources('AWS::CodePipeline::Pipeline')) as any[];
+  expect(pipelines).toHaveLength(1);
+  const stages = pipelines[0].Properties.Stages.map((s: any) => s.Name);
+  expect(stages).toEqual(['Source', 'Beta', 'Approval', 'ProdUsWest2', 'ProdEuWest1']);
+  const projects = Object.values(t.findResources('AWS::CodeBuild::Project')) as any[];
+  const prodProjects = projects.filter((p) => JSON.stringify(p).includes('777777777777'));
+  expect(prodProjects.length).toBeGreaterThanOrEqual(2);
+
+  const noApproval = { ...project(), pipeline: { requireProductionApproval: false } };
+  const stages2 = (Object.values(synthPipeline(noApproval).findResources('AWS::CodePipeline::Pipeline')) as any[])[0].Properties.Stages.map((s: any) => s.Name);
+  expect(stages2).toEqual(['Source', 'Beta', 'ProdUsWest2', 'ProdEuWest1']);
+});
+
+test('deploy actions assume member roles only', () => {
+  const t = synthPipeline(project());
+  const json = JSON.stringify(t.toJSON());
+  expect(json).toContain('arn:aws:iam::666666666666:role/OrgForgeMemberDeployRole');
+  expect(json).toContain('arn:aws:iam::777777777777:role/OrgForgeMemberDeployRole');
+  expect(json).not.toContain('EnvironmentReadOnly');
+  expect(json).not.toContain('OrganizationAdmin');
+});
+
+test('pipeline source uses the app read role', () => {
+  const t = synthPipeline(project());
+  const pipelines = Object.values(t.findResources('AWS::CodePipeline::Pipeline')) as any[];
+  const source = pipelines[0].Properties.Stages.find((s: any) => s.Name === 'Source').Actions[0];
+  expect(source.Configuration.RepositoryName).toBe('payments');
+  expect(source.RoleArn).toBe('arn:aws:iam::333333333333:role/AppGitReadRolePayments');
+});
