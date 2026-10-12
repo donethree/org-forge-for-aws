@@ -49,7 +49,7 @@ test('source confined, bus locked to source account, deploy role exported', () =
 
   const projects = Object.values(t.findResources('AWS::CodeBuild::Project')) as any[];
   const buildspec = JSON.stringify(projects[0].Properties.Source.BuildSpec);
-  expect(buildspec).toContain('config:check');
+  expect(buildspec).toContain('bin/phase2.ts');
 });
 
 test('pipeline has a fixed name for handoff', () => {

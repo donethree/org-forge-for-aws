@@ -48,7 +48,7 @@ export class OrganizationPipelineStack extends cdk.Stack {
         version: '0.2',
         phases: {
           install: { commands: ['pnpm install'] },
-          build: { commands: ['pnpm config:check', 'pnpm synth'] },
+          build: { commands: ['npx tsx bin/phase2.ts'] },
         },
       }),
     });

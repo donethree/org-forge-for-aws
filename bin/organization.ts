@@ -4,6 +4,7 @@ import config from '../config/organization.config.js';
 import { resolveConfig, selectRootId } from '../lib/config/generate.js';
 import { OrganizationPipelineStack } from '../lib/infrastructure/organization-pipeline-stack.js';
 import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
+import { MemberBaselineStack } from '../lib/members/member-baseline-stack.js';
 import { SourceInfrastructureStack } from '../lib/source/source-infrastructure-stack.js';
 
 const app = new cdk.App();
@@ -34,5 +35,8 @@ new OrganizationPipelineStack(app, 'OrganizationPipelineStack', {
   gitReadRoleArn: `arn:aws:iam::${sourceId}:role/OrgForgeGitReadRole`,
   repositoryArn: `arn:aws:codecommit:${homeRegion}:${sourceId}:organization`,
   sourceAccountId: sourceId,
+});
+new MemberBaselineStack(app, 'MemberBaselineStack', {
+  orgInfraAccountId: orgInfraId,
 });
 app.synth();
