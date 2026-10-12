@@ -13,6 +13,8 @@ export interface CentralDomainStackProps extends cdk.StackProps {
   delegations?: DnsDelegation[];
   /** Exact child role ARNs keyed by zoneName; falls back to account trust when absent. */
   childRoleArns?: Record<string, string>;
+  /** Top-level alias records (record must live in one of the parent domains). */
+  aliases?: { recordName: string; targetDnsName: string }[];
 }
 
 export const CENTRAL_DOMAIN_STACK = 'CentralDomainStack';
@@ -55,6 +57,18 @@ export class CentralDomainStack extends cdk.Stack {
       });
       parents.get(parentDomain)!.grantDelegation(role, { delegatedZoneNames: [delegation.zoneName] });
       new cdk.CfnOutput(this, `${delegation.roleName}Arn`, { value: role.roleArn });
+    }
+    for (const alias of props.aliases ?? []) {
+      const parentDomain = [...parents.keys()].find((d) => alias.recordName === d || alias.recordName.endsWith(`.${d}`));
+      if (!parentDomain) {
+        throw new Error(`alias ${alias.recordName} is not inside any parent domain`);
+      }
+      const record = new route53.ARecord(this, `Alias${stableId(alias.recordName)}`, {
+        zone: parents.get(parentDomain)!,
+        recordName: alias.recordName,
+        target: route53.RecordTarget.fromValues(alias.targetDnsName),
+      });
+      (record.node.defaultChild as route53.CfnRecordSet).applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
     }
   }
 }

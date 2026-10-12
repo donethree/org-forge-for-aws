@@ -52,6 +52,14 @@ test('parent zone IDs exported per domain', () => {
   t.hasOutput('ParentZoneExampleComId', {});
 });
 
+test('central creates retained alias records', () => {
+  const t = synth({ delegations: [], aliases: [{ recordName: 'example.example.com', targetDnsName: 'd123.cloudfront.net' }] });
+  const records = Object.values(t.findResources('AWS::Route53::RecordSet')) as any[];
+  const alias = records.find((r) => JSON.stringify(r.Properties).includes('d123.cloudfront.net'));
+  expect(alias).toBeTruthy();
+  expect(alias.DeletionPolicy).toBe('Retain');
+});
+
 test('delegation trusts exact child role when given', () => {
   const legacyTemplate = synth({ delegations: [betaDelegation] });
   const roles = legacyTemplate.findResources('AWS::IAM::Role');

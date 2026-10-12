@@ -11,9 +11,15 @@ export interface DnsChildPlan {
   zoneName: string;
   parentDomain: string;
 }
+export interface DnsAliasPlan {
+  recordName: string;
+  targetDnsName: string;
+}
 export interface DnsDeployPlan {
   central: { parentDomains: string[]; delegations: DnsDelegationPlan[] } | null;
   children: DnsChildPlan[];
+  aliases: DnsAliasPlan[];
+  warnings: string[];
 }
 
 const pascal = (value: string) =>
@@ -57,7 +63,25 @@ export function planDnsDeploys(input: { config: OrganizationConfig; generated: G
     }
   }
   if (config.dns.parentDomains.length === 0 || delegations.length === 0) {
-    return { central: null, children: [] };
+    return { central: null, children: [], ...aliasesFor(config) };
   }
-  return { central: { parentDomains: config.dns.parentDomains, delegations }, children };
+  return { central: { parentDomains: config.dns.parentDomains, delegations }, children, ...aliasesFor(config, new Set(delegations.map((d) => d.zoneName))) };
+}
+
+function aliasesFor(config: OrganizationConfig, delegatedZones: Set<string> = new Set()): { aliases: DnsAliasPlan[]; warnings: string[] } {
+  const aliases: DnsAliasPlan[] = [];
+  const warnings: string[] = [];
+  for (const project of config.projects) {
+    const alias = project.dns?.topLevelAlias;
+    if (!alias) continue;
+    if (delegatedZones.has(alias.record)) {
+      throw new Error(`project ${project.key}: alias ${alias.record} collides with a delegated zone name`);
+    }
+    if (!alias.target) {
+      warnings.push(`project ${project.key}: alias ${alias.record} has no target endpoint — skipping until target is set`);
+      continue;
+    }
+    aliases.push({ recordName: alias.record, targetDnsName: alias.target });
+  }
+  return { aliases, warnings };
 }

@@ -47,7 +47,7 @@ export const ProjectConfig = z
     dns: z
       .object({
         topLevelAlias: z
-          .object({ record: z.string().min(1), targetEnv: z.enum(['beta', 'prod']) })
+          .object({ record: z.string().min(1), targetEnv: z.enum(['beta', 'prod']), target: z.string().min(1).optional() })
           .strict()
           .optional(),
       })

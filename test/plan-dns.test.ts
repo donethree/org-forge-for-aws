@@ -55,3 +55,26 @@ test('delegated without configured parent fails', () => {
   cfg.projects[0].environments.beta.dns = { mode: 'delegated', parentDomain: 'other.com' };
   expect(() => planDnsDeploys({ config: validateOrganizationConfig(cfg), generated: generated() })).toThrow(/parentDomains|parent/i);
 });
+
+test('alias without target warns and skips', () => {
+  const cfg = JSON.parse(JSON.stringify(example));
+  cfg.projects[0].dns = { topLevelAlias: { record: 'example.example.com', targetEnv: 'prod' } };
+  const plan = planDnsDeploys({ config: validateOrganizationConfig(cfg), generated: generated() });
+  expect(plan.aliases).toEqual([]);
+  expect(plan.warnings.join('\n')).toMatch(/target/i);
+});
+
+test('alias with target is emitted', () => {
+  const cfg = JSON.parse(JSON.stringify(example));
+  cfg.projects[0].dns = { topLevelAlias: { record: 'example.example.com', targetEnv: 'prod', target: 'd123.cloudfront.net' } };
+  const plan = planDnsDeploys({ config: validateOrganizationConfig(cfg), generated: generated() });
+  expect(plan.aliases).toEqual([{ recordName: 'example.example.com', targetDnsName: 'd123.cloudfront.net' }]);
+  expect(plan.warnings).toEqual([]);
+});
+
+test('alias colliding with delegation fails', () => {
+  const cfg = JSON.parse(JSON.stringify(example));
+  cfg.projects[0].environments.beta.dns = { mode: 'delegated', parentDomain: 'example.com' };
+  cfg.projects[0].dns = { topLevelAlias: { record: 'beta.example.example.com', targetEnv: 'prod', target: 'd123.cloudfront.net' } };
+  expect(() => planDnsDeploys({ config: validateOrganizationConfig(cfg), generated: generated() })).toThrow(/collid|delegat/i);
+});

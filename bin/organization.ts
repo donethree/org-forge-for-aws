@@ -72,12 +72,16 @@ if (discovered) {
 
   const dnsPlan = planDnsDeploys({ config: resolved.input, generated: discovered });
   if (dnsPlan.central && discovered.accountIds.dns) {
+    for (const warning of dnsPlan.warnings) {
+      console.warn(`warning: ${warning}`);
+    }
     new CentralDomainStack(app, 'CentralDomainStack', {
       parentDomains: dnsPlan.central.parentDomains,
       delegations: dnsPlan.central.delegations,
       childRoleArns: Object.fromEntries(
         dnsPlan.central.delegations.map((d) => [d.zoneName, `arn:aws:iam::${d.childAccountId}:role/OrgForgeMemberDeployRole`]),
       ),
+      aliases: dnsPlan.aliases,
     });
     for (const child of dnsPlan.children) {
       const envLabel = child.zoneName.split('.')[0];
