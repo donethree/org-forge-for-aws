@@ -54,6 +54,23 @@ test('selectRootId uses the discovered root', () => {
   expect(selectRootId(validGenerated()).usedPlaceholder).toBe(false);
 });
 
+test('writeDiscoveredGenerated writes parseable pre-deploy file', async () => {
+  const { mkdtempSync, readFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { writeDiscoveredGenerated } = await import('../lib/config/generate.js');
+  const file = join(mkdtempSync(join(tmpdir(), 'org-forge-disc-')), 'organization.generated.ts');
+  const written = writeDiscoveredGenerated(file, {
+    managementAccountId: '111111111111',
+    organizationId: 'o-x',
+    rootId: 'r-ab12',
+    homeRegion: 'us-west-2',
+  });
+  expect(written.rootId).toBe('r-ab12');
+  expect(written.accountIds.orgInfra).toBe('');
+  expect(readFileSync(file, 'utf8')).toContain('r-ab12');
+});
+
 test('selectRootId falls back loudly on missing or empty root', () => {
   for (const g of [null, generatedPlaceholder]) {
     const selected = selectRootId(g as never);

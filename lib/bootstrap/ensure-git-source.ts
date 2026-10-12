@@ -7,6 +7,15 @@ export interface EnsureGitSourceInput {
   trackingBranch?: string;
 }
 
+/** Stage + commit the regenerated file so the seed push carries fresh IDs. */
+export async function commitGeneratedFile(
+  deps: { run: typeof runCommand },
+  input: { workdir: string; path?: string },
+): Promise<void> {
+  const file = input.path ?? 'config/organization.generated.ts';
+  await deps.run('git', ['-C', input.workdir, 'add', file], {});
+  await deps.run('git', ['-C', input.workdir, 'commit', '-m', 'chore: refresh organization.generated.ts from AWS'], {});
+}
 /** Seed the organization repo. Refuses foreign history; never force-pushes. */
 export async function ensureInitialGitRevision(
   deps: { run: typeof runCommand },

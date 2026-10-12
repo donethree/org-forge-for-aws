@@ -36,6 +36,22 @@ export interface FoundationIds {
 
 const TEMPLATE_FILE = 'OrgForgeBootstrapStack.template.json';
 
+/** Describe-or-absent: real CloudFormation throws ValidationError for missing stacks. */
+export async function describeStackOrNull(
+  cfn: Pick<CfnClient, 'describeStacks'>,
+  stackName: string,
+): Promise<StackSummary | null> {
+  try {
+    const { Stacks = [] } = await cfn.describeStacks({ StackName: stackName });
+    return Stacks[0] ?? null;
+  } catch (error) {
+    if ((error as { name?: string })?.name === 'ValidationError' && /does not exist/i.test((error as Error)?.message ?? '')) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 function readTemplate(synthDir: string): string {
   return readFileSync(join(synthDir, TEMPLATE_FILE), 'utf8');
 }
@@ -66,8 +82,7 @@ export async function ensureManagementStack(deps: EnsureStackDeps, input: Ensure
   await run('pnpm', ['synth', stackName], {});
   const templateBody = readTemplate(synthDir);
 
-  const { Stacks = [] } = await cfn.describeStacks({ StackName: stackName });
-  const existing = Stacks[0];
+  const existing = await describeStackOrNull(cfn, stackName);
   if (!existing) {
     const changeSetName = `org-forge-${Date.now()}`;
     await cfn.createChangeSet({
@@ -79,9 +94,9 @@ export async function ensureManagementStack(deps: EnsureStackDeps, input: Ensure
     });
     await cfn.executeChangeSet({ StackName: stackName, ChangeSetName: changeSetName });
     await cfn.waitFor('StackCreateComplete', { StackName: stackName });
-    const after = await cfn.describeStacks({ StackName: stackName });
-    if (!after.Stacks?.[0]) throw new Error(`stack ${stackName} vanished after create: recovery: inspect CloudFormation before retrying`);
-    return toIds(after.Stacks[0]);
+    const created = await describeStackOrNull(cfn, stackName);
+    if (!created) throw new Error(`stack ${stackName} vanished after create: recovery: inspect CloudFormation before retrying`);
+    return toIds(created);
   }
 
   const status = existing.StackStatus ?? '';
@@ -91,6 +106,7 @@ export async function ensureManagementStack(deps: EnsureStackDeps, input: Ensure
     );
   }
   let changeSetName = `org-forge-${Date.now()}`;
+  const noChange = (error: unknown) => /no updates are to be performed/i.test((error as Error)?.message ?? '');
   try {
     await cfn.createChangeSet({
       StackName: stackName,
@@ -100,16 +116,24 @@ export async function ensureManagementStack(deps: EnsureStackDeps, input: Ensure
       Capabilities: ['CAPABILITY_NAMED_IAM'],
     });
   } catch (error) {
-    if (/no updates are to be performed/i.test((error as Error)?.message ?? '')) {
+    if (noChange(error)) {
       return toIds(existing);
     }
     throw error;
   }
-  await cfn.executeChangeSet({ StackName: stackName, ChangeSetName: changeSetName });
+  try {
+    await cfn.executeChangeSet({ StackName: stackName, ChangeSetName: changeSetName });
+  } catch (error) {
+    // CloudFormation may report an empty change set asynchronously at execute time.
+    if (noChange(error)) {
+      return toIds(existing);
+    }
+    throw error;
+  }
   await cfn.waitFor('StackUpdateComplete', { StackName: stackName });
-  const after = await cfn.describeStacks({ StackName: stackName });
-  if (!after.Stacks?.[0]) throw new Error(`stack ${stackName} vanished after update: recovery: inspect CloudFormation before retrying`);
-  return toIds(after.Stacks[0]);
+  const updated = await describeStackOrNull(cfn, stackName);
+  if (!updated) throw new Error(`stack ${stackName} vanished after update: recovery: inspect CloudFormation before retrying`);
+  return toIds(updated);
 }
 
 /** Narrow the deployment-role trust to the exact pipeline role (late binding). */

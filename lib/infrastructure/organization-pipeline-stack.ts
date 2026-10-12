@@ -108,6 +108,20 @@ export class OrganizationPipelineStack extends cdk.Stack {
         Resource: bus.attrArn,
       },
     });
+    // EventBridge cannot assume the pipeline role (codepipeline-only trust):
+    // dedicated trigger role with a single start-execution grant.
+    const pipelineArn = cdk.Stack.of(this).formatArn({
+      service: 'codepipeline',
+      resource: 'pipeline',
+      resourceName: 'OrgForgeOrganizationPipeline',
+      arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME,
+    });
+    const triggerRole = new iam.Role(this, 'OrgForgeTriggerRole', {
+      assumedBy: new iam.ServicePrincipal('events.amazonaws.com'),
+      description: 'Lets EventBridge start the organization pipeline',
+    });
+    triggerRole.addToPolicy(new iam.PolicyStatement({ actions: ['codepipeline:StartPipelineExecution'], resources: [pipelineArn] }));
+
     new events.CfnRule(this, 'OrganizationTriggerRule', {
       eventBusName: bus.ref,
       description: 'Start the organization pipeline on forwarded repo pushes',
@@ -115,7 +129,7 @@ export class OrganizationPipelineStack extends cdk.Stack {
         source: ['aws.codecommit'],
         detail: { repositoryName: [repositoryName], referenceType: ['branch'], referenceName: [trackingBranch] },
       },
-      targets: [{ arn: pipeline.ref, id: 'OrganizationPipeline', roleArn: pipelineRole.roleArn }],
+      targets: [{ arn: pipelineArn, id: 'OrganizationPipeline', roleArn: triggerRole.roleArn }],
     });
     pipelineRole.addToPolicy(
       new iam.PolicyStatement({ actions: ['codepipeline:StartPipelineExecution'], resources: [pipeline.ref] }),

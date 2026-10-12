@@ -1,4 +1,5 @@
 import type { runCommand } from './run-command.js';
+import { describeStackOrNull } from './ensure-management-stack.js';
 
 export interface ToolkitCfn {
   describeStacks(params: { StackName: string }): Promise<{ Stacks?: { StackName?: string }[] }>;
@@ -19,8 +20,8 @@ export async function ensureMemberCdkBootstrap(
   deps: { cfn: ToolkitCfn; run: typeof runCommand },
   input: EnsureCdkBootstrapInput,
 ): Promise<'created' | 'already-bootstrapped'> {
-  const { Stacks = [] } = await deps.cfn.describeStacks({ StackName: 'CDKToolkit' });
-  if (Stacks.length > 0) return 'already-bootstrapped';
+  const existing = await describeStackOrNull(deps.cfn, 'CDKToolkit');
+  if (existing) return 'already-bootstrapped';
   try {
     await deps.run(
       'npx',

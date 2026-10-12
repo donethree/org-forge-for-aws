@@ -1,8 +1,8 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
-import { ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
+import { expect, test, vi } from 'vitest';
+import { commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
 
 async function git(cwd: string, ...args: string[]) {
@@ -52,4 +52,13 @@ test('refuses foreign history', async () => {
   );
   const ls = await git(workdir, 'ls-remote', remoteUrl, 'main');
   expect(ls.stdout).not.toContain(await git(workdir, 'rev-parse', 'HEAD').then((r) => r.stdout.trim()));
+});
+
+test('commitGeneratedFile stages and commits before seeding', async () => {
+  const run = vi.fn().mockResolvedValue({ stdout: '', exitCode: 0 });
+  await commitGeneratedFile({ run }, { workdir: '/repo' });
+  expect(run.mock.calls).toEqual([
+    ['git', ['-C', '/repo', 'add', 'config/organization.generated.ts'], {}],
+    ['git', ['-C', '/repo', 'commit', '-m', 'chore: refresh organization.generated.ts from AWS'], {}],
+  ]);
 });

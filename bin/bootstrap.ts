@@ -21,14 +21,15 @@ import {
 import { ListInstancesCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
 import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { assumeMemberCredentials } from '../lib/bootstrap/member-account-credentials.js';
+import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { ensureDeploymentTrust, ensureManagementStack } from '../lib/bootstrap/ensure-management-stack.js';
 import { ensureMemberCdkBootstrap } from '../lib/bootstrap/ensure-cdk-bootstrap.js';
-import { ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
+import { commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
 import { verifyPipelineHandoff } from '../lib/bootstrap/pipeline-handoff.js';
 import { runPreflight } from '../lib/bootstrap/preflight.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
 import { checkStableAgainstRevision } from '../lib/bootstrap/stable-gate.js';
-import { formatGeneratedConfig, type GeneratedConfig } from '../lib/config/generate.js';
+import { formatGeneratedConfig, writeDiscoveredGenerated, type GeneratedConfig } from '../lib/config/generate.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 
 const USAGE = `usage: pnpm bootstrap -- [--profile <name>]
@@ -49,11 +50,7 @@ if (profileIndex >= 0 && !profile) {
 }
 
 function credentialError(error: unknown, action: string): Error {
-  const name = (error as { name?: string })?.name ?? '';
-  if (['ExpiredTokenException', 'UnrecognizedClientException', 'InvalidClientTokenId'].includes(name)) {
-    return new Error(`${action} failed: credentials for --profile ${profile} are expired or invalid — refresh them (aws sso login --profile ${profile}) and retry`);
-  }
-  return error as Error;
+  return toCredentialError(error, profile, action);
 }
 
 async function main() {
@@ -112,16 +109,40 @@ async function main() {
 
   await checkStableAgainstRevision({ run: runCommand }, { workdir: process.cwd(), current: config });
 
+  // Persist pre-deploy discovery FIRST: the management-stack synth renders
+  // OUs under this root, so a placeholder root here would CREATE under it.
+  const orgPre = await orgs.send(new DescribeOrganizationCommand({})).catch((error) => {
+    throw credentialError(error, 'describe organization');
+  });
+  writeDiscoveredGenerated('config/organization.generated.ts', {
+    managementAccountId: callerAccountId,
+    organizationId: orgPre.Organization?.Id ?? '',
+    rootId,
+    homeRegion: region,
+  });
+
   const cfn = {
     async describeStacks(params: { StackName: string }) {
-      const out = await cfnClient.send(new DescribeStacksCommand(params));
-      return { Stacks: (out.Stacks ?? []).map((s) => ({ StackName: s.StackName, StackStatus: s.StackStatus, Outputs: s.Outputs })) };
+      try {
+        const out = await cfnClient.send(new DescribeStacksCommand(params));
+        return { Stacks: (out.Stacks ?? []).map((s) => ({ StackName: s.StackName, StackStatus: s.StackStatus, Outputs: s.Outputs })) };
+      } catch (error) {
+        throw credentialError(error, 'describe management stack');
+      }
     },
     async createChangeSet(params: Record<string, unknown>) {
-      return cfnClient.send(new CreateChangeSetCommand(params as never));
+      try {
+        return cfnClient.send(new CreateChangeSetCommand(params as never));
+      } catch (error) {
+        throw credentialError(error, 'create management change set');
+      }
     },
     async executeChangeSet(params: Record<string, unknown>) {
-      return cfnClient.send(new ExecuteChangeSetCommand(params as never));
+      try {
+        return cfnClient.send(new ExecuteChangeSetCommand(params as never));
+      } catch (error) {
+        throw credentialError(error, 'execute management change set');
+      }
     },
     async waitFor(state: string, params: Record<string, unknown>) {
       const waiter = state === 'StackCreateComplete' ? waitUntilStackCreateComplete : waitUntilStackUpdateComplete;
@@ -131,8 +152,12 @@ async function main() {
 
   const ids = await ensureManagementStack({ cfn, run: runCommand }, { config, rootId });
 
-  const org = await orgs.send(new DescribeOrganizationCommand({}));
-  const instances = await sso.send(new ListInstancesCommand({}));
+  const org = await orgs.send(new DescribeOrganizationCommand({})).catch((error) => {
+    throw credentialError(error, 'describe organization');
+  });
+  const instances = await sso.send(new ListInstancesCommand({})).catch((error) => {
+    throw credentialError(error, 'list Identity Center instances');
+  });
   const discovered: GeneratedConfig = {
     managementAccountId: callerAccountId,
     organizationId: org.Organization?.Id ?? '',
@@ -146,6 +171,7 @@ async function main() {
     },
   };
   writeFileSync('config/organization.generated.ts', formatGeneratedConfig(discovered));
+  await commitGeneratedFile({ run: runCommand }, { workdir: process.cwd() });
   console.log('discovered foundation accounts; regenerated config/organization.generated.ts');
 
   const memberRole = (accountId: string) => `arn:aws:iam::${accountId}:role/OrganizationAccountAccessRole`;
@@ -171,7 +197,7 @@ async function main() {
     memberEnvs[name] = { ...process.env, ...creds, AWS_REGION: region };
   }
 
-  const memberCfn = (env: NodeJS.ProcessEnv) => ({
+  const memberCfn = (env: NodeJS.ProcessEnv, name: string) => ({
     async describeStacks(params: { StackName: string }) {
       const client = new CloudFormationClient({
         region,
@@ -181,21 +207,27 @@ async function main() {
           sessionToken: env['AWS_SESSION_TOKEN'],
         },
       });
-      const out = await client.send(new DescribeStacksCommand(params));
-      return { Stacks: (out.Stacks ?? []).map((s) => ({ StackName: s.StackName })) };
+      try {
+        const out = await client.send(new DescribeStacksCommand(params));
+        return { Stacks: (out.Stacks ?? []).map((s) => ({ StackName: s.StackName })) };
+      } catch (error) {
+        throw credentialError(error, `describe ${name} CDKToolkit`);
+      }
     },
   });
 
   for (const [name, accountId] of Object.entries(ids.accountIds)) {
     const state = await ensureMemberCdkBootstrap(
-      { cfn: memberCfn(memberEnvs[name]!), run: runCommand },
+      { cfn: memberCfn(memberEnvs[name]!, name), run: runCommand },
       { accountId, region, memberEnv: memberEnvs[name]! },
     );
     console.log(`${name}: CDK bootstrap ${state}`);
   }
 
   const deploy = (stack: string, env: NodeJS.ProcessEnv) =>
-    runCommand('npx', ['cdk', 'deploy', stack, '--require-approval', 'never', '--region', region], { env });
+    runCommand('npx', ['cdk', 'deploy', stack, '--require-approval', 'never', '--region', region], { env }).catch((error) => {
+      throw credentialError(error, `deploy ${stack}`);
+    });
   await deploy('SourceInfrastructureStack', memberEnvs['source']!);
   const repoUrl = `https://git-codecommit.${region}.amazonaws.com/v1/repos/organization`;
   await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(), remoteUrl: repoUrl });
@@ -208,12 +240,20 @@ async function main() {
     {
       codepipeline: {
         async startExecution(pipelineName: string) {
-          const out = await codepipelineClient.send(new StartPipelineExecutionCommand({ name: pipelineName }));
-          return { executionId: out.pipelineExecutionId ?? '' };
+          try {
+            const out = await codepipelineClient.send(new StartPipelineExecutionCommand({ name: pipelineName }));
+            return { executionId: out.pipelineExecutionId ?? '' };
+          } catch (error) {
+            throw credentialError(error, 'start pipeline execution');
+          }
         },
         async getExecution(pipelineName: string, executionId: string) {
-          const out = await codepipelineClient.send(new GetPipelineExecutionCommand({ pipelineName, pipelineExecutionId: executionId }));
-          return { status: out.pipelineExecution?.status ?? '' };
+          try {
+            const out = await codepipelineClient.send(new GetPipelineExecutionCommand({ pipelineName, pipelineExecutionId: executionId }));
+            return { status: out.pipelineExecution?.status ?? '' };
+          } catch (error) {
+            throw credentialError(error, 'poll pipeline execution');
+          }
         },
       },
     },

@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
 import { assumeMemberCredentials } from '../lib/bootstrap/member-account-credentials.js';
 
@@ -35,4 +36,22 @@ test('assume rethrows unexpected errors immediately', async () => {
   const assumeRole = vi.fn().mockRejectedValue(Object.assign(new Error('expired'), { name: 'ExpiredTokenException' }));
   await expect(assumeMemberCredentials({ assumeRole } as never, 'r', { delayMs: 1 })).rejects.toThrow(/expired/);
   expect(assumeRole).toHaveBeenCalledTimes(1);
+});
+
+test('credential mapper names the profile on expired tokens', () => {
+  for (const name of ['ExpiredTokenException', 'UnrecognizedClientException', 'InvalidClientTokenId']) {
+    const mapped = toCredentialError(Object.assign(new Error('bad'), { name }), 'management', 'preflight');
+    expect(mapped.message).toContain('--profile management');
+    expect(mapped.message).toContain('preflight');
+  }
+});
+
+test('credential mapper matches expired text in child errors', () => {
+  const mapped = toCredentialError(new Error('cdk deploy failed: ExpiredToken: token expired'), 'management', 'deploy');
+  expect(mapped.message).toContain('--profile management');
+});
+
+test('credential mapper passes other errors through', () => {
+  const original = Object.assign(new Error('nope'), { name: 'RoleNotPropagated' });
+  expect(toCredentialError(original, 'management', 'x')).toBe(original);
 });

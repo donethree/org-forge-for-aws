@@ -1,6 +1,5 @@
 import { expect, test, vi } from 'vitest';
 import { ensureMemberCdkBootstrap } from '../lib/bootstrap/ensure-cdk-bootstrap.js';
-
 function depsWithStacks(stacks: unknown[]) {
   const cfn = { describeStacks: vi.fn().mockResolvedValue({ Stacks: stacks }) };
   const run = vi.fn().mockResolvedValue({ stdout: '', exitCode: 0 });
@@ -8,6 +7,15 @@ function depsWithStacks(stacks: unknown[]) {
 }
 
 const memberEnv = { AWS_ACCESS_KEY_ID: 'MEMBERKEY', AWS_SECRET_ACCESS_KEY: 'S', AWS_SESSION_TOKEN: 'T' };
+
+test('missing CDKToolkit describes as absent and bootstraps', async () => {
+  const missing = Object.assign(new Error('Stack with id CDKToolkit does not exist'), { name: 'ValidationError' });
+  const cfn = { describeStacks: vi.fn().mockRejectedValue(missing) };
+  const run = vi.fn().mockResolvedValue({ stdout: '', exitCode: 0 });
+  const result = await ensureMemberCdkBootstrap({ cfn, run }, { accountId: '222222222222', region: 'us-west-2', memberEnv });
+  expect(result).toBe('created');
+  expect(run).toHaveBeenCalledTimes(1);
+});
 
 test('skips when CDKToolkit exists', async () => {
   const { cfn, run } = depsWithStacks([{ StackName: 'CDKToolkit' }]);

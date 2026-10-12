@@ -57,3 +57,16 @@ test('pipeline has a fixed name for handoff', () => {
   const pipelines = Object.values(t.findResources('AWS::CodePipeline::Pipeline')) as any[];
   expect(pipelines[0].Properties.Name).toBe('OrgForgeOrganizationPipeline');
 });
+
+test('trigger targets pipeline ARN via events-dedicated role', () => {
+  const t = synth();
+  const rules = Object.values(t.findResources('AWS::Events::Rule')) as any[];
+  const target = rules[0].Properties.Targets[0];
+  expect(JSON.stringify(target.Arn)).toContain('codepipeline');
+  const roles = Object.values(t.findResources('AWS::IAM::Role')) as any[];
+  const triggerRole = roles.find((r) => JSON.stringify(r.Properties.AssumeRolePolicyDocument).includes('events.amazonaws.com'));
+  expect(triggerRole).toBeTruthy();
+  expect(JSON.stringify(triggerRole.Properties.Policies ?? Object.values(t.findResources('AWS::IAM::Policy')))).toContain('codepipeline:StartPipelineExecution');
+  expect(target.RoleArn).toBeTruthy();
+  expect(JSON.stringify(target.RoleArn)).not.toContain('OrgForgePipelineRole');
+});

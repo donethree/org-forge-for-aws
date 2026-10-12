@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import {
   buildDeploymentTrustTemplate,
+  describeStackOrNull,
   ensureDeploymentTrust,
   ensureManagementStack,
 } from '../lib/bootstrap/ensure-management-stack.js';
@@ -93,6 +94,23 @@ test('updates existing stack without recreating accounts', async () => {
   expect(cfn.executeChangeSet).not.toHaveBeenCalled();
 });
 
+test('no-change reported at execute time is still a no-op success', async () => {
+  const dir = synthDirWithTemplate();
+  const lateEmpty = Object.assign(new Error('No updates are to be performed'), { name: 'ValidationError' });
+  const cfn = {
+    describeStacks: vi.fn().mockResolvedValue({ Stacks: [outputsStack()] }),
+    createChangeSet: vi.fn().mockResolvedValue({}),
+    executeChangeSet: vi.fn().mockRejectedValueOnce(lateEmpty),
+    waitFor: vi.fn(),
+  };
+  const result = await ensureManagementStack(
+    { cfn, run: fakeRun(), synthDir: dir },
+    { config: example as OrganizationConfig, rootId: 'r-ab12' },
+  );
+  expect(result.accountIds.source).toBe('333333333333');
+  expect(cfn.waitFor).not.toHaveBeenCalled();
+});
+
 test('rollback-failed stack errors with recovery pointer', async () => {
   const dir = synthDirWithTemplate();
   const cfn = {
@@ -126,4 +144,14 @@ test('buildDeploymentTrustTemplate keeps root and adds exact role', () => {
   const out = buildDeploymentTrustTemplate(JSON.stringify(minimalTemplate()), 'arn:aws:iam::2:role/X');
   expect(out).toContain('arn:aws:iam::2:role/X');
   expect(out).toContain('Fn::Join');
+});
+
+test('missing stack describes as absent, not throw', async () => {  const missing = Object.assign(new Error('Stack with id OrgForgeBootstrapStack does not exist'), { name: 'ValidationError' });
+  const cfn = { describeStacks: vi.fn().mockRejectedValue(missing) };
+  await expect(describeStackOrNull(cfn, STACK)).resolves.toBeNull();
+});
+
+test('other describe errors propagate', async () => {
+  const cfn = { describeStacks: vi.fn().mockRejectedValue(Object.assign(new Error('boom'), { name: 'ThrottlingException' })) };
+  await expect(describeStackOrNull(cfn, STACK)).rejects.toThrow(/boom/);
 });

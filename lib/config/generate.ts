@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { z } from 'zod';
 import { validateOrganizationConfig, type OrganizationConfig } from './schema.js';
 
@@ -40,6 +41,32 @@ export function parseGeneratedConfig(unknownGenerated: unknown): GeneratedConfig
 }
 
 export const PLACEHOLDER_ROOT_ID = 'r-placeholder';
+
+export interface DiscoveredIds {
+  managementAccountId: string;
+  organizationId: string;
+  rootId: string;
+  homeRegion: string;
+}
+
+/**
+ * Persist pre-deploy discovery (real IDs from STS/Organizations, never
+ * invented) so the management-stack synth renders OUs under the true root.
+ * OU/account IDs stay undiscovered ('') until the stack creates them.
+ */
+export function writeDiscoveredGenerated(filePath: string, ids: DiscoveredIds): GeneratedConfig {
+  const generated: GeneratedConfig = {
+    managementAccountId: ids.managementAccountId,
+    organizationId: ids.organizationId,
+    rootId: ids.rootId,
+    homeRegion: ids.homeRegion,
+    ouIds: { infrastructure: '', applications: '' },
+    accountIds: { orgInfra: '', source: '' },
+    identityCenter: { instanceArn: '', identityStoreId: '' },
+  };
+  writeFileSync(filePath, formatGeneratedConfig(generated));
+  return generated;
+}
 
 /** Emit the committed generated file. Machine-written; never hand-edited. */
 export function formatGeneratedConfig(generated: GeneratedConfig): string {
