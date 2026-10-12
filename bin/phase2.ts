@@ -33,6 +33,7 @@ import { listPolicyTargets } from '../lib/access/deploy-access.js';
 import { deploymentRoleArn, pipelineCredentials } from '../lib/pipeline/deploy-auth.js';
 import { decideScpStrategy, findAdoptedPolicyId, listOrganizationPolicies } from '../lib/policies/scp-baseline.js';
 import { OrgForgePoliciesStack } from '../lib/management/org-forge-policies-stack.js';
+import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
 import { initAccounts } from '../lib/pipeline/init-accounts.js';
 import { defaultSynthStacks, runPhase2 } from '../lib/pipeline/phase2.js';
 import { formatGeneratedConfig, resolveConfig } from '../lib/config/generate.js';
@@ -179,10 +180,21 @@ async function main() {
     rootId: previous.rootId,
     baselineStrategy: strategy,
     baselinePolicyId: adoptedId,
+    scpGuardrails: config.security.scpGuardrails,
+    extraScps: config.security.extraScps,
   });
   const policiesAssembly = policiesApp.synth();
   const policiesTemplate = JSON.stringify(
     (policiesAssembly.getStackArtifact(policiesStack.artifactId) as { template: unknown }).template,
+  );
+  const billingApp = new App();
+  const billingStack = new OrgForgeBillingStack(billingApp, 'OrgForgeBillingStack', {
+    alertEmails: config.billing.alertEmails,
+    thresholdsUsd: config.billing.monthlyThresholdsUsd,
+  });
+  const billingAssembly = billingApp.synth();
+  const billingTemplate = JSON.stringify(
+    (billingAssembly.getStackArtifact(billingStack.artifactId) as { template: unknown }).template,
   );
   const final = await runPhase2(
     {
@@ -321,7 +333,10 @@ async function main() {
     {
       config,
       previous,
-      extraManagementStacks: [{ stackName: 'OrgForgePoliciesStack', templateBody: policiesTemplate }],
+      extraManagementStacks: [
+        { stackName: 'OrgForgePoliciesStack', templateBody: policiesTemplate },
+        { stackName: 'OrgForgeBillingStack', templateBody: billingTemplate },
+      ],
       adoptedPolicyId: strategy === 'adopt' ? adoptedId : undefined,
     },
   );

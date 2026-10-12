@@ -39,6 +39,16 @@ New projects: copy `config/projects/example.project.ts` to `config/projects/<key
 
 IAM Identity Center (no per-user charge for account access), CodeCommit/CodePipeline/CodeBuild usage, artifact S3 + KMS key, Route 53 hosted zones (~$0.50/zone/month + queries — the template defaults to shared zones and no zones until needed), ECR storage. AWS Config, GuardDuty, Security Hub, CloudTrail, NAT gateways, and databases are NOT enabled by default. See `docs/ARCHITECTURE.md` for the cost discipline.
 
+## Budget alerts (on by default)
+
+Three monthly actual-spend budgets ($1, $10, $25 — override via
+`billing.monthlyThresholdsUsd`) email every address in the required
+`billing.alertEmails` list when the org bill crosses each threshold.
+Budgets email directly (no SNS topic). **Each address must confirm its
+subscription**: AWS sends a confirmation email on first deploy — click
+confirm or alerts never arrive. Unconfirmed addresses stay pending and
+silent.
+
 ## Docs
 
 - `docs/QUICKSTART.md` — first install and first project, step by step.

@@ -93,6 +93,31 @@ test('extra management stacks deploy after projects', async () => {
   expect(seen).toEqual([['OrgForgeFoundationStack', 'OrgForgeProjectExampleStack', 'OrgForgePoliciesStack']]);
 });
 
+test('phase2 extras include billing and tiered policies', async () => {
+  const seen: string[][] = [];
+  const d = deps({
+    synthStacks: vi.fn().mockReturnValue([{ stackName: 'OrgForgeFoundationStack', templateBody: '{}' }]),
+    deploy: vi.fn().mockImplementation(async (stacks: { stackName: string; templateBody: string }[]) => {
+      seen.push(stacks.map((s) => `${s.stackName}:${s.templateBody}`));
+      return {
+        OrgForgeBootstrapStack: { OrgInfraAccountId: '222222222222', SourceAccountId: '333333333333', InfrastructureOuId: 'ou-infra', ApplicationsOuId: 'ou-apps' },
+        OrgForgeFoundationStack: { DnsAccountId: '444444444444', ImagesAccountId: '555555555555' },
+        OrgForgeProjectExampleStack: { BetaAccountId: '666666666666', ProdAccountId: '777777777777' },
+      };
+    }),
+  });
+  await runPhase2(d, {
+    ...input,
+    extraManagementStacks: [
+      { stackName: 'OrgForgePoliciesStack', templateBody: '{"policies":"tiered"}' },
+      { stackName: 'OrgForgeBillingStack', templateBody: '{"budgets":3}' },
+    ],
+  });
+  expect(seen).toEqual([
+    ['OrgForgeFoundationStack:{}', 'OrgForgePoliciesStack:{"policies":"tiered"}', 'OrgForgeBillingStack:{"budgets":3}'],
+  ]);
+});
+
 test('extra stack failure aborts before persist', async () => {
   const d = deps({
     deploy: vi.fn().mockRejectedValue(new Error('policies failed')),

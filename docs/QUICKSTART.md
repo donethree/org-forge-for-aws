@@ -10,7 +10,7 @@ pnpm install
 cp config/organization.config.example.ts config/organization.config.ts
 ```
 
-Edit `config/organization.config.ts`: `organizationName`, `homeRegion` (single org-infra region), `accountEmail` (domain + prefix your mail provider delivers to), foundation names, identity groups, `dns.parentDomains` (leave `[]` until a real domain is ready), `security`, and `projects: []` for now.
+Edit `config/organization.config.ts`: `organizationName`, `homeRegion` (single org-infra region), `accountEmail` (domain + prefix your mail provider delivers to), `billing.alertEmails` (required — budget alerts go here), foundation names, identity groups, `dns.parentDomains` (leave `[]` until a real domain is ready), `security`, and `projects: []` for now.
 
 ## 2. Static check
 

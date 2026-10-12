@@ -2,6 +2,7 @@ import * as cdk from 'aws-cdk-lib';
 import generated from '../config/organization.generated.js';
 import config from '../config/organization.config.js';
 import { resolveConfig, selectRootId } from '../lib/config/generate.js';
+import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
 import { OrganizationPipelineStack } from '../lib/infrastructure/organization-pipeline-stack.js';
 import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
 import { OrgForgeAccessStack } from '../lib/access/access-stack.js';
@@ -54,6 +55,10 @@ new MemberBaselineStack(app, 'MemberBaselineStack', {
         ...resolved.input.projects.map((p) => `arn:aws:iam::${orgInfraId}:role/${projectPipelineRoleName(p.key)}`),
       ]
     : undefined,
+});
+new OrgForgeBillingStack(app, 'OrgForgeBillingStack', {
+  alertEmails: resolved.input.billing.alertEmails,
+  thresholdsUsd: resolved.input.billing.monthlyThresholdsUsd,
 });
 
 // Member-side stacks need discovered account IDs; offline placeholder synth
