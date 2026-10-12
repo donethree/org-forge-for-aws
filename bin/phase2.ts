@@ -10,6 +10,7 @@ import {
 } from '@aws-sdk/client-cloudformation';
 import {
   DescribeOrganizationCommand,
+  ListPoliciesCommand,
   ListRootsCommand,
   OrganizationsClient,
 } from '@aws-sdk/client-organizations';
@@ -23,6 +24,8 @@ import { checkStableAgainstRevision } from '../lib/bootstrap/stable-gate.js';
 import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { deployTemplate, deployTopology } from '../lib/pipeline/deploy-topology.js';
 import { deploymentRoleArn, pipelineCredentials } from '../lib/pipeline/deploy-auth.js';
+import { decideScpStrategy, findAdoptedPolicyId } from '../lib/policies/scp-baseline.js';
+import { OrgForgePoliciesStack } from '../lib/management/org-forge-policies-stack.js';
 import { initAccounts } from '../lib/pipeline/init-accounts.js';
 import { defaultSynthStacks, runPhase2 } from '../lib/pipeline/phase2.js';
 import { formatGeneratedConfig, resolveConfig } from '../lib/config/generate.js';
@@ -135,6 +138,29 @@ async function main() {
     },
   };
 
+  const policyNames = await orgs
+    .send(new ListPoliciesCommand({ Filter: 'SERVICE_CONTROL_POLICY' }))
+    .catch((e) => {
+      throw err(e, 'list organization policies');
+    });
+  const strategy = decideScpStrategy((policyNames.Policies ?? []).map((p) => p.Name ?? ''));
+  const adoptedId = findAdoptedPolicyId((policyNames.Policies ?? []).map((p) => ({ Name: p.Name ?? undefined, Id: p.Id ?? undefined })));
+  if (strategy === 'adopt' && !adoptedId) {
+    throw new Error('adopt strategy decided but no adoptable policy ID found: recovery: inspect organization policies');
+  }
+  const policiesApp = new App();
+  const policiesStack = new OrgForgePoliciesStack(policiesApp, 'OrgForgePoliciesStack', {
+    rootId: previous.rootId,
+    baselineStrategy: strategy,
+    baselinePolicyId: adoptedId,
+  });
+  const policiesAssembly = policiesApp.synth();
+  const policiesTemplate = JSON.stringify(
+    (policiesAssembly.getStackArtifact(policiesStack.artifactId) as { template: unknown }).template,
+  );
+  // TODO(plan-05): member-side access/DNS deploys (delegated access stack,
+  // central/child DNS) need member credentials + group-ID rediscovery.
+
   const final = await runPhase2(
     {
       preflight: (cfg) => runPreflight(cfg, clients, { generated }),
@@ -207,7 +233,7 @@ async function main() {
         );
       },
     },
-    { config, previous },
+    { config, previous, extraManagementStacks: [{ stackName: 'OrgForgePoliciesStack', templateBody: policiesTemplate }] },
   );
   console.log(`phase-2 complete: rediscovered ${Object.keys(final.accountIds.projects ?? {}).length} projects`);
 }

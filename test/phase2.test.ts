@@ -72,3 +72,32 @@ test('defaultSynthStacks renders foundation and project templates', () => {
   expect(stacks.map((s) => s.stackName)).toEqual(['OrgForgeFoundationStack', 'OrgForgeProjectExampleStack']);
   expect(stacks[0].templateBody).toContain('AWS::Organizations::Account');
 });
+
+test('extra management stacks deploy after projects', async () => {
+  const seen: string[][] = [];
+  const d = deps({
+    synthStacks: vi.fn().mockReturnValue([
+      { stackName: 'OrgForgeFoundationStack', templateBody: '{}' },
+      { stackName: 'OrgForgeProjectExampleStack', templateBody: '{}' },
+    ]),
+    deploy: vi.fn().mockImplementation(async (stacks: { stackName: string }[]) => {
+      seen.push(stacks.map((s) => s.stackName));
+      return {
+        OrgForgeBootstrapStack: { OrgInfraAccountId: '222222222222', SourceAccountId: '333333333333', InfrastructureOuId: 'ou-infra', ApplicationsOuId: 'ou-apps' },
+        OrgForgeFoundationStack: { DnsAccountId: '444444444444', ImagesAccountId: '555555555555' },
+        OrgForgeProjectExampleStack: { BetaAccountId: '666666666666', ProdAccountId: '777777777777' },
+      };
+    }),
+  });
+  await runPhase2(d, { ...input, extraManagementStacks: [{ stackName: 'OrgForgePoliciesStack', templateBody: '{}' }] });
+  expect(seen).toEqual([['OrgForgeFoundationStack', 'OrgForgeProjectExampleStack', 'OrgForgePoliciesStack']]);
+});
+
+test('extra stack failure aborts before persist', async () => {
+  const d = deps({
+    deploy: vi.fn().mockRejectedValue(new Error('policies failed')),
+  });
+  await expect(runPhase2(d, { ...input, extraManagementStacks: [{ stackName: 'OrgForgePoliciesStack', templateBody: '{}' }] })).rejects.toThrow(/policies failed/);
+  expect(d.persist).not.toHaveBeenCalled();
+  expect(d.init).not.toHaveBeenCalled();
+});

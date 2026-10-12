@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { BASELINE_LEAVE_CLOSE_SCP, decideScpStrategy } from '../lib/policies/scp-baseline.js';
+import { BASELINE_LEAVE_CLOSE_SCP, decideScpStrategy, findAdoptedPolicyId } from '../lib/policies/scp-baseline.js';
 
 test('baseline denies leave and self-close only', () => {
   const policy = JSON.parse(JSON.stringify(BASELINE_LEAVE_CLOSE_SCP)) as {
@@ -20,4 +20,14 @@ test('adopts existing default controls', () => {
   expect(decideScpStrategy(['DenyLeaveOrg'])).toBe('adopt');
   expect(decideScpStrategy(['FullAWSAccess'])).toBe('create');
   expect(decideScpStrategy([])).toBe('create');
+});
+
+test('finds adopted policy ID', () => {
+  expect(findAdoptedPolicyId([{ Name: 'FullAWSAccess', Id: 'p-full' }])).toBeUndefined();
+  expect(
+    findAdoptedPolicyId([
+      { Name: 'FullAWSAccess', Id: 'p-full' },
+      { Name: 'DefaultSecurityControls', Id: 'p-def' },
+    ]),
+  ).toBe('p-def');
 });

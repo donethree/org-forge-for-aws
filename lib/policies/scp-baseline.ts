@@ -18,3 +18,8 @@ export const BASELINE_LEAVE_CLOSE_SCP = {
 export function decideScpStrategy(existingPolicyNames: string[]): 'adopt' | 'create' {
   return existingPolicyNames.some((name) => /leave|close|departure|baseline|default/i.test(name)) ? 'adopt' : 'create';
 }
+
+/** ID of the existing policy to adopt, if any. */
+export function findAdoptedPolicyId(policies: { Name?: string; Id?: string }[]): string | undefined {
+  return policies.find((p) => p.Name && /leave|close|departure|baseline|default/i.test(p.Name))?.Id;
+}

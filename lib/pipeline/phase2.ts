@@ -23,6 +23,7 @@ export interface Phase2Deps {
 export interface Phase2Input {
   config: OrganizationConfig;
   previous: GeneratedConfig | null;
+  extraManagementStacks?: Phase2TopologyStack[];
 }
 
 /** In-process synthesis of the management topology templates (no CLI). */
@@ -56,7 +57,7 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
     throw new Error('no recorded management account: run bootstrap first');
   }
   const stacks = deps.synthStacks(config, previous.ouIds);
-  const outputs = await deps.deploy(stacks);
+  const outputs = await deps.deploy([...stacks, ...(input.extraManagementStacks ?? [])]);
   const { organizationId, rootId, instances } = await deps.discover();
   const generated = rediscoverGenerated({
     config,
