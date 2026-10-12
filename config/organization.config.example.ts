@@ -1,4 +1,4 @@
-import type { OrganizationConfig } from '../lib/config/schema.js';
+import type { OrganizationConfigInput } from '../lib/config/schema.js';
 import { exampleProject } from './projects/example.project.js';
 
 // Starter configuration. Placeholders only — replace every value with
@@ -30,8 +30,9 @@ const config = {
     },
   },
   dns: { parentDomains: ['example.com'], autoDelegateProjectZones: true },
-  security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal' },
+  security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', extraScps: [] },
+  billing: { alertEmails: ['aws-billing@example.com'] },
   projects: [exampleProject],
-} satisfies OrganizationConfig;
+} satisfies OrganizationConfigInput;
 
 export default config;

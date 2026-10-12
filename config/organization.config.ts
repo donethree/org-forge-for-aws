@@ -1,4 +1,4 @@
-import type { OrganizationConfig } from '../lib/config/schema.js';
+import type { OrganizationConfigInput } from '../lib/config/schema.js';
 
 // Working copy for local runs. Placeholders only — replace with your own
 // values (see organization.config.example.ts). Starts with NO projects:
@@ -29,8 +29,9 @@ const config = {
     },
   },
   dns: { parentDomains: ['example.com'], autoDelegateProjectZones: true },
-  security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal' },
+  security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', extraScps: [] },
+  billing: { alertEmails: ['aws-billing@example.com'] },
   projects: [],
-} satisfies OrganizationConfig;
+} satisfies OrganizationConfigInput;
 
 export default config;

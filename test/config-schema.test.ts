@@ -21,7 +21,8 @@ function betaProdConfig(overrides: Record<string, unknown> = {}) {
       delegatedAdminAccount: 'org-infra',
     },
     dns: { parentDomains: ['example.com'], autoDelegateProjectZones: true },
-    security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal' },
+    security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', extraScps: [] },
+    billing: { alertEmails: ['aws-billing@example.com'] },
     projects: [
       {
         key: 'payments',
@@ -129,4 +130,33 @@ test('alias record inside parent domain passes', () => {
   const cfg = betaProdConfig() as any;
   cfg.projects[0].dns = { topLevelAlias: { record: 'payments.example.com', targetEnv: 'prod' } };
   expect(() => validateOrganizationConfig(cfg)).not.toThrow();
+});
+
+test('billing requires alert emails', () => {
+  const empty = betaProdConfig() as any;
+  empty.billing = { alertEmails: [] };
+  expect(() => validateOrganizationConfig(empty)).toThrow(/alertEmails|email/i);
+  const malformed = betaProdConfig() as any;
+  malformed.billing = { alertEmails: ['not-an-email'] };
+  expect(() => validateOrganizationConfig(malformed)).toThrow(/email/i);
+});
+
+test('thresholds default and validate', () => {
+  expect(validateOrganizationConfig(betaProdConfig()).billing.monthlyThresholdsUsd).toEqual([1, 10, 25]);
+  const unsorted = betaProdConfig() as any;
+  unsorted.billing = { alertEmails: ['a@example.com'], monthlyThresholdsUsd: [25, 1] };
+  expect(() => validateOrganizationConfig(unsorted)).toThrow(/ascending|threshold/i);
+  const zero = betaProdConfig() as any;
+  zero.billing = { alertEmails: ['a@example.com'], monthlyThresholdsUsd: [0] };
+  expect(() => validateOrganizationConfig(zero)).toThrow();
+});
+
+test('unknown extraScps entry fails', () => {
+  const cfg = betaProdConfig() as any;
+  cfg.security.extraScps = ['deny-gpu'];
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/deny-gpu-instances|extraScps/i);
+});
+
+test('gpu example off by default', () => {
+  expect(validateOrganizationConfig(example).security.extraScps).toEqual([]);
 });

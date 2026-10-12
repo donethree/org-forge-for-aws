@@ -91,6 +91,18 @@ export const OrganizationConfig = z
         scpGuardrails: z.boolean(),
         requireReviewForSCPChanges: z.boolean(),
         costProfile: z.enum(['minimal']),
+        extraScps: z.array(z.enum(['deny-gpu-instances'])).default([]),
+      })
+      .strict(),
+    billing: z
+      .object({
+        alertEmails: z.array(z.string().email()).min(1),
+        monthlyThresholdsUsd: z
+          .array(z.number().positive())
+          .default([1, 10, 25])
+          .refine((thresholds) => thresholds.every((value, index) => index === 0 || thresholds[index - 1] < value), {
+            message: 'monthlyThresholdsUsd must arrive sorted ascending',
+          }),
       })
       .strict(),
     projects: z.array(ProjectConfig),
@@ -170,6 +182,7 @@ export const OrganizationConfig = z
     }
   });
 export type OrganizationConfig = z.infer<typeof OrganizationConfig>;
+export type OrganizationConfigInput = z.input<typeof OrganizationConfig>;
 
 export function validateOrganizationConfig(unknownConfig: unknown): OrganizationConfig {
   return OrganizationConfig.parse(unknownConfig);

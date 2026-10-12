@@ -11,6 +11,8 @@ import {
 import type { OrganizationConfig } from '../lib/config/schema.js';
 import example from '../config/organization.config.example.js';
 
+const exampleConfig = example as unknown as OrganizationConfig;
+
 const STACK = 'OrgForgeBootstrapStack';
 
 function minimalTemplate() {
@@ -68,7 +70,7 @@ test('creates stack when absent and returns outputs', async () => {
   };
   const result = await ensureManagementStack(
     { cfn, run: fakeRun(), synthDir: dir },
-    { config: example as OrganizationConfig, rootId: 'r-ab12' },
+    { config: exampleConfig, rootId: 'r-ab12' },
   );
   expect(result).toEqual({ ouIds: { infrastructure: 'ou-infra', applications: 'ou-apps' }, accountIds: { orgInfra: '222222222222', source: '333333333333' } });
   expect(cfn.createChangeSet).toHaveBeenCalledWith(expect.objectContaining({ ChangeSetType: 'CREATE' }));
@@ -87,7 +89,7 @@ test('updates existing stack without recreating accounts', async () => {
   };
   const result = await ensureManagementStack(
     { cfn, run: fakeRun(), synthDir: dir },
-    { config: example as OrganizationConfig, rootId: 'r-ab12' },
+    { config: exampleConfig, rootId: 'r-ab12' },
   );
   expect(result.accountIds.orgInfra).toBe('222222222222');
   expect(cfn.createChangeSet).toHaveBeenCalledWith(expect.objectContaining({ ChangeSetType: 'UPDATE' }));
@@ -105,7 +107,7 @@ test('no-change reported at execute time is still a no-op success', async () => 
   };
   const result = await ensureManagementStack(
     { cfn, run: fakeRun(), synthDir: dir },
-    { config: example as OrganizationConfig, rootId: 'r-ab12' },
+    { config: exampleConfig, rootId: 'r-ab12' },
   );
   expect(result.accountIds.source).toBe('333333333333');
   expect(cfn.waitFor).not.toHaveBeenCalled();
@@ -120,7 +122,7 @@ test('rollback-failed stack errors with recovery pointer', async () => {
     waitFor: vi.fn(),
   };
   await expect(
-    ensureManagementStack({ cfn, run: fakeRun(), synthDir: dir }, { config: example as OrganizationConfig, rootId: 'r-ab12' }),
+    ensureManagementStack({ cfn, run: fakeRun(), synthDir: dir }, { config: exampleConfig, rootId: 'r-ab12' }),
   ).rejects.toThrow(/recovery/i);
   expect(cfn.createChangeSet).not.toHaveBeenCalled();
   expect(cfn.executeChangeSet).not.toHaveBeenCalled();
