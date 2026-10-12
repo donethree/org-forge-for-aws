@@ -1,0 +1,50 @@
+import { expect, test } from 'vitest';
+import { parseGeneratedConfig, resolveConfig } from '../lib/config/generate.js';
+import generatedPlaceholder from '../config/organization.generated.js';
+import example from '../config/organization.config.example.js';
+
+function validGenerated() {
+  return {
+    managementAccountId: '111111111111',
+    organizationId: 'o-abc123def4',
+    rootId: 'r-ab12',
+    homeRegion: 'us-west-2',
+    ouIds: { infrastructure: 'ou-ab12-11111111', applications: 'ou-ab12-22222222' },
+    accountIds: { orgInfra: '222222222222', source: '333333333333' },
+    identityCenter: { instanceArn: '', identityStoreId: '' },
+  };
+}
+
+test('placeholder file parses', () => {
+  expect(() => parseGeneratedConfig(generatedPlaceholder)).not.toThrow();
+});
+
+test('resolve without generated (bootstrap path)', () => {
+  const resolved = resolveConfig(example, null, { allowMissingGenerated: true });
+  expect(resolved.generated).toBeNull();
+  expect(resolved.input.organizationName).toBe('example-org');
+});
+
+test('resolve requires generated downstream', () => {
+  expect(() => resolveConfig(example, null, { allowMissingGenerated: false })).toThrow(/generated/i);
+});
+
+test('resolve accepts complete generated', () => {
+  const resolved = resolveConfig(example, validGenerated(), {
+    allowMissingGenerated: false,
+    callerAccountId: '111111111111',
+  });
+  expect(resolved.generated?.accountIds.orgInfra).toBe('222222222222');
+});
+
+test('caller mismatch fails closed', () => {
+  expect(() =>
+    resolveConfig(example, validGenerated(), { allowMissingGenerated: false, callerAccountId: '999999999999' }),
+  ).toThrow(/mismatch/i);
+});
+
+test('empty-string account IDs throw when generated required', () => {
+  expect(() =>
+    resolveConfig(example, generatedPlaceholder, { allowMissingGenerated: false }),
+  ).toThrow(/incomplete/i);
+});
