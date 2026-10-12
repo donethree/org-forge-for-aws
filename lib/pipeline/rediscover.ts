@@ -20,6 +20,15 @@ function required(outputs: Record<string, string> | undefined, stack: string, ke
   return value;
 }
 
+/** Bootstrap-stack keys: fresh outputs win, recorded previous values stand in, else fail closed. */
+function bootstrapOrPrevious(outputs: Record<string, string> | undefined, previous: string, stack: string, key: string): string {
+  const value = outputs?.[key] ?? previous;
+  if (value === '') {
+    throw new Error(`incomplete topology outputs: ${stack} is missing ${key} and no recorded value exists — bootstrap first`);
+  }
+  return value;
+}
+
 /**
  * Pure merge of fresh stack outputs into the generated contract.
  * Previous identity block passes through unless new instances are given.
@@ -52,12 +61,12 @@ export function rediscoverGenerated(input: RediscoverInput): GeneratedConfig {
     rootId: input.rootId,
     homeRegion: input.homeRegion,
     ouIds: {
-      infrastructure: required(bootstrap, 'OrgForgeBootstrapStack', 'InfrastructureOuId'),
-      applications: required(bootstrap, 'OrgForgeBootstrapStack', 'ApplicationsOuId'),
+      infrastructure: bootstrapOrPrevious(bootstrap, input.previous.ouIds.infrastructure, 'OrgForgeBootstrapStack', 'InfrastructureOuId'),
+      applications: bootstrapOrPrevious(bootstrap, input.previous.ouIds.applications, 'OrgForgeBootstrapStack', 'ApplicationsOuId'),
     },
     accountIds: {
-      orgInfra: required(bootstrap, 'OrgForgeBootstrapStack', 'OrgInfraAccountId'),
-      source: required(bootstrap, 'OrgForgeBootstrapStack', 'SourceAccountId'),
+      orgInfra: bootstrapOrPrevious(bootstrap, input.previous.accountIds.orgInfra, 'OrgForgeBootstrapStack', 'OrgInfraAccountId'),
+      source: bootstrapOrPrevious(bootstrap, input.previous.accountIds.source, 'OrgForgeBootstrapStack', 'SourceAccountId'),
       ...(config.foundation.dns.enabled ? { dns: required(foundation, 'OrgForgeFoundationStack', 'DnsAccountId') } : {}),
       ...(config.foundation.images.enabled ? { images: required(foundation, 'OrgForgeFoundationStack', 'ImagesAccountId') } : {}),
       projects,

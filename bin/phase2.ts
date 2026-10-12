@@ -1,6 +1,5 @@
 import { writeFileSync } from 'node:fs';
 import { App } from 'aws-cdk-lib';
-import { fromIni } from '@aws-sdk/credential-providers';
 import {
   CloudFormationClient,
   CreateChangeSetCommand,
@@ -18,12 +17,12 @@ import { ListInstancesCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin'
 import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { assumeMemberCredentials } from '../lib/bootstrap/member-account-credentials.js';
 import { ensureMemberCdkBootstrap } from '../lib/bootstrap/ensure-cdk-bootstrap.js';
-import { commitGeneratedFile } from '../lib/bootstrap/ensure-git-source.js';
-import { runPreflight } from '../lib/bootstrap/preflight.js';
+import { commitGeneratedFile } from '../lib/bootstrap/ensure-git-source.js';import { runPreflight } from '../lib/bootstrap/preflight.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
 import { checkStableAgainstRevision } from '../lib/bootstrap/stable-gate.js';
 import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { deployTemplate, deployTopology } from '../lib/pipeline/deploy-topology.js';
+import { deploymentRoleArn, pipelineCredentials } from '../lib/pipeline/deploy-auth.js';
 import { initAccounts } from '../lib/pipeline/init-accounts.js';
 import { defaultSynthStacks, runPhase2 } from '../lib/pipeline/phase2.js';
 import { formatGeneratedConfig, resolveConfig } from '../lib/config/generate.js';
@@ -31,7 +30,7 @@ import { validateOrganizationConfig } from '../lib/config/schema.js';
 
 const args = process.argv.slice(2);
 const profileIndex = args.indexOf('--profile');
-const profile = profileIndex >= 0 ? args[profileIndex + 1] : 'management';
+const profile = profileIndex >= 0 ? args[profileIndex + 1] : undefined;
 
 async function main() {
   const { default: input } = await import('../config/organization.config.js');
@@ -39,7 +38,24 @@ async function main() {
   const config = validateOrganizationConfig(input);
   const previous = resolveConfig(input, generated, { allowMissingGenerated: false }).generated!;
   const region = config.homeRegion;
-  const credentials = fromIni({ profile });
+  // CodeBuild has no profiles: ambient default chain unless --profile overrides (local runs).
+  const ambient = new STSClient({ credentials: pipelineCredentials(profile), region });
+  const mgmtEnv = await assumeMemberCredentials(
+    {
+      assumeRole: async (p) => {
+        const out = await ambient.send(new AssumeRoleCommand(p));
+        return { AccessKeyId: out.Credentials?.AccessKeyId, SecretAccessKey: out.Credentials?.SecretAccessKey, SessionToken: out.Credentials?.SessionToken };
+      },
+    },
+    deploymentRoleArn(previous.managementAccountId),
+  ).catch((e) => {
+    throw toCredentialError(e, profile ?? 'ambient', 'assume deployment role');
+  });
+  const credentials = {
+    accessKeyId: mgmtEnv.AWS_ACCESS_KEY_ID,
+    secretAccessKey: mgmtEnv.AWS_SECRET_ACCESS_KEY,
+    sessionToken: mgmtEnv.AWS_SESSION_TOKEN,
+  };
   const sts = new STSClient({ credentials, region });
   const orgs = new OrganizationsClient({ credentials, region });
   const sso = new SSOAdminClient({ credentials, region });

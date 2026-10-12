@@ -80,3 +80,22 @@ test('adopts discovered instance when provided', () => {
 test('ou ids come from bootstrap exports', () => {
   expect(rediscoverGenerated(baseInput()).ouIds.infrastructure).toBe('ou-new-infra');
 });
+
+test('falls back to previous bootstrap values when undeployed stacks omit them', () => {
+  const input = baseInput();
+  input.topologyOutputs = {
+    OrgForgeFoundationStack: FOUNDATION_OUTPUTS,
+    OrgForgeProjectExampleStack: projectOutputs(),
+  };
+  const g = rediscoverGenerated(input);
+  expect(g.ouIds).toEqual({ infrastructure: 'ou-old-infra', applications: 'ou-old-apps' });
+  expect(g.accountIds.orgInfra).toBe('222222222222');
+  expect(g.accountIds.dns).toBe('444444444444');
+});
+
+test('throws when neither outputs nor previous have bootstrap values', () => {
+  const input = baseInput();
+  input.topologyOutputs = { OrgForgeFoundationStack: FOUNDATION_OUTPUTS };
+  input.previous = { ...previous(), ouIds: { infrastructure: '', applications: '' }, accountIds: { orgInfra: '', source: '' }, identityCenter: { instanceArn: '', identityStoreId: '' } };
+  expect(() => rediscoverGenerated(input)).toThrow(/incomplete/i);
+});

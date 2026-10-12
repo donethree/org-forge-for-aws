@@ -55,10 +55,31 @@ test('refuses foreign history', async () => {
 });
 
 test('commitGeneratedFile stages and commits before seeding', async () => {
-  const run = vi.fn().mockResolvedValue({ stdout: '', exitCode: 0 });
+  const run = vi.fn().mockImplementation(async (_cmd: string, args: string[]) => ({
+    stdout: args.includes('status') ? ' M config/organization.generated.ts' : '',
+    exitCode: 0,
+  }));
   await commitGeneratedFile({ run }, { workdir: '/repo' });
   expect(run.mock.calls).toEqual([
     ['git', ['-C', '/repo', 'add', 'config/organization.generated.ts'], {}],
+    ['git', ['-C', '/repo', 'status', '--porcelain', '--', 'config/organization.generated.ts'], {}],
     ['git', ['-C', '/repo', 'commit', '-m', 'chore: refresh organization.generated.ts from AWS'], {}],
   ]);
+});
+
+test('commitGeneratedFile skips commit on clean tree', async () => {
+  const workdir = await localRepoWithCommit('e');
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(join(workdir, 'README.md'), 'hi\n');
+  await runCommand('git', ['-C', workdir, 'add', '-A'], {});
+  await runCommand('git', ['-C', workdir, 'commit', '-qm', 'seed'], {});
+  const before = (await runCommand('git', ['-C', workdir, 'rev-parse', 'HEAD'], {})).stdout.trim();
+  await expect(commitGeneratedFile({ run: runCommand }, { workdir, path: 'README.md' })).resolves.toBeUndefined();
+  const after = (await runCommand('git', ['-C', workdir, 'rev-parse', 'HEAD'], {})).stdout.trim();
+  expect(after).toBe(before);
+});
+
+test('commitGeneratedFile tolerates non-git directories', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'org-forge-nogit-'));
+  await expect(commitGeneratedFile({ run: runCommand }, { workdir: dir })).resolves.toBeUndefined();
 });

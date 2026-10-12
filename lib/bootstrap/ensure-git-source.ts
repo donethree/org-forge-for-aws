@@ -7,13 +7,22 @@ export interface EnsureGitSourceInput {
   trackingBranch?: string;
 }
 
-/** Stage + commit the regenerated file so the seed push carries fresh IDs. */
+/** Stage + commit the regenerated file so the seed push carries fresh IDs. Idempotent. */
 export async function commitGeneratedFile(
   deps: { run: typeof runCommand },
   input: { workdir: string; path?: string },
 ): Promise<void> {
   const file = input.path ?? 'config/organization.generated.ts';
-  await deps.run('git', ['-C', input.workdir, 'add', file], {});
+  try {
+    await deps.run('git', ['-C', input.workdir, 'add', file], {});
+  } catch (error) {
+    // Not a git checkout (e.g. CodePipeline zip source): the written file is
+    // still readable by later stages in the same build; just continue.
+    console.warn(`warning: cannot stage ${file} (no git checkout?) — continuing without commit`);
+    return;
+  }
+  const status = await deps.run('git', ['-C', input.workdir, 'status', '--porcelain', '--', file], {});
+  if (status.stdout.trim() === '') return;
   await deps.run('git', ['-C', input.workdir, 'commit', '-m', 'chore: refresh organization.generated.ts from AWS'], {});
 }
 /** Seed the organization repo. Refuses foreign history; never force-pushes. */

@@ -44,9 +44,15 @@ test('failed stack aborts with recovery pointer', async () => {
 });
 
 test('topology deploys strictly sequentially', async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
   const order: string[] = [];
   const deploy = vi.fn().mockImplementation(async (name: string) => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
     order.push(name);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    inFlight -= 1;
     return {};
   });
   const result = await deployTopology(
@@ -54,6 +60,7 @@ test('topology deploys strictly sequentially', async () => {
     { stacks: [{ stackName: 'A', templateBody: '{}' }, { stackName: 'B', templateBody: '{}' }, { stackName: 'C', templateBody: '{}' }] },
   );
   expect(order).toEqual(['A', 'B', 'C']);
+  expect(maxInFlight).toBe(1);
   expect(Object.keys(result)).toEqual(['A', 'B', 'C']);
 });
 
