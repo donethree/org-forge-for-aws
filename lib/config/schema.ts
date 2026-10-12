@@ -3,6 +3,16 @@ import { z } from 'zod';
 export const EnvDnsMode = z.enum(['none', 'shared', 'delegated']);
 export type EnvDnsMode = z.infer<typeof EnvDnsMode>;
 
+/**
+ * Foundation account emails are derived from the declared strategy — the
+ * single sanctioned exception to "never auto-generate addresses" (project
+ * env emails are always explicit literals). Shared with the bootstrap stack
+ * so validation and synthesis can never disagree.
+ */
+export function foundationEmail(accountEmail: { domain: string; localPartPrefix: string }, accountName: string): string {
+  return `${accountEmail.localPartPrefix}+${accountName}@${accountEmail.domain}`;
+}
+
 const envSchema = z
   .object({
     accountName: z.string().min(1).max(50),
@@ -98,6 +108,19 @@ export const OrganizationConfig = z
       cfg.foundation.images.accountName,
     ];
     const emails: string[] = [];
+    // Derived foundation emails join the uniqueness net (same formula the
+    // bootstrap stack uses). dns/images join only when enabled (created).
+    const foundationAccounts = [cfg.foundation.orgInfra, cfg.foundation.source];
+    if (cfg.foundation.dns.enabled) foundationAccounts.push(cfg.foundation.dns);
+    if (cfg.foundation.images.enabled) foundationAccounts.push(cfg.foundation.images);
+    for (const account of foundationAccounts) {
+      const derived = foundationEmail(cfg.accountEmail, account.accountName);
+      const parsed = z.string().email().safeParse(derived);
+      if (!parsed.success) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `foundation account '${account.accountName}' derives invalid email '${derived}'` });
+      }
+      emails.push(derived);
+    }
     const repos: string[] = [];
     for (const p of cfg.projects) {
       const envs = [
@@ -154,6 +177,21 @@ export interface StableEnv {
 export interface StableProject {
   key: string;
   envs: StableEnv[];
+}
+
+/**
+ * Adapter from validated config to the rename-guard shape. Sandbox entries
+ * use their `name` as the env key (the schema field is `name`, not `env`).
+ */
+export function toStableProjects(input: OrganizationConfig): StableProject[] {
+  return input.projects.map((p) => ({
+    key: p.key,
+    envs: [
+      ...(p.environments.beta ? [{ env: 'beta', accountName: p.environments.beta.accountName }] : []),
+      ...(p.environments.prod ? [{ env: 'prod', accountName: p.environments.prod.accountName }] : []),
+      ...(p.environments.sandbox ?? []).map((s) => ({ env: s.name, accountName: s.accountName })),
+    ],
+  }));
 }
 
 /**

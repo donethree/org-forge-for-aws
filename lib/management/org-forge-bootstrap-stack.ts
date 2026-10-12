@@ -2,7 +2,7 @@ import * as cdk from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as org from 'aws-cdk-lib/aws-organizations';
 import { Construct } from 'constructs';
-import type { OrganizationConfig } from '../config/schema.js';
+import { foundationEmail, type OrganizationConfig } from '../config/schema.js';
 
 export interface OrgForgeBootstrapStackProps extends cdk.StackProps {
   config: OrganizationConfig;
@@ -30,17 +30,16 @@ export class OrgForgeBootstrapStack extends cdk.Stack {
       parentId: rootId,
     });
 
-    const foundationEmail = (accountName: string) =>
-      `${config.accountEmail.localPartPrefix}+${accountName}@${config.accountEmail.domain}`;
+    const foundationEmailFor = (accountName: string) => foundationEmail(config.accountEmail, accountName);
 
     const infra = new org.CfnAccount(this, 'OrgInfraAccount', {
       accountName: config.foundation.orgInfra.accountName,
-      email: foundationEmail(config.foundation.orgInfra.accountName),
+      email: foundationEmailFor(config.foundation.orgInfra.accountName),
       parentIds: [infraOu.ref],
     });
     const source = new org.CfnAccount(this, 'SourceAccount', {
       accountName: config.foundation.source.accountName,
-      email: foundationEmail(config.foundation.source.accountName),
+      email: foundationEmailFor(config.foundation.source.accountName),
       parentIds: [infraOu.ref],
     });
     // Account creation is throttled: serialize within the stack.

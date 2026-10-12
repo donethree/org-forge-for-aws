@@ -39,6 +39,19 @@ export function parseGeneratedConfig(unknownGenerated: unknown): GeneratedConfig
   return GeneratedConfig.parse(unknownGenerated);
 }
 
+export const PLACEHOLDER_ROOT_ID = 'r-placeholder';
+
+/**
+ * Offline synth may proceed on the placeholder root, but loudly: a
+ * present-but-incomplete generated file must never silently degrade.
+ * Deploy paths (plan 02) must run preflight first and abort pre-change.
+ */
+export function selectRootId(generated: GeneratedConfig | null): { rootId: string; usedPlaceholder: boolean } {
+  const rootId = generated?.rootId || '';
+  if (rootId === '') return { rootId: PLACEHOLDER_ROOT_ID, usedPlaceholder: true };
+  return { rootId, usedPlaceholder: false };
+}
+
 function assertComplete(generated: GeneratedConfig): void {
   const required = [
     generated.managementAccountId,

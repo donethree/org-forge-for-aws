@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { parseGeneratedConfig, resolveConfig } from '../lib/config/generate.js';
+import { parseGeneratedConfig, resolveConfig, selectRootId } from '../lib/config/generate.js';
 import generatedPlaceholder from '../config/organization.generated.js';
 import example from '../config/organization.config.example.js';
 
@@ -47,4 +47,17 @@ test('empty-string account IDs throw when generated required', () => {
   expect(() =>
     resolveConfig(example, generatedPlaceholder, { allowMissingGenerated: false }),
   ).toThrow(/incomplete/i);
+});
+
+test('selectRootId uses the discovered root', () => {
+  expect(selectRootId(validGenerated()).rootId).toBe('r-ab12');
+  expect(selectRootId(validGenerated()).usedPlaceholder).toBe(false);
+});
+
+test('selectRootId falls back loudly on missing or empty root', () => {
+  for (const g of [null, generatedPlaceholder]) {
+    const selected = selectRootId(g as never);
+    expect(selected.usedPlaceholder).toBe(true);
+    expect(selected.rootId).toBe('r-placeholder');
+  }
 });

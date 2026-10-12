@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { assertStableKeys, validateOrganizationConfig } from '../lib/config/schema.js';
+import { assertStableKeys, toStableProjects, validateOrganizationConfig } from '../lib/config/schema.js';
 import example from '../config/organization.config.example.js';
 
 function betaProdConfig(overrides: Record<string, unknown> = {}) {
@@ -87,4 +87,34 @@ test('account rename detected', () => {
       [{ key: 'a', envs: [{ env: 'beta', accountName: 'a-beta2' }] }],
     ),
   ).toThrow(/migration/i);
+});
+
+test('foundation-project email collision fails', () => {
+  const cfg = betaProdConfig() as any;
+  cfg.projects[0].environments.beta.email = 'aws+org-infra@example.com';
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/duplicate email/i);
+});
+
+test('invalid foundation accountName fails via derived email', () => {
+  const cfg = betaProdConfig() as any;
+  cfg.foundation.orgInfra.accountName = 'Bad Name!';
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/email/i);
+});
+
+test('toStableProjects flattens beta/prod/sandbox names', () => {
+  const cfg = betaProdConfig() as any;
+  cfg.projects[0].environments.sandbox = [
+    { name: 'dev-alice', accountName: 'example-dev-alice', enabled: true, email: 'aws+dev-alice@example.com' },
+  ];
+  const stable = toStableProjects(validateOrganizationConfig(cfg));
+  expect(stable).toEqual([
+    {
+      key: 'payments',
+      envs: [
+        { env: 'beta', accountName: 'payments-beta' },
+        { env: 'prod', accountName: 'payments-prod' },
+        { env: 'dev-alice', accountName: 'example-dev-alice' },
+      ],
+    },
+  ]);
 });
