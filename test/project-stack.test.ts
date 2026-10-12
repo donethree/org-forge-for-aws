@@ -1,7 +1,7 @@
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { expect, test } from 'vitest';
-import { OrgForgeProjectStack } from '../lib/management/org-forge-project-stack.js';
+import { OrgForgeProjectStack, envOutputKey, projectStackName } from '../lib/management/org-forge-project-stack.js';
 import type { ProjectConfig } from '../lib/config/schema.js';
 
 function project(overrides: Record<string, unknown> = {}): ProjectConfig {
@@ -60,4 +60,11 @@ test('removed env keeps Retain so CFN never closes the account', () => {
       expect(r.DeletionPolicy).toBe('Retain');
     }
   }
+});
+
+test('naming helpers round-trip stack and output keys', () => {
+  expect(projectStackName('payments')).toBe('OrgForgeProjectPaymentsStack');
+  expect(projectStackName('my-app')).toBe('OrgForgeProjectMyAppStack');
+  expect(envOutputKey('beta')).toBe('BetaAccountId');
+  expect(envOutputKey('sandbox', 'dev-alice')).toBe('SandboxDevAliceAccountId');
 });

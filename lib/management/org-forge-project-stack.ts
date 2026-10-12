@@ -8,19 +8,30 @@ export interface OrgForgeProjectStackProps extends cdk.StackProps {
   applicationsOuId: string;
 }
 
-const sanitize = (name: string) =>
+const titleCase = (name: string) =>
   name
     .split(/[^a-zA-Z0-9]+/)
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join('');
 
+/** Deterministic management stack name for a project key. */
+export function projectStackName(key: string): string {
+  return `OrgForgeProject${titleCase(key)}Stack`;
+}
+
+/** Output key for an env account ID (sandbox keyed by sandbox name). */
+export function envOutputKey(env: 'beta' | 'prod' | 'sandbox', sandboxName?: string): string {
+  if (env === 'sandbox') return `Sandbox${titleCase(sandboxName ?? '')}AccountId`;
+  return `${env.charAt(0).toUpperCase() + env.slice(1)}AccountId`;
+}
+
 /** Project OU plus one retained, serialized account per enabled environment. */
 export class OrgForgeProjectStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: OrgForgeProjectStackProps) {
     super(scope, id, props);
     const title = props.project.key.charAt(0).toUpperCase() + props.project.key.slice(1);
-    const ou = new org.CfnOrganizationalUnit(this, `${sanitize(title)}OU`, {
+    const ou = new org.CfnOrganizationalUnit(this, `${titleCase(title)}OU`, {
       name: title,
       parentId: props.applicationsOuId,
     });
@@ -29,7 +40,7 @@ export class OrgForgeProjectStack extends cdk.Stack {
       ...(props.project.environments.prod?.enabled ? [{ key: 'Prod', ...props.project.environments.prod }] : []),
       ...(props.project.environments.sandbox ?? [])
         .filter((s) => s.enabled)
-        .map((s) => ({ key: `Sandbox${sanitize(s.name)}`, ...s })),
+        .map((s) => ({ key: `Sandbox${titleCase(s.name)}`, ...s })),
     ];
     let previous: org.CfnAccount | undefined;
     for (const env of envs) {
