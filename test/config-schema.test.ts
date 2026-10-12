@@ -118,3 +118,15 @@ test('toStableProjects flattens beta/prod/sandbox names', () => {
     },
   ]);
 });
+
+test('alias record outside parent domains fails', () => {
+  const cfg = betaProdConfig() as any;
+  cfg.projects[0].dns = { topLevelAlias: { record: 'payments.other.com', targetEnv: 'prod' } };
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/parentDomains/i);
+});
+
+test('alias record inside parent domain passes', () => {
+  const cfg = betaProdConfig() as any;
+  cfg.projects[0].dns = { topLevelAlias: { record: 'payments.example.com', targetEnv: 'prod' } };
+  expect(() => validateOrganizationConfig(cfg)).not.toThrow();
+});

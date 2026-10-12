@@ -152,6 +152,11 @@ export const OrganizationConfig = z
         if (!target?.enabled) {
           ctx.addIssue({ code: z.ZodIssueCode.custom, message: `project ${p.key}: alias target env is not enabled` });
         }
+        const record = p.dns.topLevelAlias.record;
+        const inside = cfg.dns.parentDomains.some((d) => record === d || record.endsWith(`.${d}`));
+        if (!inside) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `project ${p.key}: top-level alias ${record} is not inside dns.parentDomains` });
+        }
       }
     }
     if (new Set(names).size !== names.length) {
