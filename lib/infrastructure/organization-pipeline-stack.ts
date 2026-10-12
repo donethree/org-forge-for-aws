@@ -1,0 +1,135 @@
+import * as cdk from 'aws-cdk-lib';
+import * as codebuild from 'aws-cdk-lib/aws-codebuild';
+import * as codepipeline from 'aws-cdk-lib/aws-codepipeline';
+import * as events from 'aws-cdk-lib/aws-events';
+import * as iam from 'aws-cdk-lib/aws-iam';
+import * as kms from 'aws-cdk-lib/aws-kms';
+import * as s3 from 'aws-cdk-lib/aws-s3';
+import { Construct } from 'constructs';
+
+export interface OrganizationPipelineStackProps extends cdk.StackProps {
+  /** Cross-account CodeCommit read role ARN (source account). */
+  gitReadRoleArn: string;
+  /** Organization repo ARN (source account), surfaced for the orchestrator. */
+  repositoryArn: string;
+  repositoryName?: string;
+  trackingBranch?: string;
+  /** Source account ID: the only allowed bus PutEvents principal. */
+  sourceAccountId: string;
+  /** Fixed bus name so the source stack can target it before this deploys. */
+  busName?: string;
+}
+
+/** Org pipeline in org-infra: cross-account source, validate build, trigger bus, deploy role. */
+export class OrganizationPipelineStack extends cdk.Stack {
+  constructor(scope: Construct, id: string, props: OrganizationPipelineStackProps) {
+    super(scope, id, props);
+    const repositoryName = props.repositoryName ?? 'organization';
+    const trackingBranch = props.trackingBranch ?? 'main';
+    const busName = props.busName ?? 'org-forge-org-bus';
+
+    const key = new kms.Key(this, 'OrgForgeArtifactKey', {
+      enableKeyRotation: true,
+      description: 'Org pipeline artifact encryption',
+    });
+    key.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
+
+    const artifacts = new s3.Bucket(this, 'OrgForgeArtifacts', {
+      versioned: true,
+      encryptionKey: key,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+    });
+    artifacts.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
+
+    const validate = new codebuild.Project(this, 'OrgForgeValidate', {
+      description: 'Validate organization config and synthesize',
+      environment: { buildImage: codebuild.LinuxBuildImage.STANDARD_7_0 },
+      buildSpec: codebuild.BuildSpec.fromObject({
+        version: '0.2',
+        phases: {
+          install: { commands: ['pnpm install'] },
+          build: { commands: ['pnpm config:check', 'pnpm synth'] },
+        },
+      }),
+    });
+
+    const pipelineRole = new iam.Role(this, 'OrgForgePipelineRole', {
+      assumedBy: new iam.ServicePrincipal('codepipeline.amazonaws.com'),
+    });
+    artifacts.grantReadWrite(pipelineRole);
+
+    const pipeline = new codepipeline.CfnPipeline(this, 'OrganizationPipeline', {
+      roleArn: pipelineRole.roleArn,
+      artifactStore: { type: 'S3', location: artifacts.bucketName, encryptionKey: { id: key.keyId, type: 'KMS' } },
+      stages: [
+        {
+          name: 'Source',
+          actions: [
+            {
+              name: 'Source',
+              actionTypeId: { category: 'Source', owner: 'AWS', provider: 'CodeCommit', version: '1' },
+              configuration: {
+                RepositoryName: repositoryName,
+                BranchName: trackingBranch,
+                PollForSourceChanges: 'false',
+                OutputArtifactName: 'SourceOutput',
+              },
+              roleArn: props.gitReadRoleArn,
+              outputArtifacts: [{ name: 'SourceOutput' }],
+              runOrder: 1,
+            },
+          ],
+        },
+        {
+          name: 'Validate',
+          actions: [
+            {
+              name: 'Validate',
+              actionTypeId: { category: 'Build', owner: 'AWS', provider: 'CodeBuild', version: '1' },
+              configuration: { ProjectName: validate.projectName },
+              inputArtifacts: [{ name: 'SourceOutput' }],
+              runOrder: 1,
+            },
+          ],
+        },
+      ],
+    });
+    pipeline.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
+
+    const bus = new events.CfnEventBus(this, 'OrgForgeBus', { name: busName });
+    new events.CfnEventBusPolicy(this, 'OrgForgeBusPolicy', {
+      eventBusName: bus.ref,
+      statementId: 'AllowSourceAccountPutEvents',
+      statement: {
+        Effect: 'Allow',
+        Principal: { AWS: `arn:aws:iam::${props.sourceAccountId}:root` },
+        Action: 'events:PutEvents',
+        Resource: bus.attrArn,
+      },
+    });
+    new events.CfnRule(this, 'OrganizationTriggerRule', {
+      eventBusName: bus.ref,
+      description: 'Start the organization pipeline on forwarded repo pushes',
+      eventPattern: {
+        source: ['aws.codecommit'],
+        detail: { repositoryName: [repositoryName], referenceType: ['branch'], referenceName: [trackingBranch] },
+      },
+      targets: [{ arn: pipeline.ref, id: 'OrganizationPipeline', roleArn: pipelineRole.roleArn }],
+    });
+    pipelineRole.addToPolicy(
+      new iam.PolicyStatement({ actions: ['codepipeline:StartPipelineExecution'], resources: [pipeline.ref] }),
+    );
+
+    const deployRole = new iam.Role(this, 'OrgForgePipelineDeployRole', {
+      roleName: 'OrgForgePipelineDeployRole',
+      assumedBy: new iam.ArnPrincipal(validate.role!.roleArn),
+      description: 'Assumed by the validate build to deploy approved management stacks',
+    });
+
+    new cdk.CfnOutput(this, 'OrgForgePipelineDeployRoleArn', {
+      value: deployRole.roleArn,
+      exportName: 'OrgForge-PipelineDeployRoleArn',
+    });
+    new cdk.CfnOutput(this, 'OrgForgeRepositoryArn', { value: props.repositoryArn });
+  }
+}
