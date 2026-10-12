@@ -1,8 +1,9 @@
 import type { OrganizationConfig } from '../lib/config/schema.js';
-import { exampleProject } from './projects/example.project.js';
 
 // Working copy for local runs. Placeholders only — replace with your own
-// values (see organization.config.example.ts). Upstream ships no real IDs.
+// values (see organization.config.example.ts). Starts with NO projects:
+// example.project.ts is documentation for copying only and is never
+// provisioned unless you import it below.
 const config = {
   organizationName: 'example-org',
   homeRegion: 'us-west-2',
@@ -29,7 +30,7 @@ const config = {
   },
   dns: { parentDomains: ['example.com'], autoDelegateProjectZones: true },
   security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal' },
-  projects: [exampleProject],
+  projects: [],
 } satisfies OrganizationConfig;
 
 export default config;
