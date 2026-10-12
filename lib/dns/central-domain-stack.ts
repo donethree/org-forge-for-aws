@@ -11,6 +11,8 @@ export interface DnsDelegation {
 export interface CentralDomainStackProps extends cdk.StackProps {
   parentDomains: string[];
   delegations?: DnsDelegation[];
+  /** Exact child role ARNs keyed by zoneName; falls back to account trust when absent. */
+  childRoleArns?: Record<string, string>;
 }
 
 export const CENTRAL_DOMAIN_STACK = 'CentralDomainStack';
@@ -43,9 +45,12 @@ export class CentralDomainStack extends cdk.Stack {
       if (!parentDomain) {
         throw new Error(`delegation ${delegation.zoneName} is not inside any parent domain`);
       }
+      const exactArn = props.childRoleArns?.[delegation.zoneName];
       const role = new iam.Role(this, `DelegationRole${delegation.roleName}`, {
         roleName: delegation.roleName,
-        assumedBy: new iam.AccountPrincipal(delegation.childAccountId),
+        // Exact child role when knowable; otherwise the whole child account
+        // (TODO: narrow once the child deploy role ARN is discoverable here).
+        assumedBy: exactArn ? new iam.ArnPrincipal(exactArn) : new iam.AccountPrincipal(delegation.childAccountId),
         description: `NS delegation for ${delegation.zoneName} only`,
       });
       parents.get(parentDomain)!.grantDelegation(role, { delegatedZoneNames: [delegation.zoneName] });

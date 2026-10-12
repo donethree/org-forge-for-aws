@@ -51,3 +51,21 @@ test('parent zone IDs exported per domain', () => {
   const t = synth({ delegations: [betaDelegation] });
   t.hasOutput('ParentZoneExampleComId', {});
 });
+
+test('delegation trusts exact child role when given', () => {
+  const legacyTemplate = synth({ delegations: [betaDelegation] });
+  const roles = legacyTemplate.findResources('AWS::IAM::Role');
+  const legacy = Object.values(roles).find((r) => (r as any).Properties.RoleName === 'BetaPaymentsDelegationRole') as any;
+  expect(legacy).toBeTruthy();
+  expect(JSON.stringify(legacy.Properties.AssumeRolePolicyDocument)).toContain('666666666666');
+
+  const exact = synth({
+    delegations: [betaDelegation],
+    childRoleArns: { 'beta.payments.example.com': 'arn:aws:iam::666666666666:role/OrgForgeMemberDeployRole' },
+  });
+  const exactRoles = exact.findResources('AWS::IAM::Role');
+  const narrowed = Object.values(exactRoles).find((r) => (r as any).Properties.RoleName === 'BetaPaymentsDelegationRole') as any;
+  const trust = JSON.stringify(narrowed.Properties.AssumeRolePolicyDocument);
+  expect(trust).toContain('arn:aws:iam::666666666666:role/OrgForgeMemberDeployRole');
+  expect(trust).not.toContain('666666666666:root');
+});

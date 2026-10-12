@@ -11,6 +11,7 @@ import { ProjectChildZoneStack } from '../lib/dns/project-child-zone-stack.js';
 import { planDnsDeploys } from '../lib/dns/plan-dns.js';
 import { ImagesStack } from '../lib/images/images-stack.js';
 import { OrgForgeProjectPipelineStack } from '../lib/infrastructure/project-pipeline-stack.js';
+import { projectPipelineRoleName } from '../lib/infrastructure/project-pipeline-stack.js';
 import { childContextKeys, childZoneStackName, projectPipelineStackName } from '../lib/pipeline/member-targets.js';
 import { AppReposStack, appGitReadRoleName } from '../lib/source/app-repos-stack.js';
 import { MemberBaselineStack } from '../lib/members/member-baseline-stack.js';
@@ -47,6 +48,12 @@ new OrganizationPipelineStack(app, 'OrganizationPipelineStack', {
 });
 new MemberBaselineStack(app, 'MemberBaselineStack', {
   orgInfraAccountId: orgInfraId,
+  trustedRoleArns: orgInfraId
+    ? [
+        `arn:aws:iam::${orgInfraId}:role/OrgForgePipelineRole`,
+        ...resolved.input.projects.map((p) => `arn:aws:iam::${orgInfraId}:role/${projectPipelineRoleName(p.key)}`),
+      ]
+    : undefined,
 });
 
 // Member-side stacks need discovered account IDs; offline placeholder synth
@@ -68,6 +75,9 @@ if (discovered) {
     new CentralDomainStack(app, 'CentralDomainStack', {
       parentDomains: dnsPlan.central.parentDomains,
       delegations: dnsPlan.central.delegations,
+      childRoleArns: Object.fromEntries(
+        dnsPlan.central.delegations.map((d) => [d.zoneName, `arn:aws:iam::${d.childAccountId}:role/OrgForgeMemberDeployRole`]),
+      ),
     });
     for (const child of dnsPlan.children) {
       const envLabel = child.zoneName.split('.')[0];
@@ -85,6 +95,11 @@ if (discovered) {
   new AppReposStack(app, 'AppReposStack', {
     projects: resolved.input.projects.map((p) => ({ key: p.key, repository: p.repository })),
     orgInfraAccountId: orgInfraId,
+    pipelineRoleArns: Object.fromEntries(
+      resolved.input.projects
+        .filter((p) => typeof p.repository === 'string')
+        .map((p) => [p.repository as string, `arn:aws:iam::${orgInfraId}:role/${projectPipelineRoleName(p.key)}`]),
+    ),
   });
   new ImagesStack(app, 'ImagesStack', {
     projectKeys: resolved.input.projects.map((p) => p.key),

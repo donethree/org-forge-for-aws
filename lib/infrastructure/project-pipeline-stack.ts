@@ -27,6 +27,16 @@ const regionSuffix = (region: string) =>
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join('');
 
+/** Fixed pipeline role name per project (lets source trust exact ARNs). */
+export function projectPipelineRoleName(projectKey: string): string {
+  const pascal = projectKey
+    .split(/[^a-zA-Z0-9]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
+  return `OrgForgeProjectPipelineRole${pascal}`;
+}
+
 /** Per-project pipeline: cross-account source, per-region beta deploys, approval gate, prod deploys. */
 export class OrgForgeProjectPipelineStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: OrgForgeProjectPipelineStackProps) {
@@ -41,6 +51,7 @@ export class OrgForgeProjectPipelineStack extends cdk.Stack {
     artifacts.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
 
     const pipelineRole = new iam.Role(this, 'ProjectPipelineRole', {
+      roleName: projectPipelineRoleName(props.project.key),
       assumedBy: new iam.ServicePrincipal('codepipeline.amazonaws.com'),
     });
     artifacts.grantReadWrite(pipelineRole);

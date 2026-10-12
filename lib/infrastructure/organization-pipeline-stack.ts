@@ -66,6 +66,7 @@ export class OrganizationPipelineStack extends cdk.Stack {
     });
 
     const pipelineRole = new iam.Role(this, 'OrgForgePipelineRole', {
+      roleName: 'OrgForgePipelineRole',
       assumedBy: new iam.ServicePrincipal('codepipeline.amazonaws.com'),
     });
     artifacts.grantReadWrite(pipelineRole);

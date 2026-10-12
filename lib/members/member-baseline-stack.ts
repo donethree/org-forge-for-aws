@@ -4,6 +4,8 @@ import { Construct } from 'constructs';
 
 export interface MemberBaselineStackProps extends cdk.StackProps {
   orgInfraAccountId: string;
+  /** Exact pipeline role ARNs to trust; falls back to account trust when absent. */
+  trustedRoleArns?: string[];
 }
 
 /** Minimal member baseline: the org-infra-trusted deployment role. App pipelines (plan 05) extend from here. */
@@ -12,7 +14,10 @@ export class MemberBaselineStack extends cdk.Stack {
     super(scope, id, props);
     const deploy = new iam.Role(this, 'OrgForgeMemberDeployRole', {
       roleName: 'OrgForgeMemberDeployRole',
-      assumedBy: new iam.AccountPrincipal(props.orgInfraAccountId),
+      assumedBy:
+        props.trustedRoleArns && props.trustedRoleArns.length > 0
+          ? new iam.CompositePrincipal(...props.trustedRoleArns.map((arn) => new iam.ArnPrincipal(arn)))
+          : new iam.AccountPrincipal(props.orgInfraAccountId),
       description: 'Assumed by org-infra automation to deploy member workloads',
     });
     deploy.addToPolicy(

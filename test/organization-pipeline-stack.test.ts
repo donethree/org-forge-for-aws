@@ -100,3 +100,9 @@ test('deploy build can assume pipeline and management deployment roles', () => {
   expect(assumeGrants.some((doc) => doc.includes('OrgForgePipelineDeployRole'))).toBe(true);
   expect(assumeGrants.some((doc) => doc.includes(':role/OrgForgeDeploymentRole'))).toBe(true);
 });
+
+test('pipeline role has a fixed name', () => {
+  const t = synth();
+  const roles = Object.values(t.findResources('AWS::IAM::Role')) as any[];
+  expect(roles.map((r) => r.Properties.RoleName)).toContain('OrgForgePipelineRole');
+});

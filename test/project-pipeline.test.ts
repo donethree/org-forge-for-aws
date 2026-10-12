@@ -102,6 +102,13 @@ test('approval gates prod even without beta', () => {
   expect(stages.indexOf('Approval') < stages.findIndex((s: string) => s.startsWith('Prod'))).toBe(true);
 });
 
+test('pipeline roles have fixed names', () => {
+  const t = synthPipeline(project());
+  const roles = Object.values(t.findResources('AWS::IAM::Role')) as any[];
+  const names = roles.map((r) => r.Properties.RoleName).filter(Boolean);
+  expect(names).toContain('OrgForgeProjectPipelineRolePayments');
+});
+
 test('pipeline source uses the app read role', () => {
   const t = synthPipeline(project());
   const pipelines = Object.values(t.findResources('AWS::CodePipeline::Pipeline')) as any[];

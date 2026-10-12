@@ -7,6 +7,8 @@ export interface AppReposStackProps extends cdk.StackProps {
   projects: { key: string; repository: string | false }[];
   /** Pipeline account trusted to assume the per-repo read roles. */
   orgInfraAccountId: string;
+  /** Exact pipeline role ARNs keyed by repo name; falls back to account trust when absent. */
+  pipelineRoleArns?: Record<string, string>;
 }
 
 const titleCase = (key: string) =>
@@ -35,9 +37,10 @@ export class AppReposStack extends cdk.Stack {
         description: `Application source for ${project.key}`,
       });
       (repo.node.defaultChild as codecommit.CfnRepository).applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
+      const exactArn = props.pipelineRoleArns?.[project.repository];
       const role = new iam.Role(this, `AppGitReadRole${titleCase(project.key)}`, {
         roleName: appGitReadRoleName(project.key),
-        assumedBy: new iam.AccountPrincipal(props.orgInfraAccountId),
+        assumedBy: exactArn ? new iam.ArnPrincipal(exactArn) : new iam.AccountPrincipal(props.orgInfraAccountId),
         description: `Pipeline Git read for ${project.repository} (pull only)`,
       });
       role.addToPolicy(
