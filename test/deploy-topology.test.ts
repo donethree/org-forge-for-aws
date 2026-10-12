@@ -1,0 +1,73 @@
+import { expect, test, vi } from 'vitest';
+import { deployTemplate, deployTopology } from '../lib/pipeline/deploy-topology.js';
+
+function outputsStack(status = 'CREATE_COMPLETE') {
+  return {
+    StackName: 'S',
+    StackStatus: status,
+    Outputs: [{ OutputKey: 'A', OutputValue: '1' }],
+  };
+}
+
+function cfnFake(scenarios: { describe: unknown; create?: unknown; execute?: unknown }) {
+  return {
+    describeStacks: vi.fn().mockResolvedValue({ Stacks: scenarios.describe === null ? [] : [scenarios.describe] }),
+    createChangeSet: scenarios.create instanceof Error ? vi.fn().mockRejectedValue(scenarios.create) : vi.fn().mockResolvedValue({}),
+    executeChangeSet: scenarios.execute instanceof Error ? vi.fn().mockRejectedValue(scenarios.execute) : vi.fn().mockResolvedValue({}),
+    waitFor: vi.fn().mockResolvedValue({}),
+  };
+}
+
+test('creates absent stack and returns outputs', async () => {
+  const cfn = cfnFake({ describe: null });
+  cfn.describeStacks
+    .mockResolvedValueOnce({ Stacks: [] })
+    .mockResolvedValueOnce({ Stacks: [outputsStack()] });
+  const outputs = await deployTemplate(cfn, { stackName: 'S', templateBody: '{}' });
+  expect(outputs).toEqual({ A: '1' });
+  expect(cfn.createChangeSet).toHaveBeenCalledWith(expect.objectContaining({ ChangeSetType: 'CREATE' }));
+});
+
+test('update no-op on empty changes', async () => {
+  const empty = Object.assign(new Error('No updates are to be performed'), { name: 'ValidationError' });
+  const cfn = cfnFake({ describe: outputsStack(), execute: empty });
+  const outputs = await deployTemplate(cfn, { stackName: 'S', templateBody: '{}' });
+  expect(outputs).toEqual({ A: '1' });
+  expect(cfn.waitFor).not.toHaveBeenCalled();
+});
+
+test('failed stack aborts with recovery pointer', async () => {
+  const cfn = cfnFake({ describe: outputsStack('ROLLBACK_COMPLETE') });
+  await expect(deployTemplate(cfn, { stackName: 'S', templateBody: '{}' })).rejects.toThrow(/recovery/i);
+  expect(cfn.createChangeSet).not.toHaveBeenCalled();
+  expect(cfn.executeChangeSet).not.toHaveBeenCalled();
+});
+
+test('topology deploys strictly sequentially', async () => {
+  const order: string[] = [];
+  const deploy = vi.fn().mockImplementation(async (name: string) => {
+    order.push(name);
+    return {};
+  });
+  const result = await deployTopology(
+    { cfn: cfnFake({ describe: null }), deploy },
+    { stacks: [{ stackName: 'A', templateBody: '{}' }, { stackName: 'B', templateBody: '{}' }, { stackName: 'C', templateBody: '{}' }] },
+  );
+  expect(order).toEqual(['A', 'B', 'C']);
+  expect(Object.keys(result)).toEqual(['A', 'B', 'C']);
+});
+
+test('topology aborts on first failure', async () => {
+  const deploy = vi
+    .fn()
+    .mockResolvedValueOnce({})
+    .mockRejectedValueOnce(new Error('boom'))
+    .mockResolvedValueOnce({});
+  await expect(
+    deployTopology(
+      { cfn: cfnFake({ describe: null }), deploy },
+      { stacks: [{ stackName: 'A', templateBody: '{}' }, { stackName: 'B', templateBody: '{}' }, { stackName: 'C', templateBody: '{}' }] },
+    ),
+  ).rejects.toThrow(/boom/);
+  expect(deploy).toHaveBeenCalledTimes(2);
+});
