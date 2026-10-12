@@ -10,7 +10,7 @@ function synth(props: Record<string, unknown>) {
 }
 
 test('create mode attaches baseline to root only', () => {
-  const t = synth({});
+  const t = synth({ scpGuardrails: false });
   const policies = Object.values(t.findResources('AWS::Organizations::Policy')) as any[];
   expect(policies).toHaveLength(1);
   const policy = policies[0].Properties;
@@ -20,6 +20,33 @@ test('create mode attaches baseline to root only', () => {
   const json = JSON.stringify(t.toJSON());
   expect(json).not.toContain('DetachPolicy');
   expect(json).not.toContain('FullAWSAccess');
+});
+
+test('s3 deny present by default, gpu absent', () => {
+  const t = synth({});
+  const policies = Object.values(t.findResources('AWS::Organizations::Policy')) as any[];
+  expect(policies).toHaveLength(2);
+  const contents = policies.map((p) => JSON.stringify(p.Properties.Content)).join('\n');
+  expect(contents).toContain('DenyUnencryptedS3Uploads');
+  expect(contents).toContain('s3:PutObject');
+  expect(contents).not.toContain('ec2:RunInstances');
+});
+
+test('gpu line enables gpu policy', () => {
+  const t = synth({ extraScps: ['deny-gpu-instances'] });
+  const policies = Object.values(t.findResources('AWS::Organizations::Policy')) as any[];
+  expect(policies).toHaveLength(3);
+  const contents = policies.map((p) => JSON.stringify(p.Properties.Content)).join('\n');
+  expect(contents).toContain('ec2:RunInstances');
+  expect(contents).toContain('g*');
+  for (const p of policies) {
+    expect(p.Properties.TargetIds).toEqual(['r-x']);
+  }
+});
+
+test('master switch off removes s3 deny', () => {
+  const t = synth({ scpGuardrails: false });
+  expect(JSON.stringify(t.toJSON())).not.toContain('DenyUnencryptedS3Uploads');
 });
 
 test('adopt mode creates no policy', () => {
