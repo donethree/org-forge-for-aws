@@ -1,0 +1,40 @@
+import * as cdk from 'aws-cdk-lib';
+import * as iam from 'aws-cdk-lib/aws-iam';
+import * as route53 from 'aws-cdk-lib/aws-route53';
+import { Construct } from 'constructs';
+
+export interface DnsDelegation {
+  zoneName: string;
+  childAccountId: string;
+  roleName: string;
+}
+export interface CentralDomainStackProps extends cdk.StackProps {
+  parentDomains: string[];
+  delegations?: DnsDelegation[];
+}
+
+/** Parent public zones plus per-env NS-delegation roles scoped to one FQDN each. */
+export class CentralDomainStack extends cdk.Stack {
+  constructor(scope: Construct, id: string, props: CentralDomainStackProps) {
+    super(scope, id, props);
+    const parents = new Map<string, route53.PublicHostedZone>();
+    props.parentDomains.forEach((domain, index) => {
+      const zone = new route53.PublicHostedZone(this, `ParentZone${index}`, { zoneName: domain });
+      (zone.node.defaultChild as route53.CfnHostedZone).applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
+      parents.set(domain, zone);
+    });
+    for (const delegation of props.delegations ?? []) {
+      const parentDomain = [...parents.keys()].find((d) => delegation.zoneName === d || delegation.zoneName.endsWith(`.${d}`));
+      if (!parentDomain) {
+        throw new Error(`delegation ${delegation.zoneName} is not inside any parent domain`);
+      }
+      const role = new iam.Role(this, `DelegationRole${delegation.roleName}`, {
+        roleName: delegation.roleName,
+        assumedBy: new iam.AccountPrincipal(delegation.childAccountId),
+        description: `NS delegation for ${delegation.zoneName} only`,
+      });
+      parents.get(parentDomain)!.grantDelegation(role, { delegatedZoneNames: [delegation.zoneName] });
+      new cdk.CfnOutput(this, `${delegation.roleName}Arn`, { value: role.roleArn });
+    }
+  }
+}
