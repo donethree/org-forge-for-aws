@@ -51,3 +51,9 @@ test('source confined, bus locked to source account, deploy role exported', () =
   const buildspec = JSON.stringify(projects[0].Properties.Source.BuildSpec);
   expect(buildspec).toContain('config:check');
 });
+
+test('pipeline has a fixed name for handoff', () => {
+  const t = synth();
+  const pipelines = Object.values(t.findResources('AWS::CodePipeline::Pipeline')) as any[];
+  expect(pipelines[0].Properties.Name).toBe('OrgForgeOrganizationPipeline');
+});

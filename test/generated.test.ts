@@ -61,3 +61,26 @@ test('selectRootId falls back loudly on missing or empty root', () => {
     expect(selected.rootId).toBe('r-placeholder');
   }
 });
+
+test('formatGeneratedConfig round-trips', async () => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+  const { formatGeneratedConfig, parseGeneratedConfig } = await import('../lib/config/generate.js');
+  const text = formatGeneratedConfig({
+    managementAccountId: '111111111111',
+    organizationId: 'o-x',
+    rootId: 'r-x',
+    homeRegion: 'us-west-2',
+    ouIds: { infrastructure: 'ou-i', applications: 'ou-a' },
+    accountIds: { orgInfra: '222222222222', source: '333333333333' },
+    identityCenter: { instanceArn: '', identityStoreId: '' },
+  });
+  expect(text).toContain('do not edit by hand');
+  const file = join(mkdtempSync(join(tmpdir(), 'org-forge-gen-')), 'organization.generated.ts');
+  writeFileSync(file, text);
+  const reparsed = (await import(pathToFileURL(file).href)).default;
+  expect(() => parseGeneratedConfig(reparsed)).not.toThrow();
+  expect(reparsed.accountIds.source).toBe('333333333333');
+});

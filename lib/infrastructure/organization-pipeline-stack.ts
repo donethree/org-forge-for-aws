@@ -59,6 +59,7 @@ export class OrganizationPipelineStack extends cdk.Stack {
     artifacts.grantReadWrite(pipelineRole);
 
     const pipeline = new codepipeline.CfnPipeline(this, 'OrganizationPipeline', {
+      name: 'OrgForgeOrganizationPipeline',
       roleArn: pipelineRole.roleArn,
       artifactStore: { type: 'S3', location: artifacts.bucketName, encryptionKey: { id: key.keyId, type: 'KMS' } },
       stages: [

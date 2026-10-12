@@ -8,12 +8,15 @@
     "node": ">=22"
   },
   "scripts": {
+    "bootstrap": "tsx bin/bootstrap.ts",
     "config:check": "tsx scripts/check-config.ts",
     "org-forge:preflight": "tsx bin/preflight.ts",
     "synth": "cdk synth",
     "test": "vitest run"
   },
   "dependencies": {
+    "@aws-sdk/client-cloudformation": "^3.1149.0",
+    "@aws-sdk/client-codepipeline": "^3.1149.0",
     "@aws-sdk/client-organizations": "^3",
     "@aws-sdk/client-sso-admin": "^3",
     "@aws-sdk/client-sts": "^3",
