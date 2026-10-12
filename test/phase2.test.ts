@@ -178,3 +178,21 @@ test('adopted content mismatch aborts before attach', async () => {
   await expect(runPhase2(d, { ...input, adoptedPolicyId: 'p-1' })).rejects.toThrow(/deny/i);
   expect(((d as unknown as { attachmentOps: { attachPolicy: ReturnType<typeof vi.fn> } }).attachmentOps.attachPolicy)).not.toHaveBeenCalled();
 });
+
+test('planner warnings surface during member phase', async () => {
+  const aliased = JSON.parse(JSON.stringify(example));
+  aliased.projects[0].dns = { topLevelAlias: { record: 'example.example.com', targetEnv: 'prod' } };
+  const aliasedInput = { config: validateOrganizationConfig(aliased), previous: previous() };
+  const warned: string[] = [];
+  const originalWarn = console.warn;
+  console.warn = (message?: unknown) => {
+    warned.push(String(message));
+  };
+  try {
+    const d = { ...deps(), ...memberDeps() };
+    await runPhase2(d, aliasedInput);
+  } finally {
+    console.warn = originalWarn;
+  }
+  expect(warned.join('\n')).toMatch(/target/i);
+});

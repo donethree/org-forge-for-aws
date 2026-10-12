@@ -57,7 +57,14 @@ test('central creates retained alias records', () => {
   const records = Object.values(t.findResources('AWS::Route53::RecordSet')) as any[];
   const alias = records.find((r) => JSON.stringify(r.Properties).includes('d123.cloudfront.net'));
   expect(alias).toBeTruthy();
+  expect(alias.Properties.Type).toBe('CNAME');
   expect(alias.DeletionPolicy).toBe('Retain');
+});
+
+test('apex alias fails closed', () => {
+  expect(() =>
+    synth({ delegations: [], aliases: [{ recordName: 'example.com', targetDnsName: 'd123.cloudfront.net' }] }),
+  ).toThrow(/apex/i);
 });
 
 test('delegation trusts exact child role when given', () => {

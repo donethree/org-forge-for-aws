@@ -62,10 +62,11 @@ export function planDnsDeploys(input: { config: OrganizationConfig; generated: G
       children.push({ accountId, zoneName, parentDomain });
     }
   }
-  if (config.dns.parentDomains.length === 0 || delegations.length === 0) {
-    return { central: null, children: [], ...aliasesFor(config) };
+  const { aliases, warnings } = aliasesFor(config, new Set(delegations.map((d) => d.zoneName)));
+  if (config.dns.parentDomains.length === 0 || (delegations.length === 0 && aliases.length === 0)) {
+    return { central: null, children: [], aliases, warnings };
   }
-  return { central: { parentDomains: config.dns.parentDomains, delegations }, children, ...aliasesFor(config, new Set(delegations.map((d) => d.zoneName))) };
+  return { central: { parentDomains: config.dns.parentDomains, delegations }, children, aliases, warnings };
 }
 
 function aliasesFor(config: OrganizationConfig, delegatedZones: Set<string> = new Set()): { aliases: DnsAliasPlan[]; warnings: string[] } {

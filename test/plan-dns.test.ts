@@ -70,6 +70,8 @@ test('alias with target is emitted', () => {
   const plan = planDnsDeploys({ config: validateOrganizationConfig(cfg), generated: generated() });
   expect(plan.aliases).toEqual([{ recordName: 'example.example.com', targetDnsName: 'd123.cloudfront.net' }]);
   expect(plan.warnings).toEqual([]);
+  expect(plan.central).not.toBeNull();
+  expect(plan.central?.delegations).toEqual([]);
 });
 
 test('alias colliding with delegation fails', () => {

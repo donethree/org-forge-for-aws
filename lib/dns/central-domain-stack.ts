@@ -63,10 +63,13 @@ export class CentralDomainStack extends cdk.Stack {
       if (!parentDomain) {
         throw new Error(`alias ${alias.recordName} is not inside any parent domain`);
       }
-      const record = new route53.ARecord(this, `Alias${stableId(alias.recordName)}`, {
+      if (alias.recordName === parentDomain) {
+        throw new Error(`apex alias ${alias.recordName} needs an alias target (ALIAS record): CNAME is illegal at the apex — wire it in the application stack instead`);
+      }
+      const record = new route53.CnameRecord(this, `Alias${stableId(alias.recordName)}`, {
         zone: parents.get(parentDomain)!,
         recordName: alias.recordName,
-        target: route53.RecordTarget.fromValues(alias.targetDnsName),
+        domainName: alias.targetDnsName,
       });
       (record.node.defaultChild as route53.CfnRecordSet).applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
     }

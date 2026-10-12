@@ -4,6 +4,7 @@ import { OrgForgeAccessStack, MGMT_ACCESS_STACK } from '../access/access-stack.j
 import { ensureAdoptedAttachment, resolveGroupIds, verifyAdoptedContent } from '../access/deploy-access.js';
 import { resolveAccessAssignments } from '../access/resolve-access.js';
 import { ACCESS_STACK, CENTRAL_STACK, buildChildrenTargets, buildWave1Targets } from './member-targets.js';
+import { planDnsDeploys } from '../dns/plan-dns.js';
 import type { MemberDeployTarget } from './deploy-members.js';
 import { OrgForgeFoundationStack } from '../management/org-forge-foundation-stack.js';
 import { OrgForgeProjectStack } from '../management/org-forge-project-stack.js';
@@ -110,6 +111,9 @@ async function runMemberPhase(
     return;
   }
   const wave1 = buildWave1Targets({ config, generated });
+  for (const warning of planDnsDeploys({ config, generated }).warnings) {
+    console.warn(`warning: ${warning}`);
+  }
   await deps.memberDeploy(wave1);
   const wave1Outputs = await deps.memberOutputs(
     wave1.map((t) => ({ name: t.stackName, accountId: t.accountId, stackName: t.stackName })),
