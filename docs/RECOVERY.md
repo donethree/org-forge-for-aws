@@ -2,7 +2,7 @@
 
 ## Interrupted bootstrap
 
-Re-run `pnpm bootstrap -- --profile management`. Every step reads live AWS state first (stack status, repo history, pipeline definition, generated IDs) and resumes without duplicating accounts, repos, or pipelines.
+Re-run `pnpm org-forge:bootstrap -- --profile management`. Every step reads live AWS state first (stack status, repo history, pipeline definition, generated IDs) and resumes without duplicating accounts, repos, or pipelines.
 
 ## Failed management stacks (ROLLBACK_COMPLETE etc.)
 

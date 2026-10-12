@@ -11,7 +11,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "bootstrap": "tsx bin/bootstrap.ts",
+    "org-forge:bootstrap": "tsx bin/bootstrap.ts",
     "org-forge:retire-account": "tsx bin/retire-account.ts",
     "config:check": "tsx scripts/check-config.ts",
     "org-forge:preflight": "tsx bin/preflight.ts",

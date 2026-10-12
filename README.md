@@ -8,7 +8,7 @@ Community-maintained project built on AWS services. Not affiliated with AWS, and
 
 1. Create a repo from this template (one repo per AWS organization).
 2. Fill in `config/organization.config.ts` (accounts, email, region, domains, access, projects).
-3. Do the one-time manual steps below + run `pnpm bootstrap`.
+3. Do the one-time manual steps below + run `pnpm org-forge:bootstrap`.
 4. From then on, every change — new accounts, DNS, access, policies — is a config commit handled by the organization pipeline in `org-infra`. No manual account creation, ever.
 
 ## Manual steps (console/human — cannot be automated)
@@ -28,7 +28,7 @@ cp config/organization.config.example.ts config/organization.config.ts
 pnpm config:check
 aws sts get-caller-identity --profile management
 pnpm org-forge:preflight -- --profile management   # read-only dry run, zero changes
-pnpm bootstrap -- --profile management             # one-time control-plane bootstrap
+pnpm org-forge:bootstrap -- --profile management      # one-time control-plane bootstrap
 pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --profile management
 pnpm test && pnpm synth
 ```

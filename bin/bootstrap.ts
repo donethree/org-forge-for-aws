@@ -32,7 +32,7 @@ import { checkStableAgainstRevision } from '../lib/bootstrap/stable-gate.js';
 import { formatGeneratedConfig, writeDiscoveredGenerated, type GeneratedConfig } from '../lib/config/generate.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 
-const USAGE = `usage: pnpm bootstrap -- [--profile <name>]
+const USAGE = `usage: pnpm org-forge:bootstrap -- [--profile <name>]
 
 One-time control-plane bootstrap. Runs preflight + rename gate first and
 aborts before any change on failure.`;

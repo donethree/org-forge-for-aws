@@ -29,7 +29,7 @@ Complete every item in `README.md` under "Manual steps": root MFA, Organizations
 ```bash
 aws sts get-caller-identity --profile management
 pnpm org-forge:preflight -- --profile management
-pnpm bootstrap -- --profile management
+pnpm org-forge:bootstrap -- --profile management
 ```
 
 Preflight is read-only. Bootstrap is resumable — re-run it after any interruption; it discovers completed phases instead of duplicating accounts, repos, or pipelines. It prints account IDs, the repo URL, the pipeline name, and remaining manual items.
