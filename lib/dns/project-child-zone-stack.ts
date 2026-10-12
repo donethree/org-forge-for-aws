@@ -13,6 +13,9 @@ export interface ProjectChildZoneStackProps extends cdk.StackProps {
 export class ProjectChildZoneStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ProjectChildZoneStackProps) {
     super(scope, id, props);
+    if (!props.parentHostedZoneId || !props.delegationRoleArn) {
+      throw new Error('parentHostedZoneId and delegationRoleArn are required: deploy central DNS first and pass its outputs via -c context');
+    }
     const child = new route53.PublicHostedZone(this, 'ChildZone', { zoneName: props.zoneName });
     (child.node.defaultChild as route53.CfnHostedZone).applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
     new route53.CrossAccountZoneDelegationRecord(this, 'ChildDelegation', {

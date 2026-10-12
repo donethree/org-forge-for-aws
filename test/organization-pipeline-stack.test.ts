@@ -91,3 +91,12 @@ test('trigger targets pipeline ARN via events-dedicated role', () => {
   expect(target.RoleArn).toBeTruthy();
   expect(JSON.stringify(target.RoleArn)).not.toContain('OrgForgePipelineRole');
 });
+
+test('deploy build can assume pipeline and management deployment roles', () => {
+  const t = synth();
+  const assumeGrants = Object.values(t.findResources('AWS::IAM::Policy'))
+    .map((p) => JSON.stringify((p as any).Properties.PolicyDocument))
+    .filter((doc) => doc.includes('sts:AssumeRole') && !doc.includes('events.amazonaws.com'));
+  expect(assumeGrants.some((doc) => doc.includes('OrgForgePipelineDeployRole'))).toBe(true);
+  expect(assumeGrants.some((doc) => doc.includes(':role/OrgForgeDeploymentRole'))).toBe(true);
+});

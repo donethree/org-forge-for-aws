@@ -79,7 +79,7 @@ export class OrgForgeProjectPipelineStack extends cdk.Stack {
     ];
     for (const env of envs) {
       const regions = env.regions && env.regions.length > 0 ? env.regions : [props.homeRegion];
-      if (env.key === 'prod' && props.project.pipeline.requireProductionApproval && stages.some((s) => s.name === 'Beta')) {
+      if (env.key === 'prod' && props.project.pipeline.requireProductionApproval) {
         stages.push({
           name: 'Approval',
           actions: [
@@ -94,8 +94,7 @@ export class OrgForgeProjectPipelineStack extends cdk.Stack {
       for (const region of regions) {
         const suffix = regionSuffix(region);
         const stageName = regions.length > 1 ? `${env.label}${suffix}` : env.label;
-        const build = new codebuild.Project(this, `Deploy${env.label}${suffix}`, {
-          description: `Deploy ${props.project.key} ${env.key} in ${region}`,
+        const build = new codebuild.Project(this, `Deploy${env.label}${suffix}`, {          description: `Deploy ${props.project.key} ${env.key} in ${region}`,
           environment: {
             buildImage: codebuild.LinuxBuildImage.STANDARD_7_0,
             environmentVariables: {
@@ -108,14 +107,21 @@ export class OrgForgeProjectPipelineStack extends cdk.Stack {
             phases: {
               build: {
                 commands: [
-                  'aws sts assume-role --role-arn "$MEMBER_ROLE_ARN" --role-session-name project-deploy > /tmp/creds.json',
-                  'export AWS_ACCESS_KEY_ID=$(jq -r .Credentials.AccessKeyId /tmp/creds.json)',
+                  'C_CREDS=$(aws sts assume-role --role-arn "$MEMBER_ROLE_ARN" --role-session-name project-deploy --query "Credentials.[AccessKeyId,SecretAccessKey,SessionToken]" --output text)',
+                  'export AWS_ACCESS_KEY_ID=$(echo "$C_CREDS" | cut -f1)',
+                  'export AWS_SECRET_ACCESS_KEY=$(echo "$C_CREDS" | cut -f2)',
+                  'export AWS_SESSION_TOKEN=$(echo "$C_CREDS" | cut -f3)',
+                  'export AWS_REGION="$DEPLOY_REGION" AWS_DEFAULT_REGION="$DEPLOY_REGION"',
+                  'unset AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_CONTAINER_AUTHORIZATION_TOKEN',
                   'npx cdk deploy --all --require-approval never --region "$DEPLOY_REGION"',
                 ],
               },
             },
           }),
         });
+        build.addToRolePolicy(
+          new iam.PolicyStatement({ actions: ['sts:AssumeRole'], resources: [memberRole(props.accountIds[env.accountKey])] }),
+        );
         stages.push({
           name: stageName,
           actions: [

@@ -74,6 +74,34 @@ test('deploy actions assume member roles only', () => {
   expect(json).not.toContain('OrganizationAdmin');
 });
 
+test('deploy buildspec exports full credentials and region', () => {
+  const t = synthPipeline(project());
+  const projects = Object.values(t.findResources('AWS::CodeBuild::Project')) as any[];
+  for (const p of projects) {
+    const commands = JSON.stringify(p.Properties.Source.BuildSpec);
+    expect(commands).toContain('AWS_SECRET_ACCESS_KEY');
+    expect(commands).toContain('AWS_SESSION_TOKEN');
+    expect(commands).toContain('AWS_REGION');
+  }
+});
+
+test('deploy builds can assume member roles', () => {
+  const t = synthPipeline(project());
+  const policies = Object.values(t.findResources('AWS::IAM::Policy')) as any[];
+  const assume = policies.filter((p) => JSON.stringify(p.Properties.PolicyDocument).includes('sts:AssumeRole'));
+  expect(assume.length).toBeGreaterThan(0);
+  expect(JSON.stringify(assume)).toContain('arn:aws:iam::666666666666:role/OrgForgeMemberDeployRole');
+});
+
+test('approval gates prod even without beta', () => {
+  const p = project();
+  p.environments.beta!.enabled = false;
+  const t = synthPipeline(p);
+  const stages = (Object.values(t.findResources('AWS::CodePipeline::Pipeline')) as any[])[0].Properties.Stages.map((s: any) => s.Name);
+  expect(stages).toContain('Approval');
+  expect(stages.indexOf('Approval') < stages.findIndex((s: string) => s.startsWith('Prod'))).toBe(true);
+});
+
 test('pipeline source uses the app read role', () => {
   const t = synthPipeline(project());
   const pipelines = Object.values(t.findResources('AWS::CodePipeline::Pipeline')) as any[];

@@ -2,9 +2,7 @@ import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { expect, test } from 'vitest';
 import { ProjectChildZoneStack } from '../lib/dns/project-child-zone-stack.js';
-
-test('child zone with retained delegation record', () => {
-  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
+test('child zone with retained delegation record', () => {  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
   const stack = new ProjectChildZoneStack(app, 'Z', {
     zoneName: 'beta.payments.example.com',
     parentHostedZoneId: 'ZPARENT',
@@ -24,4 +22,17 @@ test('child zone with retained delegation record', () => {
   expect(customText).toContain('arn:aws:iam::555555555555:role/BetaPaymentsDelegationRole');
   expect(customText).not.toContain('prod.payments.example.com');
   expect(customs.some((c) => c.DeletionPolicy === 'Retain')).toBe(true);
+});
+
+test('missing parent wiring fails closed at synth', () => {
+  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
+  expect(
+    () =>
+      new ProjectChildZoneStack(app, 'Z', {
+        zoneName: 'beta.payments.example.com',
+        parentHostedZoneId: '',
+        delegationRoleArn: '',
+        env: { account: '666666666666', region: 'us-west-2' },
+      }),
+  ).toThrow(/parentHostedZoneId|delegationRoleArn/i);
 });

@@ -29,6 +29,7 @@ import { deployTemplate, deployTopology } from '../lib/pipeline/deploy-topology.
 import { deployMemberStacks, type MemberDeployTarget } from '../lib/pipeline/deploy-members.js';
 import { verifyOrganization } from '../lib/pipeline/verify.js';
 import { projectStackName } from '../lib/management/org-forge-project-stack.js';
+import { listPolicyTargets } from '../lib/access/deploy-access.js';
 import { deploymentRoleArn, pipelineCredentials } from '../lib/pipeline/deploy-auth.js';
 import { decideScpStrategy, findAdoptedPolicyId, listOrganizationPolicies } from '../lib/policies/scp-baseline.js';
 import { OrgForgePoliciesStack } from '../lib/management/org-forge-policies-stack.js';
@@ -306,12 +307,10 @@ async function main() {
         return JSON.parse((out.Policy as { Content?: string })?.Content ?? '{}');
       },
       attachmentOps: {
-        listTargets: async (policyId: string) => {
-          const out = await orgs.send(new ListTargetsForPolicyCommand({ PolicyId: policyId })).catch((e) => {
+        listTargets: async (policyId: string) =>
+          listPolicyTargets(orgs, policyId).catch((e) => {
             throw err(e, 'list policy targets');
-          });
-          return (out.Targets ?? []).map((t) => t.TargetId ?? '');
-        },
+          }),
         attachPolicy: async (policyId: string, targetId: string) => {
           await orgs.send(new AttachPolicyCommand({ PolicyId: policyId, TargetId: targetId })).catch((e) => {
             throw err(e, 'attach adopted policy');

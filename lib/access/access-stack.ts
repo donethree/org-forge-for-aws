@@ -20,6 +20,9 @@ export interface OrgForgeAccessStackProps extends cdk.StackProps {
 
 const stableId = (name: string) => name.replace(/[^a-zA-Z0-9]+/g, '');
 
+/** Management-side access stack name (assignments only, groups referenced). */
+export const MGMT_ACCESS_STACK = 'OrgForgeAccessManagementStack';
+
 /** Identity Center permission sets, groups (created or referenced), and account assignments. */
 export class OrgForgeAccessStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: OrgForgeAccessStackProps) {

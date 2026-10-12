@@ -19,6 +19,15 @@ test('rejects adopted content that does not deny leave+close', () => {
   ).toThrow(/account:CloseAccount/i);
 });
 
+test('rejects narrow-resource, NotAction, and conditioned denies', () => {
+  const narrow = { Version: '2012-10-17', Statement: [{ Effect: 'Deny', Action: ['organizations:LeaveOrganization', 'account:CloseAccount'], Resource: 'arn:aws:iam::111111111111:role/OnlyThis' }] };
+  expect(() => verifyAdoptedContent(narrow)).toThrow(/Resource/i);
+  const notAction = { Version: '2012-10-17', Statement: [{ Effect: 'Deny', NotAction: 'iam:*', Resource: '*' }] };
+  expect(() => verifyAdoptedContent(notAction)).toThrow(/NotAction|deny/i);
+  const conditioned = { Version: '2012-10-17', Statement: [{ Effect: 'Deny', Action: ['organizations:LeaveOrganization', 'account:CloseAccount'], Resource: '*', Condition: { StringEquals: { 'aws:PrincipalTag/team': 'x' } } }] };
+  expect(() => verifyAdoptedContent(conditioned)).toThrow(/Condition/i);
+});
+
 test('attaches adopted policy only when missing', async () => {
   const attached = { listTargets: vi.fn().mockResolvedValue(['r-x']), attachPolicy: vi.fn() };
   await expect(ensureAdoptedAttachment(attached, { policyId: 'p-1', rootId: 'r-x' })).resolves.toBe('already-attached');
@@ -26,4 +35,14 @@ test('attaches adopted policy only when missing', async () => {
   const missing = { listTargets: vi.fn().mockResolvedValue([]), attachPolicy: vi.fn().mockResolvedValue(undefined) };
   await expect(ensureAdoptedAttachment(missing, { policyId: 'p-1', rootId: 'r-x' })).resolves.toBe('attached');
   expect(missing.attachPolicy).toHaveBeenCalledWith('p-1', 'r-x');
+});
+
+test('lists policy targets across pages', async () => {
+  const { listPolicyTargets } = await import('../lib/access/deploy-access.js');
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce({ Targets: [{ TargetId: 'r-a' }], NextToken: 't' })
+    .mockResolvedValueOnce({ Targets: [{ TargetId: 'r-x' }] });
+  await expect(listPolicyTargets({ send } as never, 'p-1')).resolves.toEqual(['r-a', 'r-x']);
+  expect(send).toHaveBeenCalledTimes(2);
 });

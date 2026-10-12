@@ -175,6 +175,14 @@ export class OrganizationPipelineStack extends cdk.Stack {
       assumedBy: new iam.ArnPrincipal(deployBuild.role!.roleArn),
       description: 'Assumed by the deploy build to deploy approved management stacks',
     });
+    deployBuild.addToRolePolicy(
+      new iam.PolicyStatement({ actions: ['sts:AssumeRole'], resources: [deployRole.roleArn] }),
+    );
+    // Management account is unknown at org-infra synth time; the role name is
+    // fixed and the trust side constrains the exact CodeBuild role.
+    deployBuild.addToRolePolicy(
+      new iam.PolicyStatement({ actions: ['sts:AssumeRole'], resources: ['arn:aws:iam::*:role/OrgForgeDeploymentRole'] }),
+    );
 
     new cdk.CfnOutput(this, 'OrgForgePipelineDeployRoleArn', {
       value: deployRole.roleArn,
