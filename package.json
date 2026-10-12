@@ -1,0 +1,31 @@
+{
+  "name": "org-forge-for-aws",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Template: bootstrap a best-practice AWS Organization and manage it via GitOps (CodeCommit + CDK).",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "config:check": "tsx scripts/check-config.ts",
+    "org-forge:preflight": "tsx bin/preflight.ts",
+    "synth": "cdk synth",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-organizations": "^3",
+    "@aws-sdk/client-sso-admin": "^3",
+    "@aws-sdk/client-sts": "^3",
+    "aws-cdk-lib": "^2",
+    "constructs": "^10",
+    "tsx": "^4",
+    "zod": "^3.23"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "aws-cdk": "^2",
+    "typescript": "^5.6",
+    "vitest": "^3"
+  }
+}
