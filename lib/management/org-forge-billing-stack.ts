@@ -14,6 +14,9 @@ export class OrgForgeBillingStack extends cdk.Stack {
     if (props.thresholdsUsd.length === 0) {
       throw new Error('at least one billing threshold is required: budgets with no limit notify no one');
     }
+    if (props.alertEmails.length === 0) {
+      throw new Error('at least one billing alert email is required: budgets without subscribers notify no one');
+    }
     props.thresholdsUsd.forEach((limit, index) => {
       new budgets.CfnBudget(this, `MonthlyBudget${index}`, {
         budget: {

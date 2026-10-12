@@ -33,3 +33,14 @@ export const GPU_INSTANCES_SCP = {
     },
   ],
 } as const;
+
+/**
+ * Adopt mode owns only the baseline policy: tiered S3/GPU denies are
+ * skipped. Returns the warning text when skipping despite guardrails on.
+ */
+export function tieredScpWarning(strategy: 'adopt' | 'create', scpGuardrails: boolean): string | null {
+  if (strategy === 'adopt' && scpGuardrails) {
+    return 'adopt strategy: tiered S3/GPU denies are skipped (baseline adopted as-is)';
+  }
+  return null;
+}

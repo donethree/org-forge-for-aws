@@ -33,6 +33,7 @@ import { listPolicyTargets } from '../lib/access/deploy-access.js';
 import { deploymentRoleArn, pipelineCredentials } from '../lib/pipeline/deploy-auth.js';
 import { decideScpStrategy, findAdoptedPolicyId, listOrganizationPolicies } from '../lib/policies/scp-baseline.js';
 import { OrgForgePoliciesStack } from '../lib/management/org-forge-policies-stack.js';
+import { tieredScpWarning } from '../lib/policies/scp-content.js';
 import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
 import { initAccounts } from '../lib/pipeline/init-accounts.js';
 import { defaultSynthStacks, runPhase2 } from '../lib/pipeline/phase2.js';
@@ -171,6 +172,8 @@ async function main() {
     throw err(e, 'list organization policies');
   });
   const strategy = decideScpStrategy(listed.map((p) => p.Name ?? ''));
+  const adoptedWarning = tieredScpWarning(strategy, config.security.scpGuardrails);
+  if (adoptedWarning) console.warn(`warning: ${adoptedWarning}`);
   const adoptedId = findAdoptedPolicyId(listed);
   if (strategy === 'adopt' && !adoptedId) {
     throw new Error('adopt strategy decided but no adoptable policy ID found: recovery: inspect organization policies');

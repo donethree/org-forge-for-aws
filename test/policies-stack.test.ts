@@ -2,6 +2,7 @@ import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { expect, test } from 'vitest';
 import { OrgForgePoliciesStack } from '../lib/management/org-forge-policies-stack.js';
+import { tieredScpWarning } from '../lib/policies/scp-content.js';
 
 function synth(props: Record<string, unknown>) {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
@@ -47,6 +48,12 @@ test('gpu line enables gpu policy', () => {
 test('master switch off removes s3 deny', () => {
   const t = synth({ scpGuardrails: false });
   expect(JSON.stringify(t.toJSON())).not.toContain('DenyUnencryptedS3Uploads');
+});
+
+test('adopt mode warns that tiered SCPs are skipped', () => {
+  expect(tieredScpWarning('adopt', true)).toMatch(/tiered|skipped|adopt/i);
+  expect(tieredScpWarning('create', true)).toBeNull();
+  expect(tieredScpWarning('adopt', false)).toBeNull();
 });
 
 test('adopt mode creates no policy', () => {

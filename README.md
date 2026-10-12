@@ -44,10 +44,8 @@ IAM Identity Center (no per-user charge for account access), CodeCommit/CodePipe
 Three monthly actual-spend budgets ($1, $10, $25 — override via
 `billing.monthlyThresholdsUsd`) email every address in the required
 `billing.alertEmails` list when the org bill crosses each threshold.
-Budgets email directly (no SNS topic). **Each address must confirm its
-subscription**: AWS sends a confirmation email on first deploy — click
-confirm or alerts never arrive. Unconfirmed addresses stay pending and
-silent.
+Budgets email directly (no SNS topic, no confirmation step — alerts arrive
+from AWS as-is; check spam filters and verify receipt after first deploy).
 
 ## Docs
 

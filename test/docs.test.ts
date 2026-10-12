@@ -31,6 +31,6 @@ test('docs cover manual steps, costs, and recovery', () => {
   for (const required of ['ROLLBACK', 'placeholder', '90-day', 'wrong account']) {
     expect(recovery, `RECOVERY names ${required}`).toContain(required);
   }
-  expect(readme, 'README names email confirmation').toMatch(/confirm/i);
+  expect(readme, 'README names direct email delivery').toMatch(/directly|no confirmation/i);
   expect(readme, 'README names alertEmails').toContain('alertEmails');
 });

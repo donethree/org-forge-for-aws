@@ -15,8 +15,7 @@ Every commit to the `organization` repo's tracking branch runs: Source → Valid
 
 ## Trust model
 
-Human access (Identity Center groups/permission sets) and machine roles (pipeline/deploy roles) are strictly separate; prod deploys only via approved pipelines. Management deployment roles start trusting the management account and are narrowed to the exact org-infra build role after the pipeline exists. DNS delegation roles can edit exactly one NS record. The baseline SCP denies member self-leave/self-close; `FullAWSAccess` stays attached.
-
+Human access (Identity Center groups/permission sets) and machine roles (pipeline/deploy roles) are strictly separate; prod deploys only via approved pipelines. Management deployment roles start trusting the management account and are narrowed to the exact org-infra build role after the pipeline exists. DNS delegation roles can edit exactly one NS record. The baseline SCP denies member self-leave/self-close; `FullAWSAccess` stays attached. When the baseline is adopted from an AWS-managed policy, tiered S3/GPU denies are skipped with a warning (adopt mode owns the baseline only).
 ## Cost discipline
 
 Small by default: no NAT gateways, VPC endpoints, databases, compute, Config, GuardDuty, Security Hub, or CloudTrail unless you opt in. Share DNS zones (`shared` mode) and skip zones entirely until an app needs public DNS.

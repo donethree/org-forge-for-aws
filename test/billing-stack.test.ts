@@ -44,3 +44,7 @@ test('custom thresholds respected', () => {
 test('empty thresholds throw', () => {
   expect(() => synth(['a@example.com'], [])).toThrow(/threshold/i);
 });
+
+test('empty emails throw', () => {
+  expect(() => synth([], [5])).toThrow(/email/i);
+});
