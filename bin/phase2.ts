@@ -9,9 +9,12 @@ import {
   waitUntilStackUpdateComplete,
 } from '@aws-sdk/client-cloudformation';
 import {
+  AttachPolicyCommand,
   DescribeOrganizationCommand,
+  DescribePolicyCommand,
   ListPoliciesCommand,
   ListRootsCommand,
+  ListTargetsForPolicyCommand,
   OrganizationsClient,
 } from '@aws-sdk/client-organizations';
 import { ListInstancesCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
@@ -23,6 +26,9 @@ import { runCommand } from '../lib/bootstrap/run-command.js';
 import { checkStableAgainstRevision } from '../lib/bootstrap/stable-gate.js';
 import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { deployTemplate, deployTopology } from '../lib/pipeline/deploy-topology.js';
+import { deployMemberStacks, type MemberDeployTarget } from '../lib/pipeline/deploy-members.js';
+import { verifyOrganization } from '../lib/pipeline/verify.js';
+import { projectStackName } from '../lib/management/org-forge-project-stack.js';
 import { deploymentRoleArn, pipelineCredentials } from '../lib/pipeline/deploy-auth.js';
 import { decideScpStrategy, findAdoptedPolicyId, listOrganizationPolicies } from '../lib/policies/scp-baseline.js';
 import { OrgForgePoliciesStack } from '../lib/management/org-forge-policies-stack.js';
@@ -102,12 +108,33 @@ async function main() {
       });
       try {
         const out = await client.send(new DescribeStacksCommand(params));
-        return { Stacks: (out.Stacks ?? []).map((s) => ({ StackName: s.StackName })) };
+        return {
+          Stacks: (out.Stacks ?? []).map((s) => ({
+            StackName: s.StackName,
+            StackStatus: s.StackStatus,
+            Outputs: (s.Outputs ?? []).map((o) => ({ OutputKey: o.OutputKey, OutputValue: o.OutputValue })),
+          })),
+        };
       } catch (error) {
         throw err(error, 'describe member stack');
       }
     },
   });
+
+  const assumeMemberEnv = async (accountId: string): Promise<NodeJS.ProcessEnv> => {
+    const out = await sts
+      .send(new AssumeRoleCommand({ RoleArn: `arn:aws:iam::${accountId}:role/OrganizationAccountAccessRole`, RoleSessionName: 'org-forge-phase2' }))
+      .catch((e) => {
+        throw err(e, `assume member role in ${accountId}`);
+      });
+    return {
+      ...process.env,
+      AWS_ACCESS_KEY_ID: out.Credentials?.AccessKeyId!,
+      AWS_SECRET_ACCESS_KEY: out.Credentials?.SecretAccessKey!,
+      AWS_SESSION_TOKEN: out.Credentials?.SessionToken,
+      AWS_REGION: region,
+    };
+  };
 
   const clients = {
     sts: {
@@ -156,9 +183,6 @@ async function main() {
   const policiesTemplate = JSON.stringify(
     (policiesAssembly.getStackArtifact(policiesStack.artifactId) as { template: unknown }).template,
   );
-  // TODO(plan-05): member-side access/DNS deploys (delegated access stack,
-  // central/child DNS) need member credentials + group-ID rediscovery.
-
   const final = await runPhase2(
     {
       preflight: (cfg) => runPreflight(cfg, clients, { generated }),
@@ -186,8 +210,7 @@ async function main() {
         writeFileSync('config/organization.generated.ts', formatGeneratedConfig(generatedOut));
         await commitGeneratedFile({ run: runCommand }, { workdir: process.cwd() });
       },
-      init: ({ accounts }) => {
-        const envCache = new Map<string, NodeJS.ProcessEnv>();
+      init: ({ accounts }) => {        const envCache = new Map<string, NodeJS.ProcessEnv>();
         return initAccounts(
           {
             sts: {
@@ -230,8 +253,78 @@ async function main() {
           { accounts, region },
         );
       },
+      memberDeploy: (targets: MemberDeployTarget[]) =>
+        deployMemberStacks(
+          {
+            sts: {
+              assumeRole: async (p) => {
+                const out = await sts.send(new AssumeRoleCommand(p)).catch((e) => {
+                  throw err(e, 'assume member role');
+                });
+                return { AccessKeyId: out.Credentials?.AccessKeyId, SecretAccessKey: out.Credentials?.SecretAccessKey, SessionToken: out.Credentials?.SessionToken };
+              },
+            },
+            run: runCommand,
+          },
+          { targets },
+        ),
+      memberOutputs: async (targets: { accountId: string; stackName: string }[]) => {
+        const outputs: Record<string, Record<string, string>> = {};
+        for (const target of targets) {
+          const env = await assumeMemberEnv(target.accountId);
+          const { Stacks = [] } = await memberCfn(env).describeStacks({ StackName: target.stackName });
+          outputs[target.stackName] = Object.fromEntries((Stacks[0]?.Outputs ?? []).map((o) => [o.OutputKey ?? '', o.OutputValue ?? '']));
+        }
+        return outputs;
+      },
+      verifyOrg: async (generated) =>
+        verifyOrganization(
+          {
+            assumeRole: async (accountId: string) => {
+              await assumeMemberEnv(accountId);
+            },
+            stackOutputs: async (stackName: string) => {
+              const { Stacks = [] } = await cfn.describeStacks({ StackName: stackName });
+              return Object.fromEntries((Stacks[0]?.Outputs ?? []).map((o) => [o.OutputKey ?? '', o.OutputValue ?? '']));
+            },
+          },
+          {
+            generated,
+            expectedStacks: [
+              'OrgForgeBootstrapStack',
+              'OrgForgeFoundationStack',
+              'OrgForgePoliciesStack',
+              'OrgForgeAccessManagementStack',
+              ...config.projects.map((p) => projectStackName(p.key)),
+            ],
+          },
+        ),
+      describePolicy: async (policyId: string) => {
+        const out = await orgs.send(new DescribePolicyCommand({ PolicyId: policyId })).catch((e) => {
+          throw err(e, 'describe adopted policy');
+        });
+        return JSON.parse((out.Policy as { Content?: string })?.Content ?? '{}');
+      },
+      attachmentOps: {
+        listTargets: async (policyId: string) => {
+          const out = await orgs.send(new ListTargetsForPolicyCommand({ PolicyId: policyId })).catch((e) => {
+            throw err(e, 'list policy targets');
+          });
+          return (out.Targets ?? []).map((t) => t.TargetId ?? '');
+        },
+        attachPolicy: async (policyId: string, targetId: string) => {
+          await orgs.send(new AttachPolicyCommand({ PolicyId: policyId, TargetId: targetId })).catch((e) => {
+            throw err(e, 'attach adopted policy');
+          });
+        },
+      },
     },
-    { config, previous, extraManagementStacks: [{ stackName: 'OrgForgePoliciesStack', templateBody: policiesTemplate }] },
+    {
+      config,
+      previous,
+      extraManagementStacks: [{ stackName: 'OrgForgePoliciesStack', templateBody: policiesTemplate }],
+      adoptedPolicyId: strategy === 'adopt' ? adoptedId : undefined,
+    },
   );
   console.log(`phase-2 complete: rediscovered ${Object.keys(final.accountIds.projects ?? {}).length} projects`);
 }

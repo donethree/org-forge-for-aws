@@ -4,6 +4,15 @@ import config from '../config/organization.config.js';
 import { resolveConfig, selectRootId } from '../lib/config/generate.js';
 import { OrganizationPipelineStack } from '../lib/infrastructure/organization-pipeline-stack.js';
 import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
+import { OrgForgeAccessStack } from '../lib/access/access-stack.js';
+import { resolveAccessAssignments } from '../lib/access/resolve-access.js';
+import { CentralDomainStack } from '../lib/dns/central-domain-stack.js';
+import { ProjectChildZoneStack } from '../lib/dns/project-child-zone-stack.js';
+import { planDnsDeploys } from '../lib/dns/plan-dns.js';
+import { ImagesStack } from '../lib/images/images-stack.js';
+import { OrgForgeProjectPipelineStack } from '../lib/infrastructure/project-pipeline-stack.js';
+import { childContextKeys, childZoneStackName, projectPipelineStackName } from '../lib/pipeline/member-targets.js';
+import { AppReposStack, appGitReadRoleName } from '../lib/source/app-repos-stack.js';
 import { MemberBaselineStack } from '../lib/members/member-baseline-stack.js';
 import { SourceInfrastructureStack } from '../lib/source/source-infrastructure-stack.js';
 
@@ -39,4 +48,57 @@ new OrganizationPipelineStack(app, 'OrganizationPipelineStack', {
 new MemberBaselineStack(app, 'MemberBaselineStack', {
   orgInfraAccountId: orgInfraId,
 });
+
+// Member-side stacks need discovered account IDs; offline placeholder synth
+// keeps only the four control-plane stacks above.
+const discovered = resolved.generated && resolved.generated.accountIds.orgInfra !== '' ? resolved.generated : null;
+if (discovered) {
+  const memberAssignments = resolveAccessAssignments({ config: resolved.input, generated: discovered }).member;
+  new OrgForgeAccessStack(app, 'OrgForgeAccessStack', {
+    instanceArn: discovered.identityCenter.instanceArn,
+    identityStoreId: discovered.identityCenter.identityStoreId,
+    permissionSets: resolved.input.identity.permissionSets,
+    groups: resolved.input.identity.groups,
+    assignments: memberAssignments.map((a) => ({ group: a.group, permissionSet: a.permissionSet, targetAccountId: a.accountId })),
+    scopeTag: 'delegated',
+  });
+
+  const dnsPlan = planDnsDeploys({ config: resolved.input, generated: discovered });
+  if (dnsPlan.central && discovered.accountIds.dns) {
+    new CentralDomainStack(app, 'CentralDomainStack', {
+      parentDomains: dnsPlan.central.parentDomains,
+      delegations: dnsPlan.central.delegations,
+    });
+    for (const child of dnsPlan.children) {
+      const envLabel = child.zoneName.split('.')[0];
+      const projectKey = child.zoneName.split('.')[1];
+      const stackName = childZoneStackName(envLabel, projectKey);
+      const keys = childContextKeys(stackName);
+      new ProjectChildZoneStack(app, stackName, {
+        zoneName: child.zoneName,
+        parentHostedZoneId: (app.node.tryGetContext(keys.parentZoneIdKey) as string | undefined) ?? '',
+        delegationRoleArn: (app.node.tryGetContext(keys.delegationRoleArnKey) as string | undefined) ?? '',
+      });
+    }
+  }
+
+  new AppReposStack(app, 'AppReposStack', {
+    projects: resolved.input.projects.map((p) => ({ key: p.key, repository: p.repository })),
+    orgInfraAccountId: orgInfraId,
+  });
+  new ImagesStack(app, 'ImagesStack', {
+    projectKeys: resolved.input.projects.map((p) => p.key),
+  });
+  for (const project of resolved.input.projects) {
+    const ids = discovered.accountIds.projects?.[project.key] ?? {};
+    new OrgForgeProjectPipelineStack(app, projectPipelineStackName(project.key), {
+      project,
+      homeRegion,
+      accountIds: { ...ids },
+      appRepositoryName: typeof project.repository === 'string' ? project.repository : project.key,
+      appRepositoryArn: `arn:aws:codecommit:${homeRegion}:${sourceId}:${typeof project.repository === 'string' ? project.repository : project.key}`,
+      appGitReadRoleArn: `arn:aws:iam::${sourceId}:role/${appGitReadRoleName(project.key)}`,
+    });
+  }
+}
 app.synth();

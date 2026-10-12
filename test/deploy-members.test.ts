@@ -48,3 +48,14 @@ test('aborts on first failure naming the target', async () => {
   await expect(deployMemberStacks(d, { targets: three })).rejects.toThrow(/images/);
   expect(d.run).toHaveBeenCalledTimes(2);
 });
+
+test('passes context flags to cdk deploy', async () => {
+  const d = deps();
+  await deployMemberStacks(d, {
+    targets: [{ name: 'beta', accountId: '666666666666', region: 'us-west-2', stackName: 'ChildZone', context: { parentZoneId: 'Z1', roleArn: 'arn:r' } }],
+  });
+  const argv = d.run.mock.calls[0][1] as string[];
+  expect(argv).toContain('-c');
+  expect(argv).toContain('parentZoneId=Z1');
+  expect(argv).toContain('roleArn=arn:r');
+});

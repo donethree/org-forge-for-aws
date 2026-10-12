@@ -13,15 +13,30 @@ export interface CentralDomainStackProps extends cdk.StackProps {
   delegations?: DnsDelegation[];
 }
 
+export const CENTRAL_DOMAIN_STACK = 'CentralDomainStack';
+
+const stableId = (value: string) =>
+  value
+    .split(/[^a-zA-Z0-9]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
+
+/** Output key for a parent zone ID (lets child deploys discover it). */
+export function parentZoneOutputKey(domain: string): string {
+  return `ParentZone${stableId(domain)}Id`;
+}
+
 /** Parent public zones plus per-env NS-delegation roles scoped to one FQDN each. */
 export class CentralDomainStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: CentralDomainStackProps) {
     super(scope, id, props);
     const parents = new Map<string, route53.PublicHostedZone>();
-    props.parentDomains.forEach((domain, index) => {
-      const zone = new route53.PublicHostedZone(this, `ParentZone${index}`, { zoneName: domain });
+    props.parentDomains.forEach((domain) => {
+      const zone = new route53.PublicHostedZone(this, `ParentZone${stableId(domain)}`, { zoneName: domain });
       (zone.node.defaultChild as route53.CfnHostedZone).applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
       parents.set(domain, zone);
+      new cdk.CfnOutput(this, parentZoneOutputKey(domain), { value: zone.hostedZoneId });
     });
     for (const delegation of props.delegations ?? []) {
       const parentDomain = [...parents.keys()].find((d) => delegation.zoneName === d || delegation.zoneName.endsWith(`.${d}`));

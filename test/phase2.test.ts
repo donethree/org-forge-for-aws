@@ -101,3 +101,80 @@ test('extra stack failure aborts before persist', async () => {
   expect(d.persist).not.toHaveBeenCalled();
   expect(d.init).not.toHaveBeenCalled();
 });
+
+function memberDeps(overrides: Record<string, unknown> = {}) {
+  const order: string[] = [];
+  return {
+    order,
+    memberDeploy: vi.fn().mockImplementation(async (targets: { stackName: string }[]) => {
+      order.push(`deploy:${targets.map((t) => t.stackName).join(',')}`);
+      return {};
+    }),
+    memberOutputs: vi.fn().mockResolvedValue({
+      OrgForgeAccessStack: { GroupIdOrgAdmins: 'g-1', GroupIdDevelopers: 'g-2', GroupIdReleaseApprovers: 'g-3' },
+      CentralDomainStack: {},
+    }),
+    verifyOrg: vi.fn().mockResolvedValue({ ok: true, failures: [] as string[] }),
+    describePolicy: vi.fn().mockResolvedValue({}),
+    attachmentOps: { listTargets: vi.fn().mockResolvedValue([]), attachPolicy: vi.fn().mockResolvedValue(undefined) },
+    ...overrides,
+  };
+}
+
+test('member phase order is access, dns-central, children, repos, images, pipelines, verify', async () => {
+  const delegated = JSON.parse(JSON.stringify(example));
+  delegated.projects[0].environments.beta.dns = { mode: 'delegated', parentDomain: 'example.com' };
+  const delegatedInput = { config: validateOrganizationConfig(delegated), previous: previous() };
+  const calls: string[] = [];
+  const topologyOutputs = {
+    OrgForgeBootstrapStack: { OrgInfraAccountId: '222222222222', SourceAccountId: '333333333333', InfrastructureOuId: 'ou-infra', ApplicationsOuId: 'ou-apps' },
+    OrgForgeFoundationStack: { DnsAccountId: '444444444444', ImagesAccountId: '555555555555' },
+    OrgForgeProjectExampleStack: { BetaAccountId: '666666666666', ProdAccountId: '777777777777' },
+  };
+  const d = {
+    ...deps(),
+    memberDeploy: vi.fn().mockImplementation(async (targets: { name: string }[]) => {
+      calls.push(`member:${targets.map((t) => t.name).join(',')}`);
+      return {};
+    }),
+    memberOutputs: vi.fn().mockResolvedValue({
+      OrgForgeAccessStack: { GroupIdOrgAdmins: 'g-1', GroupIdDevelopers: 'g-2', GroupIdReleaseApprovers: 'g-3' },
+      CentralDomainStack: { ParentZoneExampleComId: 'Z1' },
+    }),
+    deploy: vi.fn().mockImplementation(async (stacks: { stackName: string }[]) => {
+      calls.push(`mgmt:${stacks.map((s) => s.stackName).join(',')}`);
+      return topologyOutputs;
+    }),
+    verifyOrg: vi.fn().mockImplementation(async () => {
+      calls.push('verify');
+      return { ok: true, failures: [] as string[] };
+    }),
+  };
+  await runPhase2(d, delegatedInput);
+  expect(calls).toEqual([
+    'mgmt:OrgForgeFoundationStack',
+    'member:access,dns-central,app-repos,images,pipeline-example',
+    'mgmt:OrgForgeAccessManagementStack',
+    'member:dns-beta.example.example.com',
+    'verify',
+  ]);
+});
+
+test('member failure aborts before verify', async () => {
+  const d = {
+    ...deps(),
+    ...memberDeps({ memberDeploy: vi.fn().mockRejectedValue(new Error('dns blew up')) }),
+  };
+  await expect(runPhase2(d, input)).rejects.toThrow(/dns blew up/);
+  expect((d.verifyOrg as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
+});
+
+test('adopted content mismatch aborts before attach', async () => {
+  const d = {
+    ...deps(),
+    ...memberDeps(),
+    describePolicy: vi.fn().mockResolvedValue({ Statement: [{ Effect: 'Allow', Action: '*', Resource: '*' }] }),
+  };
+  await expect(runPhase2(d, { ...input, adoptedPolicyId: 'p-1' })).rejects.toThrow(/deny/i);
+  expect(((d as unknown as { attachmentOps: { attachPolicy: ReturnType<typeof vi.fn> } }).attachmentOps.attachPolicy)).not.toHaveBeenCalled();
+});

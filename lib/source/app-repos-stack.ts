@@ -16,6 +16,11 @@ const titleCase = (key: string) =>
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join('');
 
+/** Deterministic per-repo pipeline read-role name (mirrored by the composer). */
+export function appGitReadRoleName(projectKey: string): string {
+  return `AppGitReadRole${titleCase(projectKey)}`;
+}
+
 /** One retained CodeCommit repo (+ scoped pull-only role) per project that wants one. */
 export class AppReposStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: AppReposStackProps) {
@@ -31,7 +36,7 @@ export class AppReposStack extends cdk.Stack {
       });
       (repo.node.defaultChild as codecommit.CfnRepository).applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
       const role = new iam.Role(this, `AppGitReadRole${titleCase(project.key)}`, {
-        roleName: `AppGitReadRole${titleCase(project.key)}`,
+        roleName: appGitReadRoleName(project.key),
         assumedBy: new iam.AccountPrincipal(props.orgInfraAccountId),
         description: `Pipeline Git read for ${project.repository} (pull only)`,
       });

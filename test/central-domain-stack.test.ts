@@ -46,3 +46,8 @@ test('role ARNs exported per delegation', () => {
   const t = synth({ delegations: [betaDelegation] });
   t.hasOutput('BetaPaymentsDelegationRoleArn', {});
 });
+
+test('parent zone IDs exported per domain', () => {
+  const t = synth({ delegations: [betaDelegation] });
+  t.hasOutput('ParentZoneExampleComId', {});
+});

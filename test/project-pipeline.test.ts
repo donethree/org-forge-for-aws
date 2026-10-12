@@ -1,7 +1,7 @@
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { expect, test } from 'vitest';
-import { AppReposStack } from '../lib/source/app-repos-stack.js';
+import { AppReposStack, appGitReadRoleName } from '../lib/source/app-repos-stack.js';
 import { OrgForgeProjectPipelineStack } from '../lib/infrastructure/project-pipeline-stack.js';
 import type { ProjectConfig } from '../lib/config/schema.js';
 
@@ -39,7 +39,7 @@ function synthPipeline(p: ProjectConfig) {
 }
 
 test('app repos retained, organization name rejected', () => {
-  const t = synthRepos([
+  expect(appGitReadRoleName('my-app')).toBe('AppGitReadRoleMyApp');  const t = synthRepos([
     { key: 'payments', repository: 'payments' },
     { key: 'analytics', repository: false },
   ]);

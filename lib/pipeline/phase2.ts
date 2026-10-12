@@ -1,5 +1,10 @@
 import { App, type Stack } from 'aws-cdk-lib';
 import { projectStackName } from '../management/org-forge-project-stack.js';
+import { OrgForgeAccessStack, MGMT_ACCESS_STACK } from '../access/access-stack.js';
+import { ensureAdoptedAttachment, resolveGroupIds, verifyAdoptedContent } from '../access/deploy-access.js';
+import { resolveAccessAssignments } from '../access/resolve-access.js';
+import { ACCESS_STACK, CENTRAL_STACK, buildChildrenTargets, buildWave1Targets } from './member-targets.js';
+import type { MemberDeployTarget } from './deploy-members.js';
 import { OrgForgeFoundationStack } from '../management/org-forge-foundation-stack.js';
 import { OrgForgeProjectStack } from '../management/org-forge-project-stack.js';
 import { rediscoverGenerated } from './rediscover.js';
@@ -19,11 +24,18 @@ export interface Phase2Deps {
   discover(): Promise<{ organizationId: string; rootId: string; instances: { instanceArn: string; identityStoreId: string }[] }>;
   persist(generated: GeneratedConfig): Promise<void>;
   init(input: { accounts: { name: string; accountId: string }[]; region: string }): Promise<unknown>;
+  memberDeploy?: (targets: MemberDeployTarget[]) => Promise<Record<string, string>>;
+  memberOutputs?: (targets: { name: string; accountId: string; stackName: string }[]) => Promise<Record<string, Record<string, string>>>;
+  verifyOrg?: (generated: GeneratedConfig) => Promise<{ ok: boolean; failures: string[] }>;
+  describePolicy?: (policyId: string) => Promise<unknown>;
+  attachmentOps?: { listTargets(policyId: string): Promise<string[]>; attachPolicy(policyId: string, targetId: string): Promise<void> };
 }
 export interface Phase2Input {
   config: OrganizationConfig;
   previous: GeneratedConfig | null;
   extraManagementStacks?: Phase2TopologyStack[];
+  memberPhase?: boolean;
+  adoptedPolicyId?: string;
 }
 
 /** In-process synthesis of the management topology templates (no CLI). */
@@ -77,5 +89,66 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
     ),
   ];
   await deps.init({ accounts, region: config.homeRegion });
+  await runMemberPhase(deps, { config, generated, memberPhase: input.memberPhase, adoptedPolicyId: input.adoptedPolicyId });
   return generated;
+}
+
+/**
+ * Steady-state member phase (locked order): access + central + repos +
+ * images + pipelines, then management assignments, adopted-policy check,
+ * DNS children, and readiness verification. Skipped when unwired so
+ * bootstrap-handoff paths keep working.
+ */
+async function runMemberPhase(
+  deps: Phase2Deps,
+  input: { config: OrganizationConfig; generated: GeneratedConfig; memberPhase?: boolean; adoptedPolicyId?: string },
+): Promise<void> {
+  const { config, generated } = input;
+  if (input.memberPhase === false) return;
+  if (!deps.memberDeploy || !deps.memberOutputs || !deps.verifyOrg) {
+    console.warn('warning: member phase not wired — skipping member deploys and verification');
+    return;
+  }
+  const wave1 = buildWave1Targets({ config, generated });
+  await deps.memberDeploy(wave1);
+  const wave1Outputs = await deps.memberOutputs(
+    wave1.map((t) => ({ name: t.stackName, accountId: t.accountId, stackName: t.stackName })),
+  );
+
+  const groupIds = resolveGroupIds(wave1Outputs[ACCESS_STACK] ?? {});
+  const mgmtApp = new App();
+  const mgmtAssignments = resolveAccessAssignments({ config, generated }).management.map((a) => ({
+    group: a.group,
+    permissionSet: a.permissionSet,
+    targetAccountId: a.accountId,
+  }));
+  const mgmtStack = new OrgForgeAccessStack(mgmtApp, MGMT_ACCESS_STACK, {
+    instanceArn: generated.identityCenter.instanceArn,
+    identityStoreId: generated.identityCenter.identityStoreId,
+    permissionSets: config.identity.permissionSets,
+    groupIds,
+    assignments: mgmtAssignments,
+    scopeTag: 'management',
+  });
+  const mgmtAssembly = mgmtApp.synth();
+  const mgmtArtifact = mgmtAssembly.getStackArtifact(mgmtStack.artifactId);
+  await deps.deploy([{ stackName: MGMT_ACCESS_STACK, templateBody: JSON.stringify((mgmtArtifact as { template: unknown }).template) }]);
+
+  if (input.adoptedPolicyId) {
+    if (!deps.describePolicy || !deps.attachmentOps) {
+      throw new Error('adopted policy wiring incomplete: describePolicy and attachmentOps are required');
+    }
+    verifyAdoptedContent(await deps.describePolicy(input.adoptedPolicyId));
+    await ensureAdoptedAttachment(deps.attachmentOps, { policyId: input.adoptedPolicyId, rootId: generated.rootId });
+  }
+
+  const children = buildChildrenTargets({ config, generated }, wave1Outputs[CENTRAL_STACK] ?? {});
+  if (children.length > 0) {
+    await deps.memberDeploy(children);
+  }
+
+  const verdict = await deps.verifyOrg(generated);
+  if (!verdict.ok) {
+    throw new Error(`readiness verification failed: ${verdict.failures.join('; ')}`);
+  }
 }
