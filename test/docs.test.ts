@@ -33,4 +33,6 @@ test('docs cover manual steps, costs, and recovery', () => {
   }
   expect(readme, 'README names direct email delivery').toMatch(/directly|no confirmation/i);
   expect(readme, 'README names alertEmails').toContain('alertEmails');
+  expect(readme, 'README names manual nameserver step').toMatch(/nameserver/i);
+  expect(quickstart + architecture, 'docs name createHostedZone').toContain('createHostedZone');
 });

@@ -25,3 +25,7 @@ Project keys and account names/emails are immutable after first deploy. A rename
 ## Closing an account (90-day window)
 
 Removing config never closes anything. To retire: decommission workloads/DNS/assignments first, then `pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --profile management`, then remove the config. Closed accounts show CLOSED for up to 90 days (reopenable via AWS Support, residual bills possible), then are permanently removed. Management and foundation accounts are protected and always refused.
+
+## Orphaned central zone after DNS downgrade
+
+Central zones are `RETAIN`ed: turning `dns.createHostedZone` back off orphans the zone instead of deleting it. Copy records to the project zone, flip the registrar nameservers, verify resolution, then delete the old zone by hand in the console.

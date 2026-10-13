@@ -10,7 +10,7 @@ pnpm install
 cp config/organization.config.example.ts config/organization.config.ts
 ```
 
-Edit `config/organization.config.ts`: `organizationName`, `homeRegion` (single org-infra region), `accountEmail` (domain + prefix your mail provider delivers to), `billing.alertEmails` (required — budget alerts go here), foundation names, identity groups, `dns.parentDomains` (leave `[]` until a real domain is ready), `security`, and `projects: []` for now.
+Edit `config/organization.config.ts`: `organizationName`, `homeRegion` (single org-infra region), `accountEmail` (domain + prefix your mail provider delivers to), `billing.alertEmails` (required — budget alerts go here), foundation names, identity groups, `dns.parentDomains` (domains held for registration; `createHostedZone` stays false unless you want a bare parent zone in the `dns` account), `security`, and `projects: []` for now.
 
 ## 2. Static check
 
@@ -41,4 +41,4 @@ cp config/projects/example.project.ts config/projects/payments.project.ts
 # edit key, repository, environments (beta/prod/sandbox), dns mode, approvals
 ```
 
-Import it in `organization.config.ts` (`projects: [payments]`), then `pnpm config:check` and push to the `organization` repo's tracking branch. The pipeline creates the OU and accounts, bootstraps them, then provisions repo access, ECR namespace, DNS, assignments, and the project pipeline. Watch the pipeline; verify with the readiness output.
+Import it in `organization.config.ts` (`projects: [payments]`), then `pnpm config:check` and push to the `organization` repo's tracking branch. The pipeline creates the OU and accounts, bootstraps them, then provisions repo access, ECR namespace, assignments, and the project pipeline. Manage the project's DNS in project CDK (zones live in the project accounts); after the project zone exists, point the registrar nameservers at it. Watch the pipeline; verify with the readiness output.

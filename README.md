@@ -17,7 +17,7 @@ Community-maintained project built on AWS services. Not affiliated with AWS, and
 - **Enable AWS Organizations with ALL features** (not consolidated billing only). The bootstrap validates the feature set and refuses otherwise.
 - **Prepare unique, deliverable member-account email addresses** (e.g. `aws+org-infra@example.com` — plus-addressing only if your mail provider supports it). Do not point these at DNS this project will later own.
 - **Enable the IAM Identity Center organization instance** from the management console (AWS account access mode, not applications-only). Pick the built-in directory for solo setups or connect your identity provider. The tooling discovers the instance afterwards — it never tries to create one via API.
-- **Domains/registrar**: register or transfer domains separately and approve any registrar contact verification. DNS migration is never automatic.
+- **Domains/registrar**: register or transfer domains in the `dns` account and approve any registrar contact verification. Hosted zones live in project accounts under project CDK — after a project zone exists, update the registrar nameservers once to point at it (a nameserver change is manual by design). Set `dns.createHostedZone: true` only if you want a bare parent zone in the `dns` account instead. DNS migration is never automatic.
 - **Run the bootstrap** from a machine with management-account CLI credentials.
 
 ## Quick commands
@@ -37,7 +37,7 @@ New projects: copy `config/projects/example.project.ts` to `config/projects/<key
 
 ## Cost drivers (approximate, region-dependent)
 
-IAM Identity Center (no per-user charge for account access), CodeCommit/CodePipeline/CodeBuild usage, artifact S3 + KMS key, Route 53 hosted zones (~$0.50/zone/month + queries — the template defaults to shared zones and no zones until needed), ECR storage. AWS Config, GuardDuty, Security Hub, CloudTrail, NAT gateways, and databases are NOT enabled by default. See `docs/ARCHITECTURE.md` for the cost discipline.
+IAM Identity Center (no per-user charge for account access), CodeCommit/CodePipeline/CodeBuild usage, artifact S3 + KMS key, Route 53 hosted zones in project accounts (~$0.50/zone/month + queries — this repo creates no zones by default; opt-in bare parent zones via `dns.createHostedZone`), ECR storage. AWS Config, GuardDuty, Security Hub, CloudTrail, NAT gateways, and databases are NOT enabled by default. See `docs/ARCHITECTURE.md` for the cost discipline.
 
 ## Budget alerts (on by default)
 
