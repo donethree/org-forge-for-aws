@@ -53,6 +53,8 @@ new MemberBaselineStack(app, 'MemberBaselineStack', {
         ...resolved.input.projects.map((p) => `arn:aws:iam::${orgInfraId}:role/${projectPipelineRoleName(p.key)}`),
       ]
     : undefined,
+  imagesAccountId: resolved.generated?.accountIds.images ?? '',
+  imagesRegion: homeRegion,
 });
 new OrgForgeBillingStack(app, 'OrgForgeBillingStack', {
   alertEmails: resolved.input.billing.alertEmails,

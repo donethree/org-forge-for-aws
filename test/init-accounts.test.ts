@@ -40,7 +40,13 @@ test('initializes fresh account end to end', async () => {
     expect.objectContaining({ RoleArn: 'arn:aws:iam::666666666666:role/OrganizationAccountAccessRole' }),
   );
   expect(d.deployBaseline).toHaveBeenCalledTimes(1);
-  expect(d.deployBaseline).toHaveBeenCalledWith('666666666666', expect.objectContaining({ AWS_ACCESS_KEY_ID: 'M' }));
+  expect(d.deployBaseline).toHaveBeenCalledWith('666666666666', expect.objectContaining({ AWS_ACCESS_KEY_ID: 'M' }), {});
+});
+
+test('project accounts deploy baseline with projectKey context', async () => {
+  const d = deps({});
+  await initAccounts(d, { accounts: [{ name: 'payments/beta', accountId: '666666666666', projectKey: 'payments' }], region: 'us-west-2' });
+  expect(d.deployBaseline).toHaveBeenCalledWith('666666666666', expect.objectContaining({ AWS_ACCESS_KEY_ID: 'M' }), { projectKey: 'payments' });
 });
 
 test('skips fully-initialized account', async () => {

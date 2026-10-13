@@ -6,12 +6,12 @@ export interface InitAccountsDeps {
   sts: AssumeRoleSts;
   cfnFor(env: NodeJS.ProcessEnv): ToolkitCfn;
   run: typeof runCommand;
-  deployBaseline(accountId: string, env: NodeJS.ProcessEnv): Promise<void>;
+  deployBaseline(accountId: string, env: NodeJS.ProcessEnv, context: Record<string, string>): Promise<void>;
   baselinePresent(accountId: string): Promise<boolean>;
 }
 
 export interface InitAccountsInput {
-  accounts: { name: string; accountId: string }[];
+  accounts: { name: string; accountId: string; projectKey?: string }[];
   region: string;
 }
 
@@ -32,7 +32,7 @@ export async function initAccounts(
       result[account.name] = 'already-initialized';
       continue;
     }
-    await deps.deployBaseline(account.accountId, env);
+    await deps.deployBaseline(account.accountId, env, account.projectKey ? { projectKey: account.projectKey } : {});
     result[account.name] = 'initialized';
   }
   return result;

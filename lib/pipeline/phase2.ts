@@ -85,7 +85,7 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
     ...(generated.accountIds.dns ? [{ name: 'dns', accountId: generated.accountIds.dns }] : []),
     ...(generated.accountIds.images ? [{ name: 'images', accountId: generated.accountIds.images }] : []),
     ...Object.entries(generated.accountIds.projects ?? {}).flatMap(([project, envs]) =>
-      Object.entries(envs).map(([env, accountId]) => ({ name: `${project}/${env}`, accountId })),
+      Object.entries(envs).map(([env, accountId]) => ({ name: `${project}/${env}`, accountId, projectKey: project })),
     ),
   ];
   await deps.init({ accounts, region: config.homeRegion });

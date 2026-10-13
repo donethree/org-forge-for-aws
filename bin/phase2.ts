@@ -250,8 +250,9 @@ async function main() {
             },
             cfnFor: memberCfn,
             run: runCommand,
-            deployBaseline: async (accountId, env) => {
-              await runCommand('npx', ['cdk', 'deploy', 'MemberBaselineStack', '--require-approval', 'never', '--region', region], { env }).catch((e) => {
+            deployBaseline: async (accountId, env, context) => {
+              const contextArgs = Object.entries(context ?? {}).flatMap(([k, v]) => ['-c', `${k}=${v}`]);
+              await runCommand('npx', ['cdk', 'deploy', 'MemberBaselineStack', '--require-approval', 'never', '--region', region, ...contextArgs], { env }).catch((e) => {
                 throw err(e, `deploy baseline to ${accountId}`);
               });
             },

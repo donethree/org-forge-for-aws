@@ -29,3 +29,21 @@ test('baseline keeps account trust without exact ARNs', () => {
   const deploy = roles.find((r) => r.Properties.RoleName === 'OrgForgeMemberDeployRole');
   expect(JSON.stringify(deploy.Properties.AssumeRolePolicyDocument)).toContain('222222222222');
 });
+
+test('baseline grants scoped ECR + describe with project context', () => {
+  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
+  app.node.setContext('projectKey', 'payments');
+  const stack = new MemberBaselineStack(app, 'B', { orgInfraAccountId: '222222222222', imagesAccountId: '555555555555', imagesRegion: 'us-west-2', env: { account: '666666666666', region: 'us-west-2' } });
+  const text = JSON.stringify(Template.fromStack(stack).toJSON());
+  expect(text).toContain('arn:aws:ecr:us-west-2:555555555555:repository/org-forge/payments');
+  expect(text).toContain('ecr:BatchGetImage');
+  expect(text).toContain('ecr:PutImage');
+  expect(text).toContain('ec2:DescribeImages');
+  expect(text).toContain('ec2:DescribeSnapshots');
+  expect(text).not.toContain('org-forge/analytics');
+});
+
+test('baseline grants absent without context or props', () => {
+  const plain = Template.fromStack(new MemberBaselineStack(new App({ context: { '@aws-cdk/core:versionReporting': false } }), 'B', { orgInfraAccountId: '222222222222', env: { account: '666666666666', region: 'us-west-2' } }));
+  expect(JSON.stringify(plain.toJSON())).not.toContain('ecr:');
+});
