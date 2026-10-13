@@ -1,6 +1,7 @@
 import { App, type Stack } from 'aws-cdk-lib';
 import { projectStackName } from '../management/org-forge-project-stack.js';
 import { OrgForgeAccessStack, MGMT_ACCESS_STACK } from '../access/access-stack.js';
+import { syncAmiShares, type ShareAmisDeps } from '../images/share-amis.js';
 import { ensureAdoptedAttachment, resolveGroupIds, verifyAdoptedContent } from '../access/deploy-access.js';
 import { resolveAccessAssignments } from '../access/resolve-access.js';
 import { ACCESS_STACK, buildWave1Targets } from './member-targets.js';
@@ -23,12 +24,13 @@ export interface Phase2Deps {
   deploy(stacks: Phase2TopologyStack[]): Promise<Record<string, Record<string, string>>>;
   discover(): Promise<{ organizationId: string; rootId: string; instances: { instanceArn: string; identityStoreId: string }[] }>;
   persist(generated: GeneratedConfig): Promise<void>;
-  init(input: { accounts: { name: string; accountId: string }[]; region: string }): Promise<unknown>;
+  init(input: { accounts: { name: string; accountId: string; projectKey?: string }[]; region: string }): Promise<unknown>;
   memberDeploy?: (targets: MemberDeployTarget[]) => Promise<Record<string, string>>;
   memberOutputs?: (targets: { name: string; accountId: string; stackName: string }[]) => Promise<Record<string, Record<string, string>>>;
   verifyOrg?: (generated: GeneratedConfig) => Promise<{ ok: boolean; failures: string[] }>;
   describePolicy?: (policyId: string) => Promise<unknown>;
   attachmentOps?: { listTargets(policyId: string): Promise<string[]>; attachPolicy(policyId: string, targetId: string): Promise<void> };
+  imagesEc2?: ShareAmisDeps;
 }
 export interface Phase2Input {
   config: OrganizationConfig;
@@ -133,6 +135,20 @@ async function runMemberPhase(
   const mgmtAssembly = mgmtApp.synth();
   const mgmtArtifact = mgmtAssembly.getStackArtifact(mgmtStack.artifactId);
   await deps.deploy([{ stackName: MGMT_ACCESS_STACK, templateBody: JSON.stringify((mgmtArtifact as { template: unknown }).template) }]);
+
+  const imagesAccountId = generated.accountIds.images;
+  if (imagesAccountId) {
+    if (!deps.imagesEc2) {
+      throw new Error('images account discovered but imagesEc2 wiring missing: wire the EC2 client before running the member phase');
+    }
+    const projectIds = generated.accountIds.projects ?? {};
+    const shares = config.foundation.images.amiShares.map((share) => ({
+      name: share.name,
+      amiIds: [...share.amiIds],
+      accountIds: share.projects.flatMap((key) => Object.values(projectIds[key] ?? {})),
+    }));
+    await syncAmiShares(deps.imagesEc2, { shares });
+  }
 
   if (input.adoptedPolicyId) {
     if (!deps.describePolicy || !deps.attachmentOps) {

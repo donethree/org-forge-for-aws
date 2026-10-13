@@ -14,6 +14,9 @@ importers:
       '@aws-sdk/client-codepipeline':
         specifier: ^3.1149.0
         version: 3.1149.0
+      '@aws-sdk/client-ec2':
+        specifier: ^3.1149.0
+        version: 3.1149.0
       '@aws-sdk/client-organizations':
         specifier: ^3
         version: 3.1149.0
@@ -75,6 +78,10 @@ packages:
     resolution: {integrity: sha512-6xSxJpEx9qz4lNCRcjDlZvGqvG/1Q1QkzMO23xbrGkIEwKKsC0ZK81Nfizplwko5PIde83IYxLuT7rr474UC2A==}
     engines: {node: '>=20.0.0'}
 
+  '@aws-sdk/client-ec2@3.1149.0':
+    resolution: {integrity: sha512-XhotfMZNeIVjT/D2lM0wzfrlXqM+4b6VwItom1eFLIbCZxicsuJ8mFl5fAa5IsZGfYp4pCqjR+HvHLYPEnRmdA==}
+    engines: {node: '>=20.0.0'}
+
   '@aws-sdk/client-organizations@3.1149.0':
     resolution: {integrity: sha512-RP1IJVkQtZ0ySsTrbZnCdOUthcFjhJPD6XikTNrOzVO9pFAebbgvWWFLBvtRy5eohMZ4VSPwsWMCS4dn6RhUnw==}
     engines: {node: '>=20.0.0'}
@@ -129,6 +136,10 @@ packages:
 
   '@aws-sdk/credential-providers@3.1149.0':
     resolution: {integrity: sha512-OiABL+ZjZJ9yBjyCG07wKzN81axkVokZOpS+VZeDZx8AiYPgqu1MNDbmtX0c4z+SYxcSOtrxH6rU+Lwqz2Sjaw==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/middleware-sdk-ec2@3.972.61':
+    resolution: {integrity: sha512-WLdhPV7vErdLFRhce+Ssz5Fd+cobT1bd99zCTeEVyfaZrsI2KzcaJA3mXnZBrubMrebKmuYhzqdjl93tJpTeiQ==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/nested-clients@3.997.47':
@@ -817,6 +828,18 @@ snapshots:
       '@smithy/types': 4.19.0
       tslib: 2.8.1
 
+  '@aws-sdk/client-ec2@3.1149.0':
+    dependencies:
+      '@aws-sdk/core': 3.978.2
+      '@aws-sdk/credential-provider-node': 3.972.85
+      '@aws-sdk/middleware-sdk-ec2': 3.972.61
+      '@aws-sdk/types': 3.974.6
+      '@smithy/core': 3.35.2
+      '@smithy/fetch-http-handler': 5.8.0
+      '@smithy/node-http-handler': 4.12.1
+      '@smithy/types': 4.19.0
+      tslib: 2.8.1
+
   '@aws-sdk/client-organizations@3.1149.0':
     dependencies:
       '@aws-sdk/core': 3.978.2
@@ -970,6 +993,15 @@ snapshots:
       '@aws-sdk/types': 3.974.6
       '@smithy/core': 3.35.2
       '@smithy/credential-provider-imds': 4.5.2
+      '@smithy/types': 4.19.0
+      tslib: 2.8.1
+
+  '@aws-sdk/middleware-sdk-ec2@3.972.61':
+    dependencies:
+      '@aws-sdk/core': 3.978.2
+      '@aws-sdk/types': 3.974.6
+      '@smithy/core': 3.35.2
+      '@smithy/signature-v4': 5.7.4
       '@smithy/types': 4.19.0
       tslib: 2.8.1
 

@@ -6,7 +6,13 @@
   "type": "module",
   "description": "Template: bootstrap a best-practice AWS Organization and manage it via GitOps (CodeCommit + CDK).",
   "repository": "https://github.com/org-forge-for-aws/org-forge-for-aws",
-  "keywords": ["aws", "aws-organizations", "cdk", "gitops", "landing-zone"],
+  "keywords": [
+    "aws",
+    "aws-organizations",
+    "cdk",
+    "gitops",
+    "landing-zone"
+  ],
   "engines": {
     "node": ">=22"
   },
@@ -21,6 +27,7 @@
   "dependencies": {
     "@aws-sdk/client-cloudformation": "^3.1149.0",
     "@aws-sdk/client-codepipeline": "^3.1149.0",
+    "@aws-sdk/client-ec2": "^3.1149.0",
     "@aws-sdk/client-organizations": "^3",
     "@aws-sdk/client-sso-admin": "^3",
     "@aws-sdk/client-sts": "^3",

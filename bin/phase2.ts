@@ -18,6 +18,15 @@ import {
   OrganizationsClient,
 } from '@aws-sdk/client-organizations';
 import { ListInstancesCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
+import {
+  DescribeImageAttributeCommand,
+  DescribeImagesCommand,
+  DescribeSnapshotAttributeCommand,
+  EC2Client,
+  GetEbsDefaultKmsKeyIdCommand,
+  ModifyImageAttributeCommand,
+  ModifySnapshotAttributeCommand,
+} from '@aws-sdk/client-ec2';
 import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { assumeMemberCredentials } from '../lib/bootstrap/member-account-credentials.js';
 import { ensureMemberCdkBootstrap } from '../lib/bootstrap/ensure-cdk-bootstrap.js';
@@ -294,6 +303,69 @@ async function main() {
         }
         return outputs;
       },
+      imagesEc2: await (async () => {
+        if (!previous.accountIds.images) return undefined;
+        const env = await assumeMemberEnv(previous.accountIds.images);
+        const ec2 = new EC2Client({
+          region,
+          credentials: { accessKeyId: env['AWS_ACCESS_KEY_ID']!, secretAccessKey: env['AWS_SECRET_ACCESS_KEY']!, sessionToken: env['AWS_SESSION_TOKEN'] },
+        });
+        const send = async (command: object, action: string): Promise<any> => {
+          try {
+            return await ec2.send(command as never);
+          } catch (error) {
+            throw err(error, action);
+          }
+        };
+        return {
+          async describeImages(amiIds: string[]) {
+            const out = await send(new DescribeImagesCommand({ ImageIds: amiIds }), 'describe images');
+            return (out.Images ?? []).map((image: any) => ({
+              imageId: image.ImageId ?? '',
+              snapshots: (image.BlockDeviceMappings ?? []).map((b: any) => b.Ebs?.SnapshotId).filter(Boolean),
+              encrypted: (image.BlockDeviceMappings ?? []).some((b: any) => b.Ebs?.Encrypted),
+              kmsKeyId: (image.BlockDeviceMappings ?? []).map((b: any) => b.Ebs?.KmsKeyId).find(Boolean),
+            }));
+          },
+          async describeOwnedImages() {
+            const out = await send(new DescribeImagesCommand({ Owners: ['self'] }), 'list owned images');
+            const owned: { imageId: string; snapshots: string[]; sharedAccountIds: string[] }[] = [];
+            for (const image of out.Images ?? []) {
+              const attr = await send(new DescribeImageAttributeCommand({ ImageId: image.ImageId, Attribute: 'launchPermission' }), 'describe launch permissions');
+              owned.push({
+                imageId: image.ImageId ?? '',
+                snapshots: ((image as any).BlockDeviceMappings ?? []).map((b: any) => b.Ebs?.SnapshotId).filter(Boolean),
+                sharedAccountIds: ((attr as any).LaunchPermissions ?? []).map((p: any) => p.UserId).filter(Boolean),
+              });
+            }
+            return owned;
+          },
+          async describeLaunchPermissions(imageId: string) {
+            const out = await send(new DescribeImageAttributeCommand({ ImageId: imageId, Attribute: 'launchPermission' }), 'describe launch permissions');
+            return ((out as any).LaunchPermissions ?? []).map((p: any) => p.UserId).filter(Boolean);
+          },
+          async describeSnapshotPermissions(snapshotId: string) {
+            const out = await send(new DescribeSnapshotAttributeCommand({ SnapshotId: snapshotId, Attribute: 'createVolumePermission' }), 'describe snapshot permissions');
+            return ((out as any).CreateVolumePermissions ?? []).map((p: any) => p.UserId).filter(Boolean);
+          },
+          async getEbsDefaultKmsKeyId() {
+            const out = await send(new GetEbsDefaultKmsKeyIdCommand({}), 'describe default KMS key');
+            return (out as any).KmsKeyId ?? '';
+          },
+          async setLaunchPermissions(imageId: string, add: string[], remove: string[]) {
+            await send(
+              new ModifyImageAttributeCommand({ ImageId: imageId, LaunchPermission: { Add: add.map((UserId) => ({ UserId })), Remove: remove.map((UserId) => ({ UserId })) } }),
+              `share image ${imageId}`,
+            );
+          },
+          async setSnapshotPermissions(snapshotId: string, add: string[], remove: string[]) {
+            await send(
+              new ModifySnapshotAttributeCommand({ SnapshotId: snapshotId, CreateVolumePermission: { Add: add.map((UserId) => ({ UserId })), Remove: remove.map((UserId) => ({ UserId })) } }),
+              `share snapshot ${snapshotId}`,
+            );
+          },
+        };
+      })(),
       verifyOrg: async (generated) =>
         verifyOrganization(
           {

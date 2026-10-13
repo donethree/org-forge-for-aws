@@ -62,7 +62,7 @@ test('full pass writes committed generated file and inits accounts', async () =>
   expect(generated.identityCenter).toEqual({ instanceArn: 'arn:old', identityStoreId: 'd-old' });
   expect(d.persist).toHaveBeenCalledTimes(1);
   expect(d.init).toHaveBeenCalledWith(
-    expect.objectContaining({ accounts: expect.arrayContaining([{ name: 'dns', accountId: '444444444444' }, { name: 'example/beta', accountId: '666666666666' }]) }),
+    expect.objectContaining({ accounts: expect.arrayContaining([{ name: 'dns', accountId: '444444444444' }, expect.objectContaining({ name: 'example/beta', accountId: '666666666666' })]) }),
   );
 });
 
@@ -142,6 +142,15 @@ function memberDeps(overrides: Record<string, unknown> = {}) {
     verifyOrg: vi.fn().mockResolvedValue({ ok: true, failures: [] as string[] }),
     describePolicy: vi.fn().mockResolvedValue({}),
     attachmentOps: { listTargets: vi.fn().mockResolvedValue([]), attachPolicy: vi.fn().mockResolvedValue(undefined) },
+    imagesEc2: {
+      describeImages: vi.fn().mockResolvedValue([]),
+      describeOwnedImages: vi.fn().mockResolvedValue([]),
+      describeLaunchPermissions: vi.fn().mockResolvedValue([]),
+      describeSnapshotPermissions: vi.fn().mockResolvedValue([]),
+      getEbsDefaultKmsKeyId: vi.fn().mockResolvedValue(''),
+      setLaunchPermissions: vi.fn().mockResolvedValue(undefined),
+      setSnapshotPermissions: vi.fn().mockResolvedValue(undefined),
+    },
     ...overrides,
   };
 }
@@ -174,6 +183,15 @@ test('member phase order is access, optional dns-central, repos, images, pipelin
       calls.push('verify');
       return { ok: true, failures: [] as string[] };
     }),
+    imagesEc2: {
+      describeImages: vi.fn().mockResolvedValue([]),
+      describeOwnedImages: vi.fn().mockResolvedValue([]),
+      describeLaunchPermissions: vi.fn().mockResolvedValue([]),
+      describeSnapshotPermissions: vi.fn().mockResolvedValue([]),
+      getEbsDefaultKmsKeyId: vi.fn().mockResolvedValue(''),
+      setLaunchPermissions: vi.fn().mockResolvedValue(undefined),
+      setSnapshotPermissions: vi.fn().mockResolvedValue(undefined),
+    },
   };
   await runPhase2(d, flaggedInput);
   expect(calls).toEqual([
@@ -201,4 +219,35 @@ test('adopted content mismatch aborts before attach', async () => {
   };
   await expect(runPhase2(d, { ...input, adoptedPolicyId: 'p-1' })).rejects.toThrow(/deny/i);
   expect(((d as unknown as { attachmentOps: { attachPolicy: ReturnType<typeof vi.fn> } }).attachmentOps.attachPolicy)).not.toHaveBeenCalled();
+});
+
+function amiEc2(imageId: string) {
+  return {
+    describeImages: vi.fn().mockResolvedValue([{ imageId, snapshots: [], encrypted: false }]),
+    describeOwnedImages: vi.fn().mockResolvedValue([]),
+    describeLaunchPermissions: vi.fn().mockResolvedValue([]),
+    describeSnapshotPermissions: vi.fn().mockResolvedValue([]),
+    getEbsDefaultKmsKeyId: vi.fn().mockResolvedValue(''),
+    setLaunchPermissions: vi.fn().mockResolvedValue(undefined),
+    setSnapshotPermissions: vi.fn().mockResolvedValue(undefined),
+  };
+}
+
+function sharedInput() {
+  const shared = JSON.parse(JSON.stringify(example));
+  shared.foundation.images.amiShares = [{ name: 'gpu', amiIds: ['ami-0abc123'], projects: ['example'] }];
+  return { config: validateOrganizationConfig(shared), previous: previous() };
+}
+
+test('ami shares resolve to env account IDs', async () => {
+  const ec2 = amiEc2('ami-0abc123');
+  const d = { ...deps(), ...memberDeps(), imagesEc2: ec2 };
+  await runPhase2(d, sharedInput());
+  expect(ec2.describeImages).toHaveBeenCalledWith(['ami-0abc123']);
+  expect(ec2.setLaunchPermissions).toHaveBeenCalledWith('ami-0abc123', ['666666666666', '777777777777'], []);
+});
+
+test('ami shares without ec2 wiring fail closed', async () => {
+  const d = { ...deps(), ...memberDeps(), imagesEc2: undefined };
+  await expect(runPhase2(d, sharedInput())).rejects.toThrow(/imagesEc2|wiring/i);
 });
