@@ -15,6 +15,8 @@ export interface OrgForgeProjectPipelineStackProps extends cdk.StackProps {
   appRepositoryArn: string;
   appGitReadRoleArn: string;
   deployRoleName?: string;
+  /** Images account holding this project's ECR repo; push grants skipped when empty. */
+  imagesAccountId?: string;
 }
 
 /** Fixed deploy-role name in every member account (overridable per stack). */
@@ -133,6 +135,23 @@ export class OrgForgeProjectPipelineStack extends cdk.Stack {
         build.addToRolePolicy(
           new iam.PolicyStatement({ actions: ['sts:AssumeRole'], resources: [memberRole(props.accountIds[env.accountKey])] }),
         );
+        if (props.imagesAccountId) {
+          const repoArn = `arn:aws:ecr:${props.homeRegion}:${props.imagesAccountId}:repository/org-forge/${props.project.key}`;
+          build.addToRolePolicy(
+            new iam.PolicyStatement({
+              actions: [
+                'ecr:BatchCheckLayerAvailability',
+                'ecr:InitiateLayerUpload',
+                'ecr:UploadLayerPart',
+                'ecr:CompleteLayerUpload',
+                'ecr:PutImage',
+              ],
+              resources: [repoArn],
+            }),
+          );
+          // GetAuthorizationToken cannot be resource-scoped (AWS requires *).
+          build.addToRolePolicy(new iam.PolicyStatement({ actions: ['ecr:GetAuthorizationToken'], resources: ['*'] }));
+        }
         stages.push({
           name: stageName,
           actions: [

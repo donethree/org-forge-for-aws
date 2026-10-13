@@ -104,6 +104,7 @@ if (discovered) {
       project,
       homeRegion,
       accountIds: { ...ids },
+      imagesAccountId: discovered.accountIds.images ?? '',
       appRepositoryName: typeof project.repository === 'string' ? project.repository : project.key,
       appRepositoryArn: `arn:aws:codecommit:${homeRegion}:${sourceId}:${typeof project.repository === 'string' ? project.repository : project.key}`,
       appGitReadRoleArn: `arn:aws:iam::${sourceId}:role/${appGitReadRoleName(project.key)}`,

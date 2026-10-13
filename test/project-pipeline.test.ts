@@ -24,7 +24,7 @@ function synthRepos(projects: { key: string; repository: string | false }[]) {
   return Template.fromStack(stack);
 }
 
-function synthPipeline(p: ProjectConfig) {
+function synthPipeline(p: ProjectConfig, extra: Record<string, unknown> = {}) {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
   const stack = new OrgForgeProjectPipelineStack(app, 'P', {
     project: p,
@@ -33,7 +33,9 @@ function synthPipeline(p: ProjectConfig) {
     appRepositoryName: 'payments',
     appRepositoryArn: 'arn:aws:codecommit:us-west-2:333333333333:payments',
     appGitReadRoleArn: 'arn:aws:iam::333333333333:role/AppGitReadRolePayments',
+    imagesAccountId: '',
     env: { account: '222222222222', region: 'us-west-2' },
+    ...extra,
   });
   return Template.fromStack(stack);
 }
@@ -115,4 +117,19 @@ test('pipeline source uses the app read role', () => {
   const source = pipelines[0].Properties.Stages.find((s: any) => s.Name === 'Source').Actions[0];
   expect(source.Configuration.RepositoryName).toBe('payments');
   expect(source.RoleArn).toBe('arn:aws:iam::333333333333:role/AppGitReadRolePayments');
+});
+
+test('deploy builds can push project images', () => {
+  const t = synthPipeline(project(), { imagesAccountId: '555555555555' });
+  const text = JSON.stringify(t.toJSON());
+  expect(text).toContain('arn:aws:ecr:us-west-2:555555555555:repository/org-forge/payments');
+  for (const action of ['PutImage', 'InitiateLayerUpload', 'UploadLayerPart', 'CompleteLayerUpload']) {
+    expect(text).toContain(action);
+  }
+  expect(text).toContain('ecr:GetAuthorizationToken');
+});
+
+test('no image grants without images account', () => {
+  const text = JSON.stringify(synthPipeline(project(), { imagesAccountId: '' }).toJSON());
+  expect(text).not.toContain('ecr:PutImage');
 });
