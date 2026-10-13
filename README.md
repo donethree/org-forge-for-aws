@@ -37,7 +37,7 @@ New projects: copy `config/projects/example.project.ts` to `config/projects/<key
 
 ## Cost drivers (approximate, region-dependent)
 
-IAM Identity Center (no per-user charge for account access), CodeCommit/CodePipeline/CodeBuild usage, artifact S3 + KMS key, Route 53 hosted zones in project accounts (~$0.50/zone/month + queries — this repo creates no zones by default; opt-in bare parent zones via `dns.createHostedZone`), ECR storage. AWS Config, GuardDuty, Security Hub, CloudTrail, NAT gateways, and databases are NOT enabled by default. See `docs/ARCHITECTURE.md` for the cost discipline.
+IAM Identity Center (no per-user charge for account access), CodeCommit/CodePipeline/CodeBuild usage, artifact S3 + KMS key, Route 53 hosted zones in project accounts (~$0.50/zone/month + queries — this repo creates no zones by default; opt-in bare parent zones via `dns.createHostedZone`), ECR storage in the images account (per-project repos; pushes fenced to that project's pipeline and member roles), AMI launch sharing (no per-AMI charge; new versions ship as config commits). AWS Config, GuardDuty, Security Hub, CloudTrail, NAT gateways, and databases are NOT enabled by default. See `docs/ARCHITECTURE.md` for the cost discipline.
 
 ## Budget alerts (on by default)
 
