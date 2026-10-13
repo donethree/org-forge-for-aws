@@ -51,37 +51,45 @@ export async function syncAmiShares(
   input: { shares: AmiShareInput[] },
 ): Promise<Record<string, 'synced'>> {
   const result: Record<string, 'synced'> = {};
-  const declared = new Map<string, Set<string>>();
+  // Union first: one AMI in several shares converges once, or the last
+  // writer would silently drop the earlier share's accounts.
+  const union = new Map<string, Set<string>>();
   for (const share of input.shares) {
-    const described = await deps.describeImages(share.amiIds);
-    const byId = new Map(described.map((d) => [d.imageId, d]));
     for (const amiId of share.amiIds) {
-      const desc = byId.get(amiId);
-      if (!desc) {
-        throw new Error(`ami share '${share.name}': AMI ${amiId} not found: recovery: verify the ID and region before retrying`);
-      }
-      if (desc.encrypted && desc.kmsKeyId) {
-        const defaultKey = await deps.getEbsDefaultKmsKeyId();
-        if (normalizeKeyId(desc.kmsKeyId) !== normalizeKeyId(defaultKey)) {
-          throw new Error(`ami share '${share.name}': AMI ${amiId} uses a customer-managed key (only default EBS encryption is supported): recovery: re-encrypt or remove it`);
-        }
-      }
-      const current = await deps.describeLaunchPermissions(amiId);
-      const add = share.accountIds.filter((a) => !current.includes(a));
-      const remove = current.filter((a) => !share.accountIds.includes(a));
-      if (add.length > 0 || remove.length > 0) {
-        await deps.setLaunchPermissions(amiId, add, remove);
-      }
-      await syncSnapshots(deps, desc.snapshots, share.accountIds);
-      const wanted = declared.get(amiId) ?? new Set<string>();
+      const wanted = union.get(amiId) ?? new Set<string>();
       for (const accountId of share.accountIds) wanted.add(accountId);
-      declared.set(amiId, wanted);
+      union.set(amiId, wanted);
     }
     result[share.name] = 'synced';
   }
+  const amiIds = [...union.keys()];
+  const described = await deps.describeImages(amiIds);
+  const byId = new Map(described.map((d) => [d.imageId, d]));
+  for (const amiId of amiIds) {
+    const desc = byId.get(amiId);
+    if (!desc) {
+      const names = input.shares.filter((s) => s.amiIds.includes(amiId)).map((s) => s.name);
+      throw new Error(`ami shares [${names.join(',')}]: AMI ${amiId} not found: recovery: verify the ID and region before retrying`);
+    }
+    const names = input.shares.filter((s) => s.amiIds.includes(amiId)).map((s) => s.name);
+    if (desc.encrypted && desc.kmsKeyId) {
+      const defaultKey = await deps.getEbsDefaultKmsKeyId();
+      if (normalizeKeyId(desc.kmsKeyId) !== normalizeKeyId(defaultKey)) {
+        throw new Error(`ami shares [${names.join(',')}]: AMI ${amiId} uses a customer-managed key (only default EBS encryption is supported): recovery: re-encrypt or remove it`);
+      }
+    }
+    const wanted = [...(union.get(amiId) ?? [])];
+    const current = await deps.describeLaunchPermissions(amiId);
+    const add = wanted.filter((a) => !current.includes(a));
+    const remove = current.filter((a) => !wanted.includes(a));
+    if (add.length > 0 || remove.length > 0) {
+      await deps.setLaunchPermissions(amiId, add, remove);
+    }
+    await syncSnapshots(deps, desc.snapshots, wanted);
+  }
   const owned = await deps.describeOwnedImages();
   for (const image of owned) {
-    const wanted = declared.get(image.imageId) ?? new Set<string>();
+    const wanted = union.get(image.imageId) ?? new Set<string>();
     const remove = image.sharedAccountIds.filter((a) => !wanted.has(a));
     if (remove.length > 0) {
       await deps.setLaunchPermissions(image.imageId, [], remove);

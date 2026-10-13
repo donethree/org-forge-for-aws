@@ -37,6 +37,7 @@ test('docs cover manual steps, costs, and recovery', () => {
   expect(quickstart + architecture, 'docs name createHostedZone').toContain('createHostedZone');
   expect(readme, 'README names ECR publishing').toMatch(/docker push|push.*ECR|ECR.*push/i);
   expect(quickstart + architecture, 'docs name AMI sharing').toMatch(/AMI|amiShares/i);
+  expect(quickstart, 'QUICKSTART warns sweep revokes manual grants').toMatch(/revok/i);
   for (const stale of ['delegated child', 'dns mode', 'DNS without a parent', 'topLevelAlias', 'autoDelegate']) {
     expect(readme, `README drops ${stale}`).not.toContain(stale);
     expect(quickstart, `QUICKSTART drops ${stale}`).not.toContain(stale);

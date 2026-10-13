@@ -87,3 +87,22 @@ test('retiring an AMI revokes leftover principals', async () => {
   await syncAmiShares(deps, { shares: [] });
   expect(calls).toContain('modify-image:ami-0old:remove=999999999999');
 });
+
+test('same AMI in two shares converges to the union', async () => {
+  const calls: string[] = [];
+  const deps = fakeEc2(
+    {
+      images: [{ imageId: 'ami-0abc123', snapshots: [], encrypted: false }],
+      launch: { 'ami-0abc123': [] },
+    },
+    calls,
+  );
+  const result = await syncAmiShares(deps, {
+    shares: [
+      { name: 'a', amiIds: ['ami-0abc123'], accountIds: ['111111111111'] },
+      { name: 'b', amiIds: ['ami-0abc123'], accountIds: ['222222222222'] },
+    ],
+  });
+  expect(result).toEqual({ a: 'synced', b: 'synced' });
+  expect(calls).toContain('modify-image:ami-0abc123:add=111111111111,222222222222');
+});
