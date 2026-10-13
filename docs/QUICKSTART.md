@@ -1,4 +1,4 @@
-# QUICKSTART — first install and first project
+# F[ORG]E — Quickstart — first install and first project
 
 Placeholders below (`example.com`, `example-org`) must all be replaced with your own values.
 

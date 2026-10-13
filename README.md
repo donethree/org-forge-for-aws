@@ -1,8 +1,8 @@
-# org-forge-for-aws
+# F[ORG]E
 
-*Fork a TypeScript/CDK template, bootstrap your own AWS organization, and manage its accounts, access, policies, and shared services through GitOps.*
+*Run your own AWS organization from a TypeScript/CDK template, managed end to end through GitOps.*
 
-Community-maintained project built on AWS services. Not affiliated with AWS, and not a replacement for AWS Control Tower — choose Control Tower if you want an AWS-managed landing zone. org-forge is for operators who want a small, native-CloudFormation, Git-driven organization with no always-on control plane.
+F[ORG]E — bootstraps a small AWS organization from config: foundation and project accounts, Identity Center access, service control policies, DNS, and shared services, all applied by a pipeline living inside your own accounts. There is no always-on control plane outside your organization; every change is a config commit with validate → approve → deploy, and CDK->CloudFormation is the only deployment mechanism.
 
 ## How it works
 
@@ -28,7 +28,7 @@ cp config/organization.config.example.ts config/organization.config.ts
 pnpm config:check
 aws sts get-caller-identity --profile management
 pnpm org-forge:preflight -- --profile management   # read-only dry run, zero changes
-pnpm org-forge:bootstrap -- --profile management      # one-time control-plane bootstrap
+pnpm org-forge:bootstrap -- --profile management   # one-time control-plane bootstrap
 pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --profile management
 pnpm test && pnpm synth
 ```
@@ -52,3 +52,7 @@ from AWS as-is; check spam filters and verify receipt after first deploy).
 - `docs/QUICKSTART.md` — first install and first project, step by step.
 - `docs/ARCHITECTURE.md` — accounts, GitOps loop, trust model.
 - `docs/RECOVERY.md` — interrupted runs, failed stacks, wrong account, closures.
+
+## About this template
+
+Create a repo from this template to start your own organization repo (one repo per AWS organization). This is a community-maintained project built on AWS services. It is not affiliated with AWS, and it is not a replacement for AWS Control Tower — choose Control Tower if you want an AWS-managed landing zone. org-forge is for operators who want a small, native-CloudFormation, Git-driven organization with no always-on control plane.
