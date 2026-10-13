@@ -8,7 +8,7 @@ const USAGE = `usage: pnpm org-forge:retire-account -- --account-id <id> --confi
 
 Explicitly closes a member AWS account. This is DESTRUCTIVE and IRREVERSIBLE
 after the 90-day post-closure window:
-- Decommission workloads, DNS delegations, and assignments FIRST (see RECOVERY.md).
+- Decommission workloads, DNS records/zones, and assignments FIRST (see RECOVERY.md).
 - Removing an env from organization.config.ts NEVER closes its account; only this command does.
 - Management and foundation accounts are protected and always refused.
 - Closed accounts show CLOSED for up to 90 days and are reopenable via AWS Support.

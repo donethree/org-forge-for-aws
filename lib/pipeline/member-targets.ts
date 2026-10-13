@@ -18,6 +18,24 @@ export function projectPipelineStackName(projectKey: string): string {
   return `OrgForgeProjectPipeline${pascal(projectKey)}`;
 }
 
+/**
+ * Single gate for the opt-in central zone: synth (`bin/organization.ts`) and
+ * deploy (`buildWave1Targets`) paths must agree, or a flagged-off run can
+ * synthesize a stack no deploy path handles.
+ */
+export function shouldProvisionCentralZone(input: {
+  config: OrganizationConfig;
+  generated: GeneratedConfig;
+}): boolean {
+  const { config, generated } = input;
+  return (
+    config.dns.createHostedZone &&
+    config.dns.parentDomains.length > 0 &&
+    config.foundation.dns.enabled &&
+    !!generated.accountIds.dns
+  );
+}
+
 /** Wave-1 member targets (independent): access, opt-in central DNS, app repos, images, project pipelines. */
 export function buildWave1Targets(input: { config: OrganizationConfig; generated: GeneratedConfig }): MemberDeployTarget[] {
   const { config, generated } = input;
@@ -26,7 +44,7 @@ export function buildWave1Targets(input: { config: OrganizationConfig; generated
     { name: 'access', accountId: generated.accountIds.orgInfra, region, stackName: ACCESS_STACK },
   ];
   const dnsAccountId = generated.accountIds.dns;
-  if (config.dns.createHostedZone && config.dns.parentDomains.length > 0 && dnsAccountId) {
+  if (shouldProvisionCentralZone({ config, generated }) && dnsAccountId) {
     targets.push({ name: 'dns-central', accountId: dnsAccountId, region, stackName: CENTRAL_STACK });
   }
   if (config.projects.some((p) => p.repository !== false)) {

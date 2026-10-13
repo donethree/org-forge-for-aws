@@ -8,7 +8,7 @@ import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-st
 import { OrgForgeAccessStack } from '../lib/access/access-stack.js';
 import { resolveAccessAssignments } from '../lib/access/resolve-access.js';
 import { CentralDomainStack } from '../lib/dns/central-domain-stack.js';
-import { projectPipelineStackName } from '../lib/pipeline/member-targets.js';
+import { projectPipelineStackName, shouldProvisionCentralZone } from '../lib/pipeline/member-targets.js';
 import { ImagesStack } from '../lib/images/images-stack.js';
 import { OrgForgeProjectPipelineStack } from '../lib/infrastructure/project-pipeline-stack.js';
 import { projectPipelineRoleName } from '../lib/infrastructure/project-pipeline-stack.js';
@@ -73,10 +73,7 @@ if (discovered) {
     scopeTag: 'delegated',
   });
 
-  const dnsOptIn =
-    resolved.input.dns.createHostedZone &&
-    resolved.input.dns.parentDomains.length > 0 &&
-    discovered.accountIds.dns !== '';
+  const dnsOptIn = shouldProvisionCentralZone({ config: resolved.input, generated: discovered });
   if (dnsOptIn) {
     new CentralDomainStack(app, 'CentralDomainStack', {
       parentDomains: resolved.input.dns.parentDomains,

@@ -18,7 +18,7 @@ Edit `config/organization.config.ts`: `organizationName`, `homeRegion` (single o
 pnpm config:check
 ```
 
-Fix whatever it reports (duplicate names/emails, DNS without a parent, prod without approval).
+Fix whatever it reports (duplicate names/emails, prod without approval).
 
 ## 3. Manual console prerequisites
 
@@ -38,7 +38,7 @@ Preflight is read-only. Bootstrap is resumable — re-run it after any interrupt
 
 ```bash
 cp config/projects/example.project.ts config/projects/payments.project.ts
-# edit key, repository, environments (beta/prod/sandbox), dns mode, approvals
+# edit key, repository, environments (beta/prod/sandbox), approvals
 ```
 
 Import it in `organization.config.ts` (`projects: [payments]`), then `pnpm config:check` and push to the `organization` repo's tracking branch. The pipeline creates the OU and accounts, bootstraps them, then provisions repo access, ECR namespace, assignments, and the project pipeline. Manage the project's DNS in project CDK (zones live in the project accounts); after the project zone exists, point the registrar nameservers at it. Watch the pipeline; verify with the readiness output.

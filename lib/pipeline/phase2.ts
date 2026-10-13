@@ -94,10 +94,10 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
 }
 
 /**
- * Steady-state member phase (locked order): access + central + repos +
- * images + pipelines, then management assignments, adopted-policy check,
- * DNS children, and readiness verification. Skipped when unwired so
- * bootstrap-handoff paths keep working.
+ * Steady-state member phase (locked order): access, opt-in central DNS,
+ * repos, images, then pipelines, then management assignments,
+ * adopted-policy check, and readiness verification. Skipped when unwired
+ * so bootstrap-handoff paths keep working.
  */
 async function runMemberPhase(
   deps: Phase2Deps,

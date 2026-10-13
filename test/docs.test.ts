@@ -35,4 +35,9 @@ test('docs cover manual steps, costs, and recovery', () => {
   expect(readme, 'README names alertEmails').toContain('alertEmails');
   expect(readme, 'README names manual nameserver step').toMatch(/nameserver/i);
   expect(quickstart + architecture, 'docs name createHostedZone').toContain('createHostedZone');
+  for (const stale of ['delegated child', 'dns mode', 'DNS without a parent', 'topLevelAlias', 'autoDelegate']) {
+    expect(readme, `README drops ${stale}`).not.toContain(stale);
+    expect(quickstart, `QUICKSTART drops ${stale}`).not.toContain(stale);
+    expect(architecture, `ARCHITECTURE drops ${stale}`).not.toContain(stale);
+  }
 });

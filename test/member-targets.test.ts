@@ -27,7 +27,7 @@ function generated(): GeneratedConfig {
       images: '555555555555',
       projects: { example: { beta: '666666666666', prod: '777777777777' } },
     },
-    identityCenter: { instanceArn: 'arn:aws:sso', identityStoreId: 'd-x' },
+    identityCenter: { instanceArn: 'arn:sso', identityStoreId: 'd-x' },
   };
 }
 
@@ -72,6 +72,16 @@ test('wave1 includes central only when flagged', () => {
 
 test('flag with empty parents includes no central', () => {
   const cfg = flaggedConfig({ parentDomains: [], createHostedZone: true });
+  expect(buildWave1Targets({ config: cfg, generated: generated() }).map((t) => t.stackName)).not.toContain(
+    'CentralDomainStack',
+  );
+});
+
+test('flag with dns foundation disabled includes no central', () => {
+  const raw = JSON.parse(JSON.stringify(example));
+  raw.dns = { parentDomains: ['example.com'], createHostedZone: true };
+  raw.foundation.dns.enabled = false;
+  const cfg = validateOrganizationConfig(raw);
   expect(buildWave1Targets({ config: cfg, generated: generated() }).map((t) => t.stackName)).not.toContain(
     'CentralDomainStack',
   );

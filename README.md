@@ -17,7 +17,7 @@ Community-maintained project built on AWS services. Not affiliated with AWS, and
 - **Enable AWS Organizations with ALL features** (not consolidated billing only). The bootstrap validates the feature set and refuses otherwise.
 - **Prepare unique, deliverable member-account email addresses** (e.g. `aws+org-infra@example.com` — plus-addressing only if your mail provider supports it). Do not point these at DNS this project will later own.
 - **Enable the IAM Identity Center organization instance** from the management console (AWS account access mode, not applications-only). Pick the built-in directory for solo setups or connect your identity provider. The tooling discovers the instance afterwards — it never tries to create one via API.
-- **Domains/registrar**: register or transfer domains in the `dns` account and approve any registrar contact verification. Hosted zones live in project accounts under project CDK — after a project zone exists, update the registrar nameservers once to point at it (a nameserver change is manual by design). Set `dns.createHostedZone: true` only if you want a bare parent zone in the `dns` account instead. DNS migration is never automatic.
+- **Domains/registrar**: register or transfer domains in the `dns` account and approve any registrar contact verification. Hosted zones live in project accounts under project CDK — after a project zone exists, update the registrar nameservers once to point at it (a nameserver change is manual by design). Set `dns.createHostedZone: true` only if you want a bare parent zone in the `dns` account instead. Read the zone nameservers from the project stack outputs (or the CentralDomainStack `ParentZone*Id` outputs when flagged). DNS migration is never automatic.
 - **Run the bootstrap** from a machine with management-account CLI credentials.
 
 ## Quick commands
@@ -33,7 +33,7 @@ pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --profile mana
 pnpm test && pnpm synth
 ```
 
-New projects: copy `config/projects/example.project.ts` to `config/projects/<key>.project.ts`, import it in `organization.config.ts`, push. The pipeline creates the OU, beta/prod/sandbox accounts, repo, pipelines, DNS, and access. Removing config never closes accounts — closure is only via `org-forge:retire-account`.
+New projects: copy `config/projects/example.project.ts` to `config/projects/<key>.project.ts`, import it in `organization.config.ts`, push. The pipeline creates the OU, beta/prod/sandbox accounts, repo, pipelines, and access (DNS lives in project CDK, plus an opt-in bare central zone). Removing config never closes accounts — closure is only via `org-forge:retire-account`.
 
 ## Cost drivers (approximate, region-dependent)
 

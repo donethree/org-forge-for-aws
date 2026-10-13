@@ -7,7 +7,7 @@
 - **source**: all CodeCommit repos (`organization` + apps) and Git access roles.
 - **dns**: domain registration holder. No hosted zones by default; opt-in bare parent zones via `dns.createHostedZone`. Project zones live in project accounts under project CDK.
 - **images**: per-project ECR namespaces (`org-forge/<project>`, immutable tags).
-- **Project accounts** (`<project>-beta/prod/sandbox`): app stacks + delegated child DNS zones.
+- **Project accounts** (`<project>-beta/prod/sandbox`): app stacks; DNS zones owned by project CDK.
 
 ## GitOps loop
 
