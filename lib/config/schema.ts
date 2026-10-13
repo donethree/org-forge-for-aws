@@ -1,8 +1,5 @@
 import { z } from 'zod';
 
-export const EnvDnsMode = z.enum(['none', 'shared', 'delegated']);
-export type EnvDnsMode = z.infer<typeof EnvDnsMode>;
-
 /**
  * Foundation account emails are derived from the declared strategy — the
  * single sanctioned exception to "never auto-generate addresses" (project
@@ -21,13 +18,6 @@ const envSchema = z
     // plus-addressing support varies by mail provider (spec §19.1).
     email: z.string().email(),
     deployRegions: z.array(z.string().min(1)).optional(),
-    dns: z
-      .object({
-        parentDomain: z.string().min(1).optional(),
-        mode: EnvDnsMode.default('shared'),
-      })
-      .strict()
-      .optional(),
   })
   .strict();
 
@@ -44,15 +34,6 @@ export const ProjectConfig = z
         sandbox: z.array(sandboxEnvSchema).optional(),
       })
       .strict(),
-    dns: z
-      .object({
-        topLevelAlias: z
-          .object({ record: z.string().min(1), targetEnv: z.enum(['beta', 'prod']), target: z.string().min(1).optional() })
-          .strict()
-          .optional(),
-      })
-      .strict()
-      .optional(),
     pipeline: z.object({ requireProductionApproval: z.boolean() }).strict(),
   })
   .strict();
@@ -84,7 +65,11 @@ export const OrganizationConfig = z
       })
       .strict(),
     dns: z
-      .object({ parentDomains: z.array(z.string().min(1)), autoDelegateProjectZones: z.boolean() })
+      .object({
+        parentDomains: z.array(z.string().min(1)),
+        /** Opt-in bare parent zones in the dns account; default off (project CDK owns DNS). */
+        createHostedZone: z.boolean().default(false),
+      })
       .strict(),
     security: z
       .object({
@@ -143,33 +128,11 @@ export const OrganizationConfig = z
       for (const e of envs) {
         names.push(e.accountName);
         emails.push(e.email);
-        const dnsMode = e.dns?.mode ?? 'shared';
-        const parent = e.dns?.parentDomain;
-        if (dnsMode === 'delegated' && !parent) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `project ${p.key}: delegated DNS requires parentDomain` });
-        }
-        if (parent && !cfg.dns.parentDomains.includes(parent)) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: `project ${p.key}: parentDomain ${parent} is not configured in dns.parentDomains`,
-          });
-        }
       }
       if (p.environments.prod?.enabled && !p.pipeline.requireProductionApproval) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: `project ${p.key}: prod requires approval contract` });
       }
       if (typeof p.repository === 'string') repos.push(p.repository);
-      if (p.dns?.topLevelAlias) {
-        const target = p.dns.topLevelAlias.targetEnv === 'prod' ? p.environments.prod : p.environments.beta;
-        if (!target?.enabled) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `project ${p.key}: alias target env is not enabled` });
-        }
-        const record = p.dns.topLevelAlias.record;
-        const inside = cfg.dns.parentDomains.some((d) => record === d || record.endsWith(`.${d}`));
-        if (!inside) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `project ${p.key}: top-level alias ${record} is not inside dns.parentDomains` });
-        }
-      }
     }
     if (new Set(names).size !== names.length) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'duplicate account name' });

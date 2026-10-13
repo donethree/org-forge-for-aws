@@ -28,7 +28,7 @@ const config = {
       ReleaseApprover: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/AWSCodePipeline_ApproverAccess'] },
     },
   },
-  dns: { parentDomains: ['example.com'], autoDelegateProjectZones: true },
+  dns: { parentDomains: ['example.com'] },
   security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', extraScps: [] },
   billing: { alertEmails: ['aws-billing@example.com'] },
   projects: [],

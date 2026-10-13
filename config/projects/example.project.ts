@@ -10,13 +10,11 @@ export const exampleProject = {
       accountName: 'example-beta',
       enabled: true,
       email: 'aws+example-beta@example.com',
-      dns: { mode: 'shared', parentDomain: 'example.com' },
     },
     prod: {
       accountName: 'example-prod',
       enabled: true,
       email: 'aws+example-prod@example.com',
-      dns: { mode: 'shared', parentDomain: 'example.com' },
     },
   },
   pipeline: { requireProductionApproval: true },

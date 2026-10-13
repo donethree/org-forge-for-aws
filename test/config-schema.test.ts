@@ -20,7 +20,7 @@ function betaProdConfig(overrides: Record<string, unknown> = {}) {
       permissionSets: { PlatformOperator: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/ReadOnlyAccess'] } },
       delegatedAdminAccount: 'org-infra',
     },
-    dns: { parentDomains: ['example.com'], autoDelegateProjectZones: true },
+    dns: { parentDomains: ['example.com'] },
     security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', extraScps: [] },
     billing: { alertEmails: ['aws-billing@example.com'] },
     projects: [
@@ -28,8 +28,8 @@ function betaProdConfig(overrides: Record<string, unknown> = {}) {
         key: 'payments',
         repository: 'payments',
         environments: {
-          beta: { accountName: 'payments-beta', enabled: true, email: 'aws+payments-beta@example.com', dns: { mode: 'shared', parentDomain: 'example.com' } },
-          prod: { accountName: 'payments-prod', enabled: true, email: 'aws+payments-prod@example.com', dns: { mode: 'shared', parentDomain: 'example.com' } },
+          beta: { accountName: 'payments-beta', enabled: true, email: 'aws+payments-beta@example.com' },
+          prod: { accountName: 'payments-prod', enabled: true, email: 'aws+payments-prod@example.com' },
         },
         pipeline: { requireProductionApproval: true },
       },
@@ -54,10 +54,10 @@ test('duplicate emails fail', () => {
   expect(() => validateOrganizationConfig(cfg)).toThrow(/duplicate email/i);
 });
 
-test('delegated DNS without parent fails', () => {
+test('legacy delegated mode fails', () => {
   const cfg = betaProdConfig() as any;
   cfg.projects[0].environments.beta.dns = { mode: 'delegated' };
-  expect(() => validateOrganizationConfig(cfg)).toThrow(/parentDomain/i);
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/dns/i);
 });
 
 test('prod without approval contract fails', () => {
@@ -120,16 +120,26 @@ test('toStableProjects flattens beta/prod/sandbox names', () => {
   ]);
 });
 
-test('alias record outside parent domains fails', () => {
+test('legacy per-env dns key fails', () => {
   const cfg = betaProdConfig() as any;
-  cfg.projects[0].dns = { topLevelAlias: { record: 'payments.other.com', targetEnv: 'prod' } };
-  expect(() => validateOrganizationConfig(cfg)).toThrow(/parentDomains/i);
+  cfg.projects[0].environments.beta.dns = { mode: 'shared', parentDomain: 'example.com' };
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/dns/i);
 });
 
-test('alias record inside parent domain passes', () => {
+test('legacy topLevelAlias fails', () => {
   const cfg = betaProdConfig() as any;
   cfg.projects[0].dns = { topLevelAlias: { record: 'payments.example.com', targetEnv: 'prod' } };
-  expect(() => validateOrganizationConfig(cfg)).not.toThrow();
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/dns/i);
+});
+
+test('legacy autoDelegate flag fails', () => {
+  const cfg = betaProdConfig() as any;
+  cfg.dns = { parentDomains: ['example.com'], autoDelegateProjectZones: true };
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/autoDelegate|createHostedZone/i);
+});
+
+test('createHostedZone defaults false', () => {
+  expect(validateOrganizationConfig(betaProdConfig()).dns.createHostedZone).toBe(false);
 });
 
 test('billing requires alert emails', () => {
