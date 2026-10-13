@@ -170,3 +170,25 @@ test('unknown extraScps entry fails', () => {
 test('gpu example off by default', () => {
   expect(validateOrganizationConfig(example).security.extraScps).toEqual([]);
 });
+
+test('amiShares defaults empty', () => {
+  expect(validateOrganizationConfig(betaProdConfig()).foundation.images.amiShares).toEqual([]);
+});
+
+test('bad ami share entries fail', () => {
+  const badId = betaProdConfig() as any;
+  badId.foundation.images.amiShares = [{ name: 'gpu', amiIds: ['ami-xyz'], projects: ['payments'] }];
+  expect(() => validateOrganizationConfig(badId)).toThrow(/ami/i);
+  const badProject = betaProdConfig() as any;
+  badProject.foundation.images.amiShares = [{ name: 'gpu', amiIds: ['ami-0abc123'], projects: ['nope'] }];
+  expect(() => validateOrganizationConfig(badProject)).toThrow(/project/i);
+  const dup = betaProdConfig() as any;
+  dup.foundation.images.amiShares = [
+    { name: 'gpu', amiIds: ['ami-0abc123'], projects: ['payments'] },
+    { name: 'gpu', amiIds: ['ami-0def456'], projects: ['payments'] },
+  ];
+  expect(() => validateOrganizationConfig(dup)).toThrow(/duplicate/i);
+  const empty = betaProdConfig() as any;
+  empty.foundation.images.amiShares = [{ name: 'gpu', amiIds: [], projects: ['payments'] }];
+  expect(() => validateOrganizationConfig(empty)).toThrow();
+});

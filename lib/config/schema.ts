@@ -39,6 +39,16 @@ export const ProjectConfig = z
   .strict();
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 
+export const AmiShare = z
+  .object({
+    name: z.string().min(1),
+    description: z.string().min(1).optional(),
+    amiIds: z.array(z.string().regex(/^ami-[0-9a-f]+$/)).min(1),
+    projects: z.array(z.string().min(1)).min(1),
+  })
+  .strict();
+export type AmiShare = z.infer<typeof AmiShare>;
+
 export const OrganizationConfig = z
   .object({
     organizationName: z.string().min(1),
@@ -49,7 +59,9 @@ export const OrganizationConfig = z
         orgInfra: z.object({ accountName: z.string().min(1).max(50) }).strict(),
         source: z.object({ accountName: z.string().min(1).max(50) }).strict(),
         dns: z.object({ accountName: z.string().min(1).max(50), enabled: z.boolean() }).strict(),
-        images: z.object({ accountName: z.string().min(1).max(50), enabled: z.boolean() }).strict(),
+        images: z
+          .object({ accountName: z.string().min(1).max(50), enabled: z.boolean(), amiShares: z.array(AmiShare).default([]) })
+          .strict(),
       })
       .strict(),
     identity: z
@@ -142,6 +154,17 @@ export const OrganizationConfig = z
     }
     if (new Set(repos).size !== repos.length) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'duplicate repository' });
+    }
+    const shareNames = cfg.foundation.images.amiShares.map((s) => s.name);
+    if (new Set(shareNames).size !== shareNames.length) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'duplicate ami share name' });
+    }
+    for (const share of cfg.foundation.images.amiShares) {
+      for (const key of share.projects) {
+        if (!keys.includes(key)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `ami share '${share.name}' references unknown project '${key}'` });
+        }
+      }
     }
   });
 export type OrganizationConfig = z.infer<typeof OrganizationConfig>;

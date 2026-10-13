@@ -12,7 +12,7 @@ const config = {
     orgInfra: { accountName: 'org-infra' },
     source: { accountName: 'source' },
     dns: { accountName: 'dns', enabled: true },
-    images: { accountName: 'images', enabled: true },
+    images: { accountName: 'images', enabled: true, amiShares: [] },
   },
   identity: {
     enabled: true,
