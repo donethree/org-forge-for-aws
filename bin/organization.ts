@@ -91,6 +91,10 @@ if (discovered) {
   });
   new ImagesStack(app, 'ImagesStack', {
     projectKeys: resolved.input.projects.map((p) => p.key),
+    orgInfraAccountId: orgInfraId,
+    memberAccounts: Object.fromEntries(
+      resolved.input.projects.map((p) => [p.key, Object.values(discovered.accountIds.projects?.[p.key] ?? {})]),
+    ),
   });
   for (const project of resolved.input.projects) {
     const ids = discovered.accountIds.projects?.[project.key] ?? {};
