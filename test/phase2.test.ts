@@ -146,10 +146,10 @@ function memberDeps(overrides: Record<string, unknown> = {}) {
   };
 }
 
-test('member phase order is access, dns-central, children, repos, images, pipelines, verify', async () => {
-  const delegated = JSON.parse(JSON.stringify(example));
-  delegated.projects[0].environments.beta.dns = { mode: 'delegated', parentDomain: 'example.com' };
-  const delegatedInput = { config: validateOrganizationConfig(delegated), previous: previous() };
+test('member phase order is access, optional dns-central, repos, images, pipelines, verify', async () => {
+  const flagged = JSON.parse(JSON.stringify(example));
+  flagged.dns = { parentDomains: ['example.com'], createHostedZone: true };
+  const flaggedInput = { config: validateOrganizationConfig(flagged), previous: previous() };
   const calls: string[] = [];
   const topologyOutputs = {
     OrgForgeBootstrapStack: { OrgInfraAccountId: '222222222222', SourceAccountId: '333333333333', InfrastructureOuId: 'ou-infra', ApplicationsOuId: 'ou-apps' },
@@ -175,12 +175,11 @@ test('member phase order is access, dns-central, children, repos, images, pipeli
       return { ok: true, failures: [] as string[] };
     }),
   };
-  await runPhase2(d, delegatedInput);
+  await runPhase2(d, flaggedInput);
   expect(calls).toEqual([
     'mgmt:OrgForgeFoundationStack',
     'member:access,dns-central,app-repos,images,pipeline-example',
     'mgmt:OrgForgeAccessManagementStack',
-    'member:dns-beta.example.example.com',
     'verify',
   ]);
 });
@@ -202,22 +201,4 @@ test('adopted content mismatch aborts before attach', async () => {
   };
   await expect(runPhase2(d, { ...input, adoptedPolicyId: 'p-1' })).rejects.toThrow(/deny/i);
   expect(((d as unknown as { attachmentOps: { attachPolicy: ReturnType<typeof vi.fn> } }).attachmentOps.attachPolicy)).not.toHaveBeenCalled();
-});
-
-test('planner warnings surface during member phase', async () => {
-  const aliased = JSON.parse(JSON.stringify(example));
-  aliased.projects[0].dns = { topLevelAlias: { record: 'example.example.com', targetEnv: 'prod' } };
-  const aliasedInput = { config: validateOrganizationConfig(aliased), previous: previous() };
-  const warned: string[] = [];
-  const originalWarn = console.warn;
-  console.warn = (message?: unknown) => {
-    warned.push(String(message));
-  };
-  try {
-    const d = { ...deps(), ...memberDeps() };
-    await runPhase2(d, aliasedInput);
-  } finally {
-    console.warn = originalWarn;
-  }
-  expect(warned.join('\n')).toMatch(/target/i);
 });

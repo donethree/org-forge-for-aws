@@ -3,8 +3,7 @@ import { projectStackName } from '../management/org-forge-project-stack.js';
 import { OrgForgeAccessStack, MGMT_ACCESS_STACK } from '../access/access-stack.js';
 import { ensureAdoptedAttachment, resolveGroupIds, verifyAdoptedContent } from '../access/deploy-access.js';
 import { resolveAccessAssignments } from '../access/resolve-access.js';
-import { ACCESS_STACK, CENTRAL_STACK, buildChildrenTargets, buildWave1Targets } from './member-targets.js';
-import { planDnsDeploys } from '../dns/plan-dns.js';
+import { ACCESS_STACK, buildWave1Targets } from './member-targets.js';
 import type { MemberDeployTarget } from './deploy-members.js';
 import { OrgForgeFoundationStack } from '../management/org-forge-foundation-stack.js';
 import { OrgForgeProjectStack } from '../management/org-forge-project-stack.js';
@@ -111,9 +110,6 @@ async function runMemberPhase(
     return;
   }
   const wave1 = buildWave1Targets({ config, generated });
-  for (const warning of planDnsDeploys({ config, generated }).warnings) {
-    console.warn(`warning: ${warning}`);
-  }
   await deps.memberDeploy(wave1);
   const wave1Outputs = await deps.memberOutputs(
     wave1.map((t) => ({ name: t.stackName, accountId: t.accountId, stackName: t.stackName })),
@@ -144,11 +140,6 @@ async function runMemberPhase(
     }
     verifyAdoptedContent(await deps.describePolicy(input.adoptedPolicyId));
     await ensureAdoptedAttachment(deps.attachmentOps, { policyId: input.adoptedPolicyId, rootId: generated.rootId });
-  }
-
-  const children = buildChildrenTargets({ config, generated }, wave1Outputs[CENTRAL_STACK] ?? {});
-  if (children.length > 0) {
-    await deps.memberDeploy(children);
   }
 
   const verdict = await deps.verifyOrg(generated);

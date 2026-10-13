@@ -8,12 +8,10 @@ import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-st
 import { OrgForgeAccessStack } from '../lib/access/access-stack.js';
 import { resolveAccessAssignments } from '../lib/access/resolve-access.js';
 import { CentralDomainStack } from '../lib/dns/central-domain-stack.js';
-import { ProjectChildZoneStack } from '../lib/dns/project-child-zone-stack.js';
-import { planDnsDeploys } from '../lib/dns/plan-dns.js';
+import { projectPipelineStackName } from '../lib/pipeline/member-targets.js';
 import { ImagesStack } from '../lib/images/images-stack.js';
 import { OrgForgeProjectPipelineStack } from '../lib/infrastructure/project-pipeline-stack.js';
 import { projectPipelineRoleName } from '../lib/infrastructure/project-pipeline-stack.js';
-import { childContextKeys, childZoneStackName, projectPipelineStackName } from '../lib/pipeline/member-targets.js';
 import { AppReposStack, appGitReadRoleName } from '../lib/source/app-repos-stack.js';
 import { MemberBaselineStack } from '../lib/members/member-baseline-stack.js';
 import { SourceInfrastructureStack } from '../lib/source/source-infrastructure-stack.js';
@@ -75,30 +73,14 @@ if (discovered) {
     scopeTag: 'delegated',
   });
 
-  const dnsPlan = planDnsDeploys({ config: resolved.input, generated: discovered });
-  if (dnsPlan.central && discovered.accountIds.dns) {
-    for (const warning of dnsPlan.warnings) {
-      console.warn(`warning: ${warning}`);
-    }
+  const dnsOptIn =
+    resolved.input.dns.createHostedZone &&
+    resolved.input.dns.parentDomains.length > 0 &&
+    discovered.accountIds.dns !== '';
+  if (dnsOptIn) {
     new CentralDomainStack(app, 'CentralDomainStack', {
-      parentDomains: dnsPlan.central.parentDomains,
-      delegations: dnsPlan.central.delegations,
-      childRoleArns: Object.fromEntries(
-        dnsPlan.central.delegations.map((d) => [d.zoneName, `arn:aws:iam::${d.childAccountId}:role/OrgForgeMemberDeployRole`]),
-      ),
-      aliases: dnsPlan.aliases,
+      parentDomains: resolved.input.dns.parentDomains,
     });
-    for (const child of dnsPlan.children) {
-      const envLabel = child.zoneName.split('.')[0];
-      const projectKey = child.zoneName.split('.')[1];
-      const stackName = childZoneStackName(envLabel, projectKey);
-      const keys = childContextKeys(stackName);
-      new ProjectChildZoneStack(app, stackName, {
-        zoneName: child.zoneName,
-        parentHostedZoneId: (app.node.tryGetContext(keys.parentZoneIdKey) as string | undefined) ?? '',
-        delegationRoleArn: (app.node.tryGetContext(keys.delegationRoleArnKey) as string | undefined) ?? '',
-      });
-    }
   }
 
   new AppReposStack(app, 'AppReposStack', {
