@@ -1,7 +1,9 @@
+import { App } from 'aws-cdk-lib';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
+import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
 import {
   buildDeploymentTrustTemplate,
   describeStackOrNull,
@@ -96,21 +98,21 @@ test('updates existing stack without recreating accounts', async () => {
   expect(cfn.executeChangeSet).not.toHaveBeenCalled();
 });
 
-test('no-change reported at execute time is still a no-op success', async () => {
+test('asynchronous empty change set is a no-op before execution', async () => {
   const dir = synthDirWithTemplate();
   const lateEmpty = Object.assign(new Error('No updates are to be performed'), { name: 'ValidationError' });
   const cfn = {
     describeStacks: vi.fn().mockResolvedValue({ Stacks: [outputsStack()] }),
     createChangeSet: vi.fn().mockResolvedValue({}),
-    executeChangeSet: vi.fn().mockRejectedValueOnce(lateEmpty),
-    waitFor: vi.fn(),
+    executeChangeSet: vi.fn(),
+    waitFor: vi.fn().mockRejectedValueOnce(lateEmpty),
   };
   const result = await ensureManagementStack(
     { cfn, run: fakeRun(), synthDir: dir },
     { config: exampleConfig, rootId: 'r-ab12' },
   );
   expect(result.accountIds.source).toBe('333333333333');
-  expect(cfn.waitFor).not.toHaveBeenCalled();
+  expect(cfn.executeChangeSet).not.toHaveBeenCalled();
 });
 
 test('rollback-failed stack errors with recovery pointer', async () => {
@@ -136,16 +138,41 @@ test('deployment trust update narrows to exact role', async () => {
     executeChangeSet: vi.fn().mockResolvedValue({}),
     waitFor: vi.fn().mockResolvedValue({}),
   };
-  await ensureDeploymentTrust(cfn, STACK, 'arn:aws:iam::222222222222:role/OrgForgePipelineDeployRole', { synthDir: dir });
+  await ensureDeploymentTrust(cfn, STACK, 'arn:aws:iam::222222222222:role/OrgForgeDeployBuildRole', { synthDir: dir });
   const submitted = JSON.stringify(cfn.createChangeSet.mock.calls[0][0]);
-  expect(submitted).toContain('arn:aws:iam::222222222222:role/OrgForgePipelineDeployRole');
+  expect(submitted).toContain('arn:aws:iam::222222222222:role/OrgForgeDeployBuildRole');
   expect(submitted).not.toContain('"*"');
 });
 
-test('buildDeploymentTrustTemplate keeps root and adds exact role', () => {
+test('buildDeploymentTrustTemplate replaces the root principal with the exact role', () => {
   const out = buildDeploymentTrustTemplate(JSON.stringify(minimalTemplate()), 'arn:aws:iam::2:role/X');
-  expect(out).toContain('arn:aws:iam::2:role/X');
-  expect(out).toContain('Fn::Join');
+  const parsed = JSON.parse(out) as {
+    Resources: Record<string, { Properties: { AssumeRolePolicyDocument: { Statement: { Principal: { AWS: unknown } }[] } } }>;
+  };
+  const statement = parsed.Resources.OrgForgeDeploymentRole.Properties.AssumeRolePolicyDocument.Statement[0];
+  expect(statement.Principal.AWS).toEqual(['arn:aws:iam::2:role/X']);
+  expect(JSON.stringify(statement)).not.toContain(':root');
+});
+
+test('buildDeploymentTrustTemplate finds the role by RoleName in real synthesized output', () => {
+  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
+  new OrgForgeBootstrapStack(app, 'T', { config: exampleConfig, rootId: 'r-ab12' });
+  const templateJson = JSON.stringify(app.synth().getStackArtifact('T').template);
+  const out = buildDeploymentTrustTemplate(templateJson, 'arn:aws:iam::222222222222:role/OrgForgeDeployBuildRole');
+  const parsed = JSON.parse(out) as {
+    Resources: Record<string, { Type?: string; Properties?: { RoleName?: string; AssumeRolePolicyDocument?: { Statement: { Principal: { AWS: unknown } }[] } } }>;
+  };
+  const entry = Object.values(parsed.Resources).find((r) => r.Type === 'AWS::IAM::Role' && r.Properties?.RoleName === 'OrgForgeDeploymentRole');
+  expect(entry).toBeTruthy();
+  const statement = entry!.Properties!.AssumeRolePolicyDocument!.Statement[0];
+  expect(statement.Principal.AWS).toEqual(['arn:aws:iam::222222222222:role/OrgForgeDeployBuildRole']);
+  expect(JSON.stringify(statement)).not.toContain(':root');
+});
+
+test('buildDeploymentTrustTemplate throws when the role is absent', () => {
+  expect(() => buildDeploymentTrustTemplate(JSON.stringify({ Resources: {} }), 'arn:aws:iam::2:role/X')).toThrow(
+    /no OrgForgeDeploymentRole trust/,
+  );
 });
 
 test('missing stack describes as absent, not throw', async () => {  const missing = Object.assign(new Error('Stack with id OrgForgeBootstrapStack does not exist'), { name: 'ValidationError' });

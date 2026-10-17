@@ -11,7 +11,7 @@ import { CentralDomainStack } from '../lib/dns/central-domain-stack.js';
 import { projectPipelineStackName, shouldProvisionCentralZone } from '../lib/pipeline/member-targets.js';
 import { ImagesStack } from '../lib/images/images-stack.js';
 import { OrgForgeProjectPipelineStack } from '../lib/infrastructure/project-pipeline-stack.js';
-import { projectPipelineRoleName } from '../lib/infrastructure/project-pipeline-stack.js';
+import { projectPipelineRoleName, projectArtifactBucketName, projectBuildRoleArns } from '../lib/infrastructure/project-pipeline-stack.js';
 import { AppReposStack, appGitReadRoleName } from '../lib/source/app-repos-stack.js';
 import { MemberBaselineStack } from '../lib/members/member-baseline-stack.js';
 import { SourceInfrastructureStack } from '../lib/source/source-infrastructure-stack.js';
@@ -29,6 +29,7 @@ const homeRegion = resolved.input.homeRegion;
 const orgInfraId = resolved.generated?.accountIds.orgInfra ?? '';
 const sourceId = resolved.generated?.accountIds.source ?? '';
 const busArn = `arn:aws:events:${homeRegion}:${orgInfraId}:event-bus/org-forge-org-bus`;
+const artifactBucketName = `org-forge-artifacts-${resolved.input.organizationName}`;
 
 new OrgForgeBootstrapStack(app, 'OrgForgeBootstrapStack', {
   config: resolved.input,
@@ -39,19 +40,21 @@ new SourceInfrastructureStack(app, 'SourceInfrastructureStack', {
   organizationName: resolved.input.organizationName,
   orgInfraEventBusArn: busArn,
   orgInfraAccountId: orgInfraId,
+  artifactBucketArn: `arn:aws:s3:::${artifactBucketName}`,
+  orgInfraRegion: homeRegion,
 });
 new OrganizationPipelineStack(app, 'OrganizationPipelineStack', {
   gitReadRoleArn: `arn:aws:iam::${sourceId}:role/OrgForgeGitReadRole`,
   repositoryArn: `arn:aws:codecommit:${homeRegion}:${sourceId}:organization`,
   sourceAccountId: sourceId,
+  organizationName: resolved.input.organizationName,
+  artifactBucketName,
+  busName: 'org-forge-org-bus',
 });
 new MemberBaselineStack(app, 'MemberBaselineStack', {
   orgInfraAccountId: orgInfraId,
-  trustedRoleArns: orgInfraId
-    ? [
-        `arn:aws:iam::${orgInfraId}:role/OrgForgePipelineRole`,
-        ...resolved.input.projects.map((p) => `arn:aws:iam::${orgInfraId}:role/${projectPipelineRoleName(p.key)}`),
-      ]
+  buildRoleArnsByProject: orgInfraId
+    ? Object.fromEntries(resolved.input.projects.map((p) => [p.key, projectBuildRoleArns(p, orgInfraId, homeRegion)]))
     : undefined,
   imagesAccountId: resolved.generated?.accountIds.images ?? '',
   imagesRegion: homeRegion,
@@ -70,6 +73,9 @@ if (discovered) {
     instanceArn: discovered.identityCenter.instanceArn,
     identityStoreId: discovered.identityCenter.identityStoreId,
     permissionSets: resolved.input.identity.permissionSets,
+    // Management-owned sets arrive as ARNs from the ownership stage (recorded
+    // in the generated file); everything else is created here.
+    permissionSetArns: discovered.identityCenter.permissionSetArns,
     groups: resolved.input.identity.groups,
     assignments: memberAssignments.map((a) => ({ group: a.group, permissionSet: a.permissionSet, targetAccountId: a.accountId })),
     scopeTag: 'delegated',
@@ -90,13 +96,19 @@ if (discovered) {
         .filter((p) => typeof p.repository === 'string')
         .map((p) => [p.repository as string, `arn:aws:iam::${orgInfraId}:role/${projectPipelineRoleName(p.key)}`]),
     ),
+    orgInfraEventBusArn: busArn,
+    organizationName: resolved.input.organizationName,
+    orgInfraRegion: homeRegion,
   });
   new ImagesStack(app, 'ImagesStack', {
     projectKeys: resolved.input.projects.map((p) => p.key),
-    orgInfraAccountId: orgInfraId,
     memberAccounts: Object.fromEntries(
       resolved.input.projects.map((p) => [p.key, Object.values(discovered.accountIds.projects?.[p.key] ?? {})]),
     ),
+    buildRoleArns: Object.fromEntries(
+      resolved.input.projects.map((p) => [p.key, projectBuildRoleArns(p, orgInfraId, homeRegion)]),
+    ),
+    orgInfraAccountId: orgInfraId,
   });
   for (const project of resolved.input.projects) {
     const ids = discovered.accountIds.projects?.[project.key] ?? {};
@@ -105,9 +117,12 @@ if (discovered) {
       homeRegion,
       accountIds: { ...ids },
       imagesAccountId: discovered.accountIds.images ?? '',
+      artifactBucketName: projectArtifactBucketName(resolved.input.organizationName, project.key),
       appRepositoryName: typeof project.repository === 'string' ? project.repository : project.key,
       appRepositoryArn: `arn:aws:codecommit:${homeRegion}:${sourceId}:${typeof project.repository === 'string' ? project.repository : project.key}`,
       appGitReadRoleArn: `arn:aws:iam::${sourceId}:role/${appGitReadRoleName(project.key)}`,
+      sourceAccountId: sourceId,
+      busName: 'org-forge-org-bus',
     });
   }
 }

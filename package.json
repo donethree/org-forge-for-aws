@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
+  "packageManager": "pnpm@11.10.0",
   "type": "module",
   "description": "Template: bootstrap a best-practice AWS Organization and manage it via GitOps (CodeCommit + CDK).",
   "repository": "https://github.com/org-forge-for-aws/org-forge-for-aws",

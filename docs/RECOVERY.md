@@ -20,9 +20,11 @@ Commands abort when the STS caller is not the recorded management account. Verif
 
 ## Renames rejected
 
-Project keys and account names/emails are immutable after first deploy. A rename attempt fails at the stable gate with a migration error — remove-then-add as separate reviewed commits instead.
+Project keys and account names/emails are immutable after first deploy. In Git-checkout builds the rename gate reads commit history and fails a rename attempt with a migration error — remove-then-add as separate reviewed commits instead. CODE_ZIP source artifacts carry no Git history, so those builds warn and skip the gate; it is not a durable last-applied-state guard. Until a durable state core exists, treat any account identity change as a manual migration you review and execute yourself.
 
 ## Closing an account (90-day window)
+
+Retirement checks the caller against the recorded management account, refuses protected accounts, and checks the target against the current organization's paginated account list before closing it. This is still a destructive operation; org membership does not prove that application resources have been decommissioned.
 
 Removing config never closes anything. To retire: decommission workloads/DNS/assignments first, then `pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --profile management`, then remove the config. Closed accounts show CLOSED for up to 90 days (reopenable via AWS Support, residual bills possible), then are permanently removed. Management and foundation accounts are protected and always refused.
 

@@ -2,14 +2,14 @@ import type { GeneratedConfig } from '../config/generate.js';
 
 export interface VerifyDeps {
   assumeRole(accountId: string): Promise<void>;
-  stackOutputs(stackName: string, region: string): Promise<Record<string, string>>;
+  stackOutputs(stackName: string, region: string): Promise<{ outputs: Record<string, string>; status: string }>;
 }
 export interface VerifyInput {
   generated: GeneratedConfig;
   expectedStacks: string[];
 }
 
-/** Read-only readiness check: every account assumable, every expected stack reporting outputs. */
+/** Read-only readiness check: every account assumable, every expected stack successfully deployed. */
 export async function verifyOrganization(deps: VerifyDeps, input: VerifyInput): Promise<{ ok: boolean; failures: string[] }> {
   const failures: string[] = [];
   const accountIds = new Set<string>([
@@ -29,9 +29,9 @@ export async function verifyOrganization(deps: VerifyDeps, input: VerifyInput): 
   }
   for (const stackName of input.expectedStacks) {
     try {
-      const outputs = await deps.stackOutputs(stackName, input.generated.homeRegion);
-      if (Object.keys(outputs).length === 0) {
-        failures.push(`stack ${stackName} reports no outputs`);
+      const { status } = await deps.stackOutputs(stackName, input.generated.homeRegion);
+      if (!['CREATE_COMPLETE', 'UPDATE_COMPLETE'].includes(status)) {
+        failures.push(`stack ${stackName} is not healthy: ${status || 'missing status'}`);
       }
     } catch (error) {
       failures.push(`stack ${stackName} unreadable: ${error instanceof Error ? error.message : error}`);

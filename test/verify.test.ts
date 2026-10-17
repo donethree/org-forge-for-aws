@@ -19,7 +19,7 @@ function generated(): GeneratedConfig {
   };
 }
 
-function deps(scenarios: { assumeFails?: string[]; emptyStacks?: string[] } = {}) {
+function deps(scenarios: { assumeFails?: string[]; emptyStacks?: string[]; failedStacks?: string[]; missingStacks?: string[] } = {}) {
   const calls: string[] = [];
   return {
     calls,
@@ -29,8 +29,8 @@ function deps(scenarios: { assumeFails?: string[]; emptyStacks?: string[] } = {}
     }),
     stackOutputs: vi.fn().mockImplementation(async (stackName: string) => {
       calls.push(`DescribeStacks:${stackName}`);
-      if (scenarios.emptyStacks?.includes(stackName)) return {};
-      return { SomeOutput: 'x' };
+      if (scenarios.missingStacks?.includes(stackName)) throw new Error('Stack does not exist');
+      return { status: scenarios.failedStacks?.includes(stackName) ? 'UPDATE_ROLLBACK_COMPLETE' : 'CREATE_COMPLETE', outputs: scenarios.emptyStacks?.includes(stackName) ? {} : { SomeOutput: 'x' } };
     }),
   };
 }
@@ -50,11 +50,18 @@ test('unassumable role reported per account', async () => {
   expect(result.failures.join('\n')).toContain('444444444444');
 });
 
-test('missing stack outputs reported per stack', async () => {
+test('healthy zero-output stacks pass verification', async () => {
   const d = deps({ emptyStacks: ['OrgForgeFoundationStack'] });
   const result = await verifyOrganization(d, input);
-  expect(result.ok).toBe(false);
-  expect(result.failures.join('\n')).toContain('OrgForgeFoundationStack');
+  expect(result.ok).toBe(true);
+});
+
+test('failed and missing stacks fail even with outputs', async () => {
+  for (const scenario of [{ failedStacks: ['OrgForgeFoundationStack'] }, { missingStacks: ['OrgForgeFoundationStack'] }]) {
+    const result = await verifyOrganization(deps(scenario), input);
+    expect(result.ok).toBe(false);
+    expect(result.failures.join()).toContain('OrgForgeFoundationStack');
+  }
 });
 
 test('verify performs zero mutations', async () => {

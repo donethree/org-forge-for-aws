@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { runCommand } from './run-command.js';
 import type { OrganizationConfig } from '../config/schema.js';
+import { createReadyChangeSet } from './change-sets.js';
 
 export interface StackOutput {
   OutputKey?: string;
@@ -84,15 +85,7 @@ export async function ensureManagementStack(deps: EnsureStackDeps, input: Ensure
 
   const existing = await describeStackOrNull(cfn, stackName);
   if (!existing) {
-    const changeSetName = `org-forge-${Date.now()}`;
-    await cfn.createChangeSet({
-      StackName: stackName,
-      ChangeSetName: changeSetName,
-      ChangeSetType: 'CREATE',
-      TemplateBody: templateBody,
-      Capabilities: ['CAPABILITY_NAMED_IAM'],
-    });
-    await cfn.executeChangeSet({ StackName: stackName, ChangeSetName: changeSetName });
+    await createReadyChangeSet(cfn, { stackName, changeSetType: 'CREATE', templateBody });
     await cfn.waitFor('StackCreateComplete', { StackName: stackName });
     const created = await describeStackOrNull(cfn, stackName);
     if (!created) throw new Error(`stack ${stackName} vanished after create: recovery: inspect CloudFormation before retrying`);
@@ -105,45 +98,25 @@ export async function ensureManagementStack(deps: EnsureStackDeps, input: Ensure
       `management stack is in ${status}: recovery: inspect CloudFormation events, import or delete the failed stack manually — bootstrap refuses to recreate accounts blindly`,
     );
   }
-  let changeSetName = `org-forge-${Date.now()}`;
-  const noChange = (error: unknown) => /no updates are to be performed/i.test((error as Error)?.message ?? '');
-  try {
-    await cfn.createChangeSet({
-      StackName: stackName,
-      ChangeSetName: changeSetName,
-      ChangeSetType: 'UPDATE',
-      TemplateBody: templateBody,
-      Capabilities: ['CAPABILITY_NAMED_IAM'],
-    });
-  } catch (error) {
-    if (noChange(error)) {
-      return toIds(existing);
-    }
-    throw error;
-  }
-  try {
-    await cfn.executeChangeSet({ StackName: stackName, ChangeSetName: changeSetName });
-  } catch (error) {
-    // CloudFormation may report an empty change set asynchronously at execute time.
-    if (noChange(error)) {
-      return toIds(existing);
-    }
-    throw error;
-  }
+  if (await createReadyChangeSet(cfn, { stackName, changeSetType: 'UPDATE', templateBody }) === 'no-changes') return toIds(existing);
   await cfn.waitFor('StackUpdateComplete', { StackName: stackName });
   const updated = await describeStackOrNull(cfn, stackName);
   if (!updated) throw new Error(`stack ${stackName} vanished after update: recovery: inspect CloudFormation before retrying`);
   return toIds(updated);
 }
 
-/** Narrow the deployment-role trust to the exact pipeline role (late binding). */
+/** Narrow the deployment-role trust to the exact pipeline role (late binding, replaces root). */
 export function buildDeploymentTrustTemplate(templateJson: string, codeBuildRoleArn: string): string {
-  const template = JSON.parse(templateJson) as { Resources: Record<string, { Type: string; Properties?: { AssumeRolePolicyDocument?: { Statement: { Principal?: { AWS?: unknown } }[] } } }> };
-  const role = template.Resources['OrgForgeDeploymentRole'];
-  const principal = role?.Properties?.AssumeRolePolicyDocument?.Statement?.[0]?.Principal;
+  const template = JSON.parse(templateJson) as {
+    Resources?: Record<string, { Type?: string; Properties?: { RoleName?: string; AssumeRolePolicyDocument?: { Statement: { Principal?: { AWS?: unknown } }[] } } }>;
+  };
+  const candidates = Object.values(template.Resources ?? {}).filter(
+    (resource) => resource.Type === 'AWS::IAM::Role' && resource.Properties?.RoleName === 'OrgForgeDeploymentRole',
+  );
+  if (candidates.length !== 1) throw new Error('template has no OrgForgeDeploymentRole trust to narrow');
+  const principal = candidates[0].Properties?.AssumeRolePolicyDocument?.Statement?.[0]?.Principal;
   if (!principal) throw new Error('template has no OrgForgeDeploymentRole trust to narrow');
-  const current = (principal as { AWS?: unknown }).AWS;
-  (principal as { AWS?: unknown }).AWS = [current, codeBuildRoleArn];
+  (principal as { AWS?: unknown }).AWS = [codeBuildRoleArn];
   return JSON.stringify(template);
 }
 
@@ -154,14 +127,6 @@ export async function ensureDeploymentTrust(
   opts: { synthDir?: string } = {},
 ): Promise<void> {
   const narrowed = buildDeploymentTrustTemplate(readTemplate(opts.synthDir ?? 'cdk.out'), codeBuildRoleArn);
-  const changeSetName = `org-forge-trust-${Date.now()}`;
-  await cfn.createChangeSet({
-    StackName: stackName,
-    ChangeSetName: changeSetName,
-    ChangeSetType: 'UPDATE',
-    TemplateBody: narrowed,
-    Capabilities: ['CAPABILITY_NAMED_IAM'],
-  });
-  await cfn.executeChangeSet({ StackName: stackName, ChangeSetName: changeSetName });
+  if (await createReadyChangeSet(cfn, { stackName, changeSetType: 'UPDATE', templateBody: narrowed }) === 'no-changes') return;
   await cfn.waitFor('StackUpdateComplete', { StackName: stackName });
 }

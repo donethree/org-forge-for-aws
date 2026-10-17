@@ -38,6 +38,17 @@ function betaProdConfig(overrides: Record<string, unknown> = {}) {
   };
 }
 
+test('delegatedAdminAccount must be the org-infra account', () => {
+  const bad = betaProdConfig({ identity: {
+    enabled: true,
+    identitySource: 'identity-center-directory',
+    groups: ['OrgAdmins'],
+    permissionSets: { PlatformOperator: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/ReadOnlyAccess'] } },
+    delegatedAdminAccount: 'probe-account',
+  } });
+  expect(() => validateOrganizationConfig(bad)).toThrow(/delegatedAdminAccount/);
+});
+
 test('valid example passes', () => {
   expect(() => validateOrganizationConfig(example)).not.toThrow();
 });
@@ -100,6 +111,29 @@ test('invalid foundation accountName fails via derived email', () => {
   const cfg = betaProdConfig() as any;
   cfg.foundation.orgInfra.accountName = 'Bad Name!';
   expect(() => validateOrganizationConfig(cfg)).toThrow(/email/i);
+});
+
+test('pascal-colliding project keys fail together', () => {
+  const cfg = betaProdConfig() as any;
+  const proj = (key: string, email: string, accountName: string) => ({
+    key,
+    repository: false as const,
+    environments: { beta: { accountName, enabled: true, email } },
+    pipeline: { requireProductionApproval: false },
+  });
+  cfg.projects = [
+    ...cfg.projects,
+    proj('my-app', 'aws+my-app-beta@example.com', 'my-app-beta'),
+    proj('my--app', 'aws+my-app-beta2@example.com', 'my--app-beta'),
+  ];
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/collide/i);
+});
+
+test('organizationName must be a lowercase slug', () => {
+  expect(() => validateOrganizationConfig(betaProdConfig({ organizationName: 'Org@Name' }))).toThrow(/organizationName/);
+  expect(() => validateOrganizationConfig(betaProdConfig({ organizationName: '9lead' }))).toThrow(/organizationName/);
+  expect(() => validateOrganizationConfig(betaProdConfig({ organizationName: 'ab' }))).not.toThrow();
+  expect(() => validateOrganizationConfig(betaProdConfig({ organizationName: 'three-layer-org' }))).not.toThrow();
 });
 
 test('toStableProjects flattens beta/prod/sandbox names', () => {

@@ -13,6 +13,7 @@ import {
   DescribeOrganizationCommand,
   DescribePolicyCommand,
   ListPoliciesCommand,
+  ListDelegatedAdministratorsCommand,
   ListRootsCommand,
   ListTargetsForPolicyCommand,
   OrganizationsClient,
@@ -23,7 +24,6 @@ import {
   DescribeImagesCommand,
   DescribeSnapshotAttributeCommand,
   EC2Client,
-  GetEbsDefaultKmsKeyIdCommand,
   ModifyImageAttributeCommand,
   ModifySnapshotAttributeCommand,
 } from '@aws-sdk/client-ec2';
@@ -35,9 +35,10 @@ import { runCommand } from '../lib/bootstrap/run-command.js';
 import { checkStableAgainstRevision } from '../lib/bootstrap/stable-gate.js';
 import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { deployTemplate, deployTopology } from '../lib/pipeline/deploy-topology.js';
+import { waitForCloudFormation } from '../lib/bootstrap/change-sets.js';
 import { deployMemberStacks, type MemberDeployTarget } from '../lib/pipeline/deploy-members.js';
 import { verifyOrganization } from '../lib/pipeline/verify.js';
-import { projectStackName } from '../lib/management/org-forge-project-stack.js';
+
 import { listPolicyTargets } from '../lib/access/deploy-access.js';
 import { deploymentRoleArn, pipelineCredentials } from '../lib/pipeline/deploy-auth.js';
 import { decideScpStrategy, findAdoptedPolicyId, listOrganizationPolicies } from '../lib/policies/scp-baseline.js';
@@ -45,7 +46,7 @@ import { OrgForgePoliciesStack } from '../lib/management/org-forge-policies-stac
 import { tieredScpWarning } from '../lib/policies/scp-content.js';
 import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
 import { initAccounts } from '../lib/pipeline/init-accounts.js';
-import { defaultSynthStacks, runPhase2 } from '../lib/pipeline/phase2.js';
+import { defaultSynthStacks, expectedTopologyStacks, runPhase2 } from '../lib/pipeline/phase2.js';
 import { formatGeneratedConfig, resolveConfig } from '../lib/config/generate.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 
@@ -107,15 +108,14 @@ async function main() {
       }
     },
     async waitFor(state: string, params: Record<string, unknown>) {
-      const waiter = state === 'StackCreateComplete' ? waitUntilStackCreateComplete : waitUntilStackUpdateComplete;
-      return waiter({ client: cfnClient, maxWaitTime: 1800 }, params as never);
+      return waitForCloudFormation(cfnClient, state, params);
     },
   };
 
-  const memberCfn = (env: NodeJS.ProcessEnv) => ({
+  const memberCfn = (env: NodeJS.ProcessEnv, regionOverride: string) => ({
     async describeStacks(params: { StackName: string }) {
       const client = new CloudFormationClient({
-        region,
+        region: regionOverride,
         credentials: { accessKeyId: env['AWS_ACCESS_KEY_ID']!, secretAccessKey: env['AWS_SECRET_ACCESS_KEY']!, sessionToken: env['AWS_SESSION_TOKEN'] },
       });
       try {
@@ -167,6 +167,12 @@ async function main() {
       async listRoots() {
         const out = await orgs.send(new ListRootsCommand({}));
         return { RootId: out.Roots?.[0]?.Id ?? '' };
+      },
+      async listDelegatedAdministrators() {
+        const out = await orgs.send(new ListDelegatedAdministratorsCommand({})).catch((e) => {
+          throw err(e, 'preflight');
+        });
+        return (out.DelegatedAdministrators ?? []).map((a) => a.Id ?? '');
       },
     },
     sso: {
@@ -269,14 +275,14 @@ async function main() {
               const env = envCache.get(accountId);
               if (!env) return false;
               try {
-                const { Stacks = [] } = await memberCfn(env).describeStacks({ StackName: 'MemberBaselineStack' });
+                const { Stacks = [] } = await memberCfn(env, env['AWS_REGION'] ?? region).describeStacks({ StackName: 'MemberBaselineStack' });
                 return Stacks.length > 0;
               } catch {
                 return false;
               }
             },
           },
-          { accounts, region },
+          { accounts, defaultRegion: region },
         );
       },
       memberDeploy: (targets: MemberDeployTarget[]) =>
@@ -294,18 +300,20 @@ async function main() {
           },
           { targets },
         ),
-      memberOutputs: async (targets: { accountId: string; stackName: string }[]) => {
+      memberOutputs: async (targets: { accountId: string; region: string; stackName: string }[]) => {
         const outputs: Record<string, Record<string, string>> = {};
         for (const target of targets) {
           const env = await assumeMemberEnv(target.accountId);
-          const { Stacks = [] } = await memberCfn(env).describeStacks({ StackName: target.stackName });
+          const { Stacks = [] } = await memberCfn(env, target.region).describeStacks({ StackName: target.stackName });
           outputs[target.stackName] = Object.fromEntries((Stacks[0]?.Outputs ?? []).map((o) => [o.OutputKey ?? '', o.OutputValue ?? '']));
         }
         return outputs;
       },
-      imagesEc2: await (async () => {
-        if (!previous.accountIds.images) return undefined;
-        const env = await assumeMemberEnv(previous.accountIds.images);
+      imagesEc2: async (imagesAccountId: string) => {
+        if (!imagesAccountId) {
+          throw new Error('imagesEc2 factory called with an empty images account id');
+        }
+        const env = await assumeMemberEnv(imagesAccountId);
         const ec2 = new EC2Client({
           region,
           credentials: { accessKeyId: env['AWS_ACCESS_KEY_ID']!, secretAccessKey: env['AWS_SECRET_ACCESS_KEY']!, sessionToken: env['AWS_SESSION_TOKEN'] },
@@ -324,7 +332,6 @@ async function main() {
               imageId: image.ImageId ?? '',
               snapshots: (image.BlockDeviceMappings ?? []).map((b: any) => b.Ebs?.SnapshotId).filter(Boolean),
               encrypted: (image.BlockDeviceMappings ?? []).some((b: any) => b.Ebs?.Encrypted),
-              kmsKeyId: (image.BlockDeviceMappings ?? []).map((b: any) => b.Ebs?.KmsKeyId).find(Boolean),
             }));
           },
           async describeOwnedImages() {
@@ -348,10 +355,6 @@ async function main() {
             const out = await send(new DescribeSnapshotAttributeCommand({ SnapshotId: snapshotId, Attribute: 'createVolumePermission' }), 'describe snapshot permissions');
             return ((out as any).CreateVolumePermissions ?? []).map((p: any) => p.UserId).filter(Boolean);
           },
-          async getEbsDefaultKmsKeyId() {
-            const out = await send(new GetEbsDefaultKmsKeyIdCommand({}), 'describe default KMS key');
-            return (out as any).KmsKeyId ?? '';
-          },
           async setLaunchPermissions(imageId: string, add: string[], remove: string[]) {
             await send(
               new ModifyImageAttributeCommand({ ImageId: imageId, LaunchPermission: { Add: add.map((UserId) => ({ UserId })), Remove: remove.map((UserId) => ({ UserId })) } }),
@@ -365,7 +368,7 @@ async function main() {
             );
           },
         };
-      })(),
+      },
       verifyOrg: async (generated) =>
         verifyOrganization(
           {
@@ -374,18 +377,12 @@ async function main() {
             },
             stackOutputs: async (stackName: string) => {
               const { Stacks = [] } = await cfn.describeStacks({ StackName: stackName });
-              return Object.fromEntries((Stacks[0]?.Outputs ?? []).map((o) => [o.OutputKey ?? '', o.OutputValue ?? '']));
+              return { status: Stacks[0]?.StackStatus ?? '', outputs: Object.fromEntries((Stacks[0]?.Outputs ?? []).map((o) => [o.OutputKey ?? '', o.OutputValue ?? ''])) };
             },
           },
           {
             generated,
-            expectedStacks: [
-              'OrgForgeBootstrapStack',
-              'OrgForgeFoundationStack',
-              'OrgForgePoliciesStack',
-              'OrgForgeAccessManagementStack',
-              ...config.projects.map((p) => projectStackName(p.key)),
-            ],
+            expectedStacks: expectedTopologyStacks(config.projects.map((p) => p.key)),
           },
         ),
       describePolicy: async (policyId: string) => {

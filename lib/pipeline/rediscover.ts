@@ -1,4 +1,5 @@
 import { envOutputKey, projectStackName } from '../management/org-forge-project-stack.js';
+import { MGMT_OWNERSHIP_STACK } from '../access/access-stack.js';
 import type { GeneratedConfig } from '../config/generate.js';
 import type { OrganizationConfig } from '../config/schema.js';
 
@@ -27,9 +28,7 @@ function bootstrapOrPrevious(outputs: Record<string, string> | undefined, previo
     throw new Error(`incomplete topology outputs: ${stack} is missing ${key} and no recorded value exists — bootstrap first`);
   }
   return value;
-}
-
-/**
+}/**
  * Pure merge of fresh stack outputs into the generated contract.
  * Previous identity block passes through unless new instances are given.
  */
@@ -71,7 +70,24 @@ export function rediscoverGenerated(input: RediscoverInput): GeneratedConfig {
       ...(config.foundation.images.enabled ? { images: required(foundation, 'OrgForgeFoundationStack', 'ImagesAccountId') } : {}),
       projects,
     },
-    identityCenter:
+    identityCenter: withOwnedPermissionSetArns(
       input.instances?.[0] ?? input.previous.identityCenter,
+      topologyOutputs[MGMT_OWNERSHIP_STACK],
+    ),
   };
+}
+
+/**
+ * Persist management-owned permission-set ARNs so the composer's delegated
+ * wave-1 stack consumes them instead of duplicating ownership.
+ */
+function withOwnedPermissionSetArns(
+  identityCenter: { instanceArn: string; identityStoreId: string },
+  ownershipOutputs: Record<string, string> | undefined,
+): { instanceArn: string; identityStoreId: string; permissionSetArns?: Record<string, string> } {
+  const arns = Object.fromEntries(
+    Object.entries(ownershipOutputs ?? {}).filter(([key]) => key.startsWith('PermissionSet')),
+  );
+  if (Object.keys(arns).length === 0) return identityCenter;
+  return { ...identityCenter, permissionSetArns: arns };
 }

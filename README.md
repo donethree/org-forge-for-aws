@@ -16,7 +16,7 @@ F[ORG]E — bootstraps a small AWS organization from config: foundation and proj
 - **Secure the management/root account**: root MFA, recovery email, payment and contact data. Verify in the console; automation cannot do this for you.
 - **Enable AWS Organizations with ALL features** (not consolidated billing only). The bootstrap validates the feature set and refuses otherwise.
 - **Prepare unique, deliverable member-account email addresses** (e.g. `aws+org-infra@example.com` — plus-addressing only if your mail provider supports it). Do not point these at DNS this project will later own.
-- **Enable the IAM Identity Center organization instance** from the management console (AWS account access mode, not applications-only). Pick the built-in directory for solo setups or connect your identity provider. The tooling discovers the instance afterwards — it never tries to create one via API.
+- **Enable the IAM Identity Center organization instance** from the management console (AWS account access mode, not applications-only). Pick the built-in directory for solo setups or connect your identity provider. The tooling discovers the instance afterwards — it never tries to create one via API. Delegated administration of Identity Center to the org-infra account is automated by the bootstrap run (managed via code, registrar unchanged — no console delegation step), and approval actions for the organization pipeline are assigned on org-infra by config, not by hand.
 - **Domains/registrar**: register or transfer domains in the `dns` account and approve any registrar contact verification. Hosted zones live in project accounts under project CDK — after a project zone exists, update the registrar nameservers once to point at it (a nameserver change is manual by design). Set `dns.createHostedZone: true` only if you want a bare parent zone in the `dns` account instead. Read the zone nameservers from the project stack outputs (or the CentralDomainStack `ParentZone*Id` outputs when flagged). DNS migration is never automatic.
 - **Run the bootstrap** from a machine with management-account CLI credentials.
 
@@ -40,6 +40,8 @@ New projects: copy `config/projects/example.project.ts` to `config/projects/<key
 IAM Identity Center (no per-user charge for account access), CodeCommit/CodePipeline/CodeBuild usage, artifact S3 + KMS key, Route 53 hosted zones in project accounts (~$0.50/zone/month + queries — this repo creates no zones by default; opt-in bare parent zones via `dns.createHostedZone`), ECR storage in the images account (per-project repos; pushes fenced to that project's pipeline and member roles), AMI launch sharing (no per-AMI charge; new versions ship as config commits). AWS Config, GuardDuty, Security Hub, CloudTrail, NAT gateways, and databases are NOT enabled by default. See `docs/ARCHITECTURE.md` for the cost discipline.
 
 ## Budget alerts (on by default)
+
+The optional `deny-unencrypted-s3-uploads` entry in `security.extraScps` is **off by default**. It requires explicit S3 encryption request headers; bucket-default encryption alone does not satisfy it. Test the policy in a disposable canary OU, including CDK asset uploads, pipeline artifacts, and AWS service writers, before enabling it at the root. `scpGuardrails: false` disables optional policies.
 
 Three monthly actual-spend budgets ($1, $10, $25 — override via
 `billing.monthlyThresholdsUsd`) email every address in the required

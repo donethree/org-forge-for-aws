@@ -26,7 +26,7 @@ const config = {
       CodeCommitDeveloper: { sessionHours: 8, policies: ['arn:aws:iam::aws:policy/AWSCodeCommitPowerUser'] },
       SandboxDeveloper: { sessionHours: 8, policies: ['arn:aws:iam::aws:policy/PowerUserAccess'] },
       EnvironmentReadOnly: { sessionHours: 8, policies: ['arn:aws:iam::aws:policy/ReadOnlyAccess'] },
-      ReleaseApprover: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/AWSCodePipeline_ApproverAccess'] },
+      ReleaseApprover: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/AWSCodePipelineApproverAccess'] },
     },
   },
   dns: { parentDomains: ['example.com'] },

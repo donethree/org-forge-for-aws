@@ -11,6 +11,8 @@ function synth(props: Record<string, unknown> = {}) {
     organizationName: 'example-org',
     orgInfraEventBusArn: BUS,
     orgInfraAccountId: '222222222222',
+    artifactBucketArn: 'arn:aws:s3:::org-forge-artifacts-example-org',
+    orgInfraRegion: 'us-west-2',
     env: { account: '333333333333', region: 'us-west-2' },
     ...props,
   });
@@ -50,4 +52,22 @@ test('repo retained, read role scoped, trigger wired', () => {
   expect(rule).toContain(BUS);
   expect(rule).toContain('organization');
   expect(rule).toContain('aws.codecommit');
+});
+
+test('source role has archive, bucket, and key grants', () => {
+  const t = synth();
+  const text = JSON.stringify(t.toJSON());
+  for (const action of ['codecommit:UploadArchive', 'codecommit:GetUploadArchiveStatus', 'codecommit:CancelUploadArchive', 's3:GetObject', 'kms:Decrypt']) {
+    expect(text).toContain(action);
+  }
+});
+
+test('source role reads the org artifact key by alias condition, not a fabricated alias ARN', () => {
+  const t = synth();
+  const text = JSON.stringify(t.toJSON());
+  expect(text).toContain('codecommit:GetRepository');
+  expect(text).toContain('kms:RequestAlias');
+  expect(text).toContain('alias/org-forge-artifacts-example-org');
+  expect(text).toContain(':kms:us-west-2:222222222222:key/*');
+  expect(text).not.toContain(':us-west-2:222222222222:alias/');
 });

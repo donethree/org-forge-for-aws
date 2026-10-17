@@ -2,11 +2,10 @@ import { expect, test, vi } from 'vitest';
 import { syncAmiShares, type ShareAmisDeps } from '../lib/images/share-amis.js';
 
 interface FakeState {
-  images?: { imageId: string; snapshots: string[]; encrypted: boolean; kmsKeyId?: string }[];
+  images?: { imageId: string; snapshots: string[]; encrypted: boolean }[];
   owned?: { imageId: string; snapshots: string[]; sharedAccountIds: string[] }[];
   launch?: Record<string, string[]>;
   snapshots?: Record<string, string[]>;
-  defaultKey?: string;
 }
 
 function fakeEc2(state: FakeState, calls: string[]): ShareAmisDeps {
@@ -27,10 +26,6 @@ function fakeEc2(state: FakeState, calls: string[]): ShareAmisDeps {
     describeSnapshotPermissions: vi.fn().mockImplementation(async (snapshotId: string) => {
       calls.push(`describe-snapshot:${snapshotId}`);
       return state.snapshots?.[snapshotId] ?? [];
-    }),
-    getEbsDefaultKmsKeyId: vi.fn().mockImplementation(async () => {
-      calls.push('default-key');
-      return state.defaultKey ?? '';
     }),
     setLaunchPermissions: vi.fn().mockImplementation(async (imageId: string, add: string[], remove: string[]) => {
       calls.push(fmt([`modify-image:${imageId}`, add.length > 0 ? `add=${add.join(',')}` : null, remove.length > 0 ? `remove=${remove.join(',')}` : null]));
@@ -57,22 +52,45 @@ test('sync adds missing and removes extra launch permissions', async () => {
   expect(calls).toContain('modify-snapshot:snap-1:add=222222222222');
 });
 
-test('missing or CMK-encrypted AMI fails closed', async () => {
+test('missing AMI fails closed', async () => {
   const missingCalls: string[] = [];
   await expect(
     syncAmiShares(fakeEc2({ images: [] }, missingCalls), { shares: [{ name: 'g', amiIds: ['ami-0fff'], accountIds: ['2'] }] }),
   ).rejects.toThrow(/ami-0fff/);
-  const cmkCalls: string[] = [];
-  const cmkDeps = fakeEc2(
+});
+
+test('any encrypted AMI fails closed even under the account default key', async () => {
+  const calls: string[] = [];
+  const deps = fakeEc2(
     {
-      images: [{ imageId: 'ami-0abc123', snapshots: [], encrypted: true, kmsKeyId: 'arn:aws:kms:us-west-2:555555555555:key/aaaa' }],
-      defaultKey: 'arn:aws:kms:us-west-2:555555555555:key/bbbb',
+      images: [{ imageId: 'ami-0abc123', snapshots: [], encrypted: true }],
+      launch: { 'ami-0abc123': [] },
     },
-    cmkCalls,
+    calls,
   );
   await expect(
-    syncAmiShares(cmkDeps, { shares: [{ name: 'g', amiIds: ['ami-0abc123'], accountIds: ['2'] }] }),
-  ).rejects.toThrow(/ami-0abc123/);
+    syncAmiShares(deps, { shares: [{ name: 'g', amiIds: ['ami-0abc123'], accountIds: ['2'] }] }),
+  ).rejects.toThrow(/ami-0abc123.*unencrypted/i);
+  expect(calls.filter((c) => c.startsWith('modify-'))).toEqual([]);
+});
+
+test('encrypted and unencrypted AMIs in one batch: nothing is mutated', async () => {
+  const calls: string[] = [];
+  const deps = fakeEc2(
+    {
+      images: [
+        { imageId: 'ami-0good', snapshots: ['snap-1'], encrypted: false },
+        { imageId: 'ami-0bad', snapshots: ['snap-2'], encrypted: true },
+      ],
+      launch: { 'ami-0good': [] },
+      snapshots: { 'snap-1': [] },
+    },
+    calls,
+  );
+  await expect(
+    syncAmiShares(deps, { shares: [{ name: 'g', amiIds: ['ami-0good', 'ami-0bad'], accountIds: ['2'] }] }),
+  ).rejects.toThrow(/ami-0bad/);
+  expect(calls.filter((c) => c.startsWith('modify-'))).toEqual([]);
 });
 
 test('no owned images and no shares performs zero mutations', async () => {

@@ -1,4 +1,5 @@
 export interface RetireOrgs {
+  listAccountIds(): Promise<string[]>;
   describeAccount(accountId: string): Promise<{ status: string }>;
   closeAccount(accountId: string): Promise<void>;
 }
@@ -19,6 +20,9 @@ export async function retireAccount(deps: RetireOrgs, input: RetireInput): Promi
   }
   if (input.protectedAccountIds.includes(input.accountId)) {
     throw new Error(`account ${input.accountId} is protected: management and foundation accounts cannot be retired`);
+  }
+  if (!(await deps.listAccountIds()).includes(input.accountId)) {
+    throw new Error(`account ${input.accountId} is not a member of the current organization: refusing retirement`);
   }
   const { status } = await deps.describeAccount(input.accountId);
   if (status === 'CLOSED' || status === 'SUSPENDED') return 'already-closed';

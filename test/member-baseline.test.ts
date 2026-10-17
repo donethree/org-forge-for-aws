@@ -3,31 +3,52 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { expect, test } from 'vitest';
 import { MemberBaselineStack } from '../lib/members/member-baseline-stack.js';
 
-function synth(props: Record<string, unknown>) {
+function build(extra: Record<string, unknown>, projectKey?: string) {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
+  if (projectKey) app.node.setContext('projectKey', projectKey);
   const stack = new MemberBaselineStack(app, 'B', {
     orgInfraAccountId: '222222222222',
     env: { account: '666666666666', region: 'us-west-2' },
-    ...props,
+    ...extra,
   } as never);
-  return Template.fromStack(stack);
+  return { app, template: JSON.stringify(Template.fromStack(stack).toJSON()) };
 }
 
-test('baseline trusts exact pipeline roles when given', () => {
-  const t = synth({ trustedRoleArns: ['arn:aws:iam::222222222222:role/OrgForgePipelineRole'] });
-  const roles = Object.values(t.findResources('AWS::IAM::Role')) as any[];
-  const deploy = roles.find((r) => r.Properties.RoleName === 'OrgForgeMemberDeployRole');
+function trustFor(template: string): string {
+  const parsed = JSON.parse(template) as any;
+  const deploy = Object.values(parsed.Resources).find(
+    (r: any) => r.Type === 'AWS::IAM::Role' && r.Properties?.RoleName === 'OrgForgeMemberDeployRole',
+  ) as any;
   expect(deploy).toBeTruthy();
-  const trust = JSON.stringify(deploy.Properties.AssumeRolePolicyDocument);
-  expect(trust).toContain('arn:aws:iam::222222222222:role/OrgForgePipelineRole');
-  expect(trust).not.toContain('222222222222:root');
+  return JSON.stringify(deploy.Properties.AssumeRolePolicyDocument);
+}
+
+const ALPHA = 'arn:aws:iam::222222222222:role/OrgForgeProjectBuildRoleAlphaBetaUsWest2';
+const BETA = 'arn:aws:iam::222222222222:role/OrgForgeProjectBuildRoleBetaBetaUsWest2';
+
+test('contextual project trusts only its own build roles, via account principal', () => {
+  const { template } = build(
+    { buildRoleArnsByProject: { alpha: [ALPHA], beta: [BETA] } },
+    'alpha',
+  );
+  const trust = trustFor(template);
+  expect(trust).toContain('222222222222:root');
+  expect(trust).toContain('aws:PrincipalArn');
+  expect(trust).toContain('OrgForgeProjectBuildRoleAlphaBetaUsWest2');
+  expect(trust).not.toContain('OrgForgeProjectBuildRoleBetaBetaUsWest2');
 });
 
-test('baseline keeps account trust without exact ARNs', () => {
-  const t = synth({});
-  const roles = Object.values(t.findResources('AWS::IAM::Role')) as any[];
-  const deploy = roles.find((r) => r.Properties.RoleName === 'OrgForgeMemberDeployRole');
-  expect(JSON.stringify(deploy.Properties.AssumeRolePolicyDocument)).toContain('222222222222');
+test('without project context the baseline falls back to account trust only', () => {
+  const { template } = build({ buildRoleArnsByProject: { alpha: [ALPHA] } });
+  const trust = trustFor(template);
+  expect(trust).toContain('222222222222:root');
+  expect(trust).not.toContain('OrgForgeProjectBuildRole');
+});
+
+test('contextual project with no map entry keeps account trust', () => {
+  const { template } = build({ buildRoleArnsByProject: { alpha: [ALPHA] } });
+  const trust = trustFor(template);
+  expect(trust).toContain('222222222222:root');
 });
 
 test('baseline grants scoped ECR + describe with project context', () => {
@@ -40,6 +61,8 @@ test('baseline grants scoped ECR + describe with project context', () => {
   expect(text).toContain('ecr:PutImage');
   expect(text).toContain('ec2:DescribeImages');
   expect(text).toContain('ec2:DescribeSnapshots');
+  expect(text).toContain('sts:AssumeRole');
+  expect(text).toContain('cdk-hnb659fds-');
   expect(text).not.toContain('org-forge/analytics');
 });
 

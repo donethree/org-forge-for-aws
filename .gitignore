@@ -3,3 +3,4 @@ cdk.out/
 dist/
 .env*
 .superpowers/
+.DS_Store

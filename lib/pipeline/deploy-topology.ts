@@ -1,11 +1,10 @@
 import { describeStackOrNull, type CfnClient } from '../bootstrap/ensure-management-stack.js';
+import { createReadyChangeSet } from '../bootstrap/change-sets.js';
 
 export interface DeployTemplateInput {
   stackName: string;
   templateBody: string;
 }
-
-const noChange = (error: unknown) => /no updates are to be performed/i.test((error as Error)?.message ?? '');
 
 /** Generic create-or-update change-set deploy with no-op and recovery semantics. */
 export async function deployTemplate(cfn: CfnClient, input: DeployTemplateInput): Promise<Record<string, string>> {
@@ -14,9 +13,7 @@ export async function deployTemplate(cfn: CfnClient, input: DeployTemplateInput)
   const outputsOf = (stack: { Outputs?: { OutputKey?: string; OutputValue?: string }[] }) =>
     Object.fromEntries((stack.Outputs ?? []).map((o) => [o.OutputKey ?? '', o.OutputValue ?? '']));
   if (!existing) {
-    const changeSetName = `org-forge-${Date.now()}`;
-    await cfn.createChangeSet({ StackName: stackName, ChangeSetName: changeSetName, ChangeSetType: 'CREATE', TemplateBody: templateBody, Capabilities: ['CAPABILITY_NAMED_IAM'] });
-    await cfn.executeChangeSet({ StackName: stackName, ChangeSetName: changeSetName });
+    await createReadyChangeSet(cfn, { stackName, changeSetType: 'CREATE', templateBody });
     await cfn.waitFor('StackCreateComplete', { StackName: stackName });
     const created = await describeStackOrNull(cfn, stackName);
     if (!created) throw new Error(`stack ${stackName} vanished after create: recovery: inspect CloudFormation before retrying`);
@@ -26,19 +23,7 @@ export async function deployTemplate(cfn: CfnClient, input: DeployTemplateInput)
   if (/ROLLBACK|FAILED|REVIEW_IN_PROGRESS/.test(status)) {
     throw new Error(`stack ${stackName} is in ${status}: recovery: inspect CloudFormation events — bootstrap refuses to recreate resources blindly`);
   }
-  const changeSetName = `org-forge-${Date.now()}`;
-  try {
-    await cfn.createChangeSet({ StackName: stackName, ChangeSetName: changeSetName, ChangeSetType: 'UPDATE', TemplateBody: templateBody, Capabilities: ['CAPABILITY_NAMED_IAM'] });
-  } catch (error) {
-    if (noChange(error)) return outputsOf(existing);
-    throw error;
-  }
-  try {
-    await cfn.executeChangeSet({ StackName: stackName, ChangeSetName: changeSetName });
-  } catch (error) {
-    if (noChange(error)) return outputsOf(existing);
-    throw error;
-  }
+  if (await createReadyChangeSet(cfn, { stackName, changeSetType: 'UPDATE', templateBody }) === 'no-changes') return outputsOf(existing);
   await cfn.waitFor('StackUpdateComplete', { StackName: stackName });
   const updated = await describeStackOrNull(cfn, stackName);
   if (!updated) throw new Error(`stack ${stackName} vanished after update: recovery: inspect CloudFormation before retrying`);

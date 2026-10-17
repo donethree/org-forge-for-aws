@@ -1,5 +1,6 @@
 import type { GeneratedConfig } from '../config/generate.js';
 import type { OrganizationConfig } from '../config/schema.js';
+import { pascalProjectKey } from '../config/schema.js';
 import type { MemberDeployTarget } from './deploy-members.js';
 
 export const ACCESS_STACK = 'OrgForgeAccessStack';
@@ -7,15 +8,8 @@ export const CENTRAL_STACK = 'CentralDomainStack';
 export const APP_REPOS_STACK = 'AppReposStack';
 export const IMAGES_STACK = 'ImagesStack';
 
-const pascal = (value: string) =>
-  value
-    .split(/[^a-zA-Z0-9]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
-
 export function projectPipelineStackName(projectKey: string): string {
-  return `OrgForgeProjectPipeline${pascal(projectKey)}`;
+  return `OrgForgeProjectPipeline${pascalProjectKey(projectKey)}`;
 }
 
 /**

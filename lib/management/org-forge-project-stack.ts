@@ -2,6 +2,7 @@ import * as cdk from 'aws-cdk-lib';
 import * as org from 'aws-cdk-lib/aws-organizations';
 import { Construct } from 'constructs';
 import type { ProjectConfig } from '../config/schema.js';
+import { managementSynthesizer } from './management-synthesizer.js';
 
 export interface OrgForgeProjectStackProps extends cdk.StackProps {
   project: ProjectConfig;
@@ -29,7 +30,10 @@ export function envOutputKey(env: 'beta' | 'prod' | 'sandbox', sandboxName?: str
 /** Project OU plus one retained, serialized account per enabled environment. */
 export class OrgForgeProjectStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: OrgForgeProjectStackProps) {
-    super(scope, id, props);
+    super(scope, id, {
+      synthesizer: managementSynthesizer(),
+      ...props,
+    });
     const title = props.project.key.charAt(0).toUpperCase() + props.project.key.slice(1);
     const ou = new org.CfnOrganizationalUnit(this, `${titleCase(title)}OU`, {
       name: title,

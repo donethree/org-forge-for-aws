@@ -17,7 +17,7 @@ function deps(scenarios: { toolkit?: boolean; baseline?: boolean }) {
   return { sts, cfnFor, run, deployBaseline, baselinePresent };
 }
 
-const input = { accounts: [{ name: 'beta', accountId: '666666666666' }], region: 'us-west-2' };
+const input = { accounts: [{ name: 'beta', accountId: '666666666666' }], defaultRegion: 'us-west-2' };
 
 test('baseline role trusts org-infra only', () => {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
@@ -45,7 +45,7 @@ test('initializes fresh account end to end', async () => {
 
 test('project accounts deploy baseline with projectKey context', async () => {
   const d = deps({});
-  await initAccounts(d, { accounts: [{ name: 'payments/beta', accountId: '666666666666', projectKey: 'payments' }], region: 'us-west-2' });
+  await initAccounts(d, { accounts: [{ name: 'payments/beta', accountId: '666666666666', projectKey: 'payments' }], defaultRegion: 'us-west-2' });
   expect(d.deployBaseline).toHaveBeenCalledWith('666666666666', expect.objectContaining({ AWS_ACCESS_KEY_ID: 'M' }), { projectKey: 'payments' });
 });
 
@@ -56,9 +56,39 @@ test('skips fully-initialized account', async () => {
   expect(d.deployBaseline).not.toHaveBeenCalled();
 });
 
+test('reconciles project baseline permissions on subsequent runs', async () => {
+  const d = deps({ toolkit: true, baseline: true });
+  await initAccounts(d, { accounts: [{ name: 'payments/beta', accountId: '666666666666', projectKey: 'payments' }], defaultRegion: 'us-west-2' });
+  expect(d.deployBaseline).toHaveBeenCalled();
+});
+
 test('bootstraps but redeploys missing baseline', async () => {
   const d = deps({ toolkit: true, baseline: false });
   const result = await initAccounts(d, input);
   expect(result).toEqual({ beta: 'initialized' });
   expect(d.deployBaseline).toHaveBeenCalledTimes(1);
+});
+
+const bootstrappedRegions = (d: { run: { mock: { calls: unknown[][] } } }) =>
+  d.run.mock.calls.map((call) => (call[1] as string[]).find((a) => a.startsWith('aws://')) as string);
+
+test('bootstraps every configured region but deploys the baseline once', async () => {
+  const d = deps({});
+  const result = await initAccounts(d, {
+    accounts: [{ name: 'payments/prod', accountId: '777777777777', projectKey: 'payments', regions: ['us-east-1'] }],
+    defaultRegion: 'us-west-2',
+  });
+  expect(result).toEqual({ 'payments/prod': 'initialized' });
+  expect(bootstrappedRegions(d)).toEqual(['aws://777777777777/us-west-2', 'aws://777777777777/us-east-1']);
+  expect(d.deployBaseline).toHaveBeenCalledTimes(1);
+  expect(d.deployBaseline).toHaveBeenCalledWith('777777777777', expect.objectContaining({ AWS_REGION: 'us-west-2' }), { projectKey: 'payments' });
+});
+
+test('default region listed in regions is not bootstrapped twice', async () => {
+  const d = deps({});
+  await initAccounts(d, {
+    accounts: [{ name: 'payments/prod', accountId: '777777777777', regions: ['us-west-2', 'eu-west-1'] }],
+    defaultRegion: 'us-west-2',
+  });
+  expect(bootstrappedRegions(d)).toEqual(['aws://777777777777/us-west-2', 'aws://777777777777/eu-west-1']);
 });

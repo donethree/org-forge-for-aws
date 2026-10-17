@@ -1,6 +1,7 @@
 import * as cdk from 'aws-cdk-lib';
 import * as budgets from 'aws-cdk-lib/aws-budgets';
 import { Construct } from 'constructs';
+import { managementSynthesizer } from './management-synthesizer.js';
 
 export interface OrgForgeBillingStackProps extends cdk.StackProps {
   alertEmails: string[];
@@ -10,7 +11,10 @@ export interface OrgForgeBillingStackProps extends cdk.StackProps {
 /** Monthly actual-spend budgets with direct email subscribers (no SNS). */
 export class OrgForgeBillingStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: OrgForgeBillingStackProps) {
-    super(scope, id, props);
+    super(scope, id, {
+      synthesizer: managementSynthesizer(),
+      ...props,
+    });
     if (props.thresholdsUsd.length === 0) {
       throw new Error('at least one billing threshold is required: budgets with no limit notify no one');
     }

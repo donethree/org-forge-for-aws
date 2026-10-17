@@ -39,8 +39,21 @@ test('maps default groups to env-scoped assignments', () => {
   expect(dev).toContainEqual({ group: 'Developers', permissionSet: 'EnvironmentReadOnly', accountId: '666666666666', accountName: 'example-beta' });
   expect(dev.some((a) => a.permissionSet === 'SandboxDeveloper' && a.accountId === '777777777777')).toBe(false);
   expect(member).toContainEqual({ group: 'Developers', permissionSet: 'CodeCommitDeveloper', accountId: '333333333333', accountName: 'source' });
-  expect(member).toContainEqual({ group: 'ReleaseApprovers', permissionSet: 'ReleaseApprover', accountId: '777777777777', accountName: 'example-prod' });
+  expect(member.filter((a) => a.permissionSet === 'ReleaseApprover').map((a) => a.accountId)).toEqual(['222222222222']);
   expect(member).toContainEqual({ group: 'OrgAdmins', permissionSet: 'PlatformOperator', accountId: '222222222222', accountName: 'org-infra' });
+});
+
+test('release approvers are assigned on the org-infra account only', () => {
+  const { member } = resolveAccessAssignments({ config, generated: generated() });
+  const approver = member.filter((a) => a.group === 'ReleaseApprovers');
+  expect(approver).toEqual([{ group: 'ReleaseApprovers', permissionSet: 'ReleaseApprover', accountId: '222222222222', accountName: 'org-infra' }]);
+});
+
+test('org admins hold OrganizationAdmin on every enabled project env account', () => {
+  const { member } = resolveAccessAssignments({ config: configWithSandbox(), generated: generated() });
+  const admin = member.filter((a) => a.group === 'OrgAdmins' && a.permissionSet === 'OrganizationAdmin');
+  const ids = admin.map((a) => a.accountId).sort();
+  expect(ids).toEqual(['222222222222', '333333333333', '444444444444', '555555555555', '666666666666', '777777777777', '888888888888']);
 });
 
 test('management list holds OrganizationAdmin only', () => {

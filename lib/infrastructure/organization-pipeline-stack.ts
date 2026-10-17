@@ -18,6 +18,10 @@ export interface OrganizationPipelineStackProps extends cdk.StackProps {
   sourceAccountId: string;
   /** Fixed bus name so the source stack can target it before this deploys. */
   busName?: string;
+  /** Organization name slug; seeds the deterministic artifact bucket name. */
+  organizationName: string;
+  /** Deterministic artifact bucket name (cross-account policies need it upfront). */
+  artifactBucketName: string;
 }
 
 /** Org pipeline in org-infra: cross-account source, validate build, trigger bus, deploy role. */
@@ -31,15 +35,43 @@ export class OrganizationPipelineStack extends cdk.Stack {
     const key = new kms.Key(this, 'OrgForgeArtifactKey', {
       enableKeyRotation: true,
       description: 'Org pipeline artifact encryption',
+      alias: `alias/org-forge-artifacts-${props.organizationName}`,
     });
     key.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
+    key.addToResourcePolicy(
+      new iam.PolicyStatement({
+        sid: 'AllowSourceAccountReadRole',
+        actions: ['kms:Decrypt', 'kms:Encrypt', 'kms:GenerateDataKey', 'kms:DescribeKey'],
+        principals: [new iam.ArnPrincipal(props.gitReadRoleArn)],
+        resources: ['*'],
+      }),
+    );
 
     const artifacts = new s3.Bucket(this, 'OrgForgeArtifacts', {
+      bucketName: props.artifactBucketName,
       versioned: true,
       encryptionKey: key,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
     });
     artifacts.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
+    artifacts.addToResourcePolicy(
+      new iam.PolicyStatement({
+        sid: 'AllowSourceAccountReadRole',
+        actions: ['s3:GetObject', 's3:PutObject'],
+        principals: [new iam.AccountPrincipal(props.sourceAccountId)],
+        conditions: { StringEquals: { 'aws:PrincipalArn': props.gitReadRoleArn } },
+        resources: [`${artifacts.bucketArn}/*`],
+      }),
+    );
+    artifacts.addToResourcePolicy(
+      new iam.PolicyStatement({
+        sid: 'AllowSourceAccountListBucket',
+        actions: ['s3:ListBucket'],
+        principals: [new iam.AccountPrincipal(props.sourceAccountId)],
+        conditions: { StringEquals: { 'aws:PrincipalArn': props.gitReadRoleArn } },
+        resources: [artifacts.bucketArn],
+      }),
+    );
 
     const validate = new codebuild.Project(this, 'OrgForgeValidate', {
       description: 'Validate organization config and synthesize (checks only, no mutations)',
@@ -47,20 +79,26 @@ export class OrganizationPipelineStack extends cdk.Stack {
       buildSpec: codebuild.BuildSpec.fromObject({
         version: '0.2',
         phases: {
-          install: { commands: ['pnpm install'] },
+          install: { 'runtime-versions': { nodejs: 22 }, commands: ['npm install --global pnpm@11.10.0', 'pnpm install --frozen-lockfile'] },
           build: { commands: ['pnpm config:check', 'pnpm synth'] },
         },
       }),
     });
 
+    const deployBuildRole = new iam.Role(this, 'OrgForgeDeployBuildRole', {
+      roleName: 'OrgForgeDeployBuildRole',
+      assumedBy: new iam.ServicePrincipal('codebuild.amazonaws.com'),
+      description: 'Runs the phase-2 deploy loop for approved organization changes',
+    });
     const deployBuild = new codebuild.Project(this, 'OrgForgeDeploy', {
       description: 'Deploy approved organization changes (phase-2 loop)',
+      role: deployBuildRole,
       environment: { buildImage: codebuild.LinuxBuildImage.STANDARD_7_0 },
       buildSpec: codebuild.BuildSpec.fromObject({
         version: '0.2',
         phases: {
-          install: { commands: ['pnpm install'] },
-          build: { commands: ['npx tsx bin/phase2.ts'] },
+          install: { 'runtime-versions': { nodejs: 22 }, commands: ['npm install --global pnpm@11.10.0', 'pnpm install --frozen-lockfile'] },
+          build: { commands: ['pnpm exec tsx bin/phase2.ts'] },
         },
       }),
     });
@@ -70,11 +108,24 @@ export class OrganizationPipelineStack extends cdk.Stack {
       assumedBy: new iam.ServicePrincipal('codepipeline.amazonaws.com'),
     });
     artifacts.grantReadWrite(pipelineRole);
+    pipelineRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['codebuild:StartBuild', 'codebuild:BatchGetBuilds'],
+        resources: [validate.projectArn, deployBuild.projectArn],
+      }),
+    );
+    pipelineRole.addToPolicy(new iam.PolicyStatement({ actions: ['sts:AssumeRole'], resources: [props.gitReadRoleArn] }));
+    for (const build of [validate, deployBuild]) {
+      artifacts.grantReadWrite(build.role!);
+      build.addToRolePolicy(
+        new iam.PolicyStatement({ actions: ['kms:Decrypt', 'kms:Encrypt', 'kms:GenerateDataKey'], resources: [key.keyArn] }),
+      );
+    }
 
     const pipeline = new codepipeline.CfnPipeline(this, 'OrganizationPipeline', {
       name: 'OrgForgeOrganizationPipeline',
       roleArn: pipelineRole.roleArn,
-      artifactStore: { type: 'S3', location: artifacts.bucketName, encryptionKey: { id: key.keyId, type: 'KMS' } },
+      artifactStore: { type: 'S3', location: artifacts.bucketName, encryptionKey: { id: key.keyArn, type: 'KMS' } },
       stages: [
         {
           name: 'Source',
@@ -86,7 +137,6 @@ export class OrganizationPipelineStack extends cdk.Stack {
                 RepositoryName: repositoryName,
                 BranchName: trackingBranch,
                 PollForSourceChanges: 'false',
-                OutputArtifactName: 'SourceOutput',
               },
               roleArn: props.gitReadRoleArn,
               outputArtifacts: [{ name: 'SourceOutput' }],
@@ -102,7 +152,6 @@ export class OrganizationPipelineStack extends cdk.Stack {
               actionTypeId: { category: 'Build', owner: 'AWS', provider: 'CodeBuild', version: '1' },
               configuration: { ProjectName: validate.projectName },
               inputArtifacts: [{ name: 'SourceOutput' }],
-              outputArtifacts: [{ name: 'ValidateOutput' }],
               runOrder: 1,
             },
           ],
@@ -124,7 +173,7 @@ export class OrganizationPipelineStack extends cdk.Stack {
               name: 'Deploy',
               actionTypeId: { category: 'Build', owner: 'AWS', provider: 'CodeBuild', version: '1' },
               configuration: { ProjectName: deployBuild.projectName },
-              inputArtifacts: [{ name: 'ValidateOutput' }],
+              inputArtifacts: [{ name: 'SourceOutput' }],
               runOrder: 1,
             },
           ],
@@ -146,12 +195,9 @@ export class OrganizationPipelineStack extends cdk.Stack {
     });
     // EventBridge cannot assume the pipeline role (codepipeline-only trust):
     // dedicated trigger role with a single start-execution grant.
-    const pipelineArn = cdk.Stack.of(this).formatArn({
-      service: 'codepipeline',
-      resource: 'pipeline',
-      resourceName: 'OrgForgeOrganizationPipeline',
-      arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME,
-    });
+    // CodePipeline ARNs have no resource-type segment: arn:<part>:codepipeline:<region>:<acct>:<name>.
+    const stackScope = cdk.Stack.of(this);
+    const pipelineArn = `arn:${cdk.Aws.PARTITION}:codepipeline:${stackScope.region}:${stackScope.account}:OrgForgeOrganizationPipeline`;
     const triggerRole = new iam.Role(this, 'OrgForgeTriggerRole', {
       assumedBy: new iam.ServicePrincipal('events.amazonaws.com'),
       description: 'Lets EventBridge start the organization pipeline',
@@ -167,28 +213,14 @@ export class OrganizationPipelineStack extends cdk.Stack {
       },
       targets: [{ arn: pipelineArn, id: 'OrganizationPipeline', roleArn: triggerRole.roleArn }],
     });
-    pipelineRole.addToPolicy(
-      new iam.PolicyStatement({ actions: ['codepipeline:StartPipelineExecution'], resources: [pipeline.ref] }),
-    );
 
-    const deployRole = new iam.Role(this, 'OrgForgePipelineDeployRole', {
-      roleName: 'OrgForgePipelineDeployRole',
-      assumedBy: new iam.ArnPrincipal(deployBuild.role!.roleArn),
-      description: 'Assumed by the deploy build to deploy approved management stacks',
-    });
-    deployBuild.addToRolePolicy(
-      new iam.PolicyStatement({ actions: ['sts:AssumeRole'], resources: [deployRole.roleArn] }),
-    );
+    // Direct chain: the deploy build assumes the management deployment role.
     // Management account is unknown at org-infra synth time; the role name is
     // fixed and the trust side constrains the exact CodeBuild role.
     deployBuild.addToRolePolicy(
       new iam.PolicyStatement({ actions: ['sts:AssumeRole'], resources: ['arn:aws:iam::*:role/OrgForgeDeploymentRole'] }),
     );
 
-    new cdk.CfnOutput(this, 'OrgForgePipelineDeployRoleArn', {
-      value: deployRole.roleArn,
-      exportName: 'OrgForge-PipelineDeployRoleArn',
-    });
     new cdk.CfnOutput(this, 'OrgForgeRepositoryArn', { value: props.repositoryArn });
   }
 }

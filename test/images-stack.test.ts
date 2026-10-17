@@ -7,8 +7,9 @@ function synth(keys: string[], extra: Record<string, unknown> = {}) {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
   const stack = new ImagesStack(app, 'I', {
     projectKeys: keys,
-    orgInfraAccountId: '222222222222',
     memberAccounts: {},
+    buildRoleArns: {},
+    orgInfraAccountId: '222222222222',
     env: { account: '444444444444', region: 'us-west-2' },
     ...extra,
   });
@@ -37,28 +38,54 @@ test('empty project list creates nothing', () => {
   expect(Object.keys((t.toJSON() as any).Outputs ?? {})).toHaveLength(0);
 });
 
-test('push sid covers build and member roles, pull sid members only', () => {
+test('push admission is org-infra account gated by build-role ARNs', () => {
   const t = synth(['payments'], {
-    orgInfraAccountId: '222222222222',
     memberAccounts: { payments: ['666666666666', '777777777777'] },
+    buildRoleArns: { payments: ['arn:aws:iam::222222222222:role/OrgForgeProjectBuildRolePaymentsBetaUsWest2'] },
   });
   const repos = Object.values(t.findResources('AWS::ECR::Repository')) as any[];
   expect(repos).toHaveLength(1);
-  const text = JSON.stringify(repos[0].Properties.RepositoryPolicyText);
-  for (const action of ['BatchCheckLayerAvailability', 'InitiateLayerUpload', 'UploadLayerPart', 'CompleteLayerUpload', 'PutImage']) {
-    expect(text).toContain(action);
+  const policy = JSON.stringify(repos[0].Properties.RepositoryPolicyText);
+  for (const action of ['BatchCheckLayerAvailability', 'InitiateLayerUpload', 'UploadLayerPart', 'CompleteLayerUpload', 'PutImage', 'BatchGetImage']) {
+    expect(policy).toContain(action);
   }
-  expect(text).toContain('arn:aws:iam::222222222222:role/OrgForgeProjectPipelineRolePayments');
-  expect(text).toContain('arn:aws:iam::666666666666:role/OrgForgeMemberDeployRole');
-  expect(text).toContain('arn:aws:iam::777777777777:role/OrgForgeMemberDeployRole');
-  expect(text).toContain('BatchGetImage');
-  expect(text).not.toContain('analytics');
+  expect(policy).toContain('aws:PrincipalArn');
+  expect(policy).toContain('OrgForgeProjectBuildRolePaymentsBetaUsWest2');
+  expect(policy).toContain('OrgForgeMemberDeployRole');
+  // no bare cross-account role principals anywhere in the policy
+  expect(policy).not.toContain('"Principal":{"AWS":"arn:aws:iam::');
+  expect(policy).not.toContain('OrgForgeProjectPipelineRolePayments');
+  expect(policy).not.toContain('analytics');
 });
 
-test('no pull sid without member accounts', () => {
-  const t = synth(['payments'], { orgInfraAccountId: '222222222222', memberAccounts: {} });
+test('pull admission uses member account roots with deploy-role conditions', () => {
+  const t = synth(['payments'], {
+    memberAccounts: { payments: ['666666666666', '777777777777'] },
+    buildRoleArns: { payments: ['arn:aws:iam::222222222222:role/OrgForgeProjectBuildRolePaymentsBetaUsWest2'] },
+  });
+  const repos = Object.values(t.findResources('AWS::ECR::Repository')) as any[];
+  const statements = (repos[0].Properties.RepositoryPolicyText.Statement as any[])
+    .filter((s) => (s.Action as string[]).includes('ecr:BatchGetImage'));
+  expect(statements).toHaveLength(1);
+  const text = JSON.stringify(statements[0]);
+  expect(text).toContain('666666666666:root');
+  expect(text).toContain('777777777777:root');
+  expect(text).toContain('aws:PrincipalArn');
+  expect(text).toContain('arn:aws:iam::666666666666:role/OrgForgeMemberDeployRole');
+  expect(text).toContain('arn:aws:iam::777777777777:role/OrgForgeMemberDeployRole');
+  expect(text).not.toContain('222222222222:root');
+});
+
+test('push-only: no pull sid without member accounts', () => {
+  const t = synth(['payments'], { memberAccounts: {}, buildRoleArns: { payments: ['arn:aws:iam::222222222222:role/OrgForgeProjectBuildRolePaymentsBetaUsWest2'] } });
   const repos = Object.values(t.findResources('AWS::ECR::Repository')) as any[];
   const text = JSON.stringify(repos[0].Properties.RepositoryPolicyText);
   expect(text).toContain('PutImage');
+  expect(text).toContain('aws:PrincipalArn');
   expect(text).not.toContain('BatchGetImage');
+});
+
+test('no consumers produces no empty repository policy', () => {
+  const repos = Object.values(synth(['payments']).findResources('AWS::ECR::Repository')) as any[];
+  expect(repos[0].Properties.RepositoryPolicyText).toBeUndefined();
 });

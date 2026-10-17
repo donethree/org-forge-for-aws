@@ -43,4 +43,12 @@ test('docs cover manual steps, costs, and recovery', () => {
     expect(quickstart, `QUICKSTART drops ${stale}`).not.toContain(stale);
     expect(architecture, `ARCHITECTURE drops ${stale}`).not.toContain(stale);
   }
+  expect(quickstart, 'QUICKSTART assigns approver actions on org-infra').toContain('Approval actions are assigned on org-infra');
+  expect(architecture, 'ARCHITECTURE names management-owned permission sets').toContain('management-owned permission set');
+  expect(architecture, 'ARCHITECTURE says delegated org-infra consumes owned ARNs').toMatch(/delegated[^.]*consumes (?:the )?owned|org-infra[^.]*consumes/i);
+  expect(architecture, 'ARCHITECTURE says every enabled region is bootstrapped').toMatch(/every enabled region/);
+  expect(recovery, 'RECOVERY gates renames on Git checkout enforcement').toMatch(/Git[- ]checkout/);
+  expect(recovery, 'RECOVERY says CODE_ZIP warns and skips').toMatch(/CODE_ZIP/);
+  expect(recovery, 'RECOVERY keeps durable last-applied state as a known gap').toMatch(/last-applied/);
+  expect(readme, 'README covers delegated administration as automated by bootstrap').toMatch(/delegated administration/i);
 });

@@ -10,6 +10,19 @@ export function foundationEmail(accountEmail: { domain: string; localPartPrefix:
   return `${accountEmail.localPartPrefix}+${accountName}@${accountEmail.domain}`;
 }
 
+/**
+ * Stack-naming pascal shape for a project key — the same transform stack
+ * names use (`OrgForgeProjectPipelineMyApp`), so two keys that normalize to
+ * one name would collide on a single stack and must be rejected up front.
+ */
+export function pascalProjectKey(key: string): string {
+  return key
+    .split(/[^a-zA-Z0-9]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
+}
+
 const envSchema = z
   .object({
     accountName: z.string().min(1).max(50),
@@ -51,7 +64,11 @@ export type AmiShare = z.infer<typeof AmiShare>;
 
 export const OrganizationConfig = z
   .object({
-    organizationName: z.string().min(1),
+    // Lowercase slug: stack prefixes and org aliases derive from it. Uppercase
+    // or separator-heavy values are rejected at the door, not mid-deploy.
+    organizationName: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{1,40}$/, 'organizationName must be 2-41 chars: lowercase letters, digits and hyphens, starting with a letter'),
     homeRegion: z.string().min(1),
     accountEmail: z.object({ domain: z.string().min(1), localPartPrefix: z.string().min(1) }).strict(),
     foundation: z
@@ -88,7 +105,7 @@ export const OrganizationConfig = z
         scpGuardrails: z.boolean(),
         requireReviewForSCPChanges: z.boolean(),
         costProfile: z.enum(['minimal']),
-        extraScps: z.array(z.enum(['deny-gpu-instances'])).default([]),
+        extraScps: z.array(z.enum(['deny-gpu-instances', 'deny-unencrypted-s3-uploads'])).default([]),
       })
       .strict(),
     billing: z
@@ -109,6 +126,27 @@ export const OrganizationConfig = z
     const keys = cfg.projects.map((p) => p.key);
     if (new Set(keys).size !== keys.length) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'duplicate project key' });
+    }
+    // Pipeline stack names derive from the pascal shape of the key; two keys
+    // sharing one shape would deploy over the same stack. Reject the pair.
+    const shapeOwners = new Map<string, string[]>();
+    for (const key of keys) {
+      const shape = pascalProjectKey(key);
+      shapeOwners.set(shape, [...(shapeOwners.get(shape) ?? []), key]);
+    }
+    for (const [shape, owners] of shapeOwners) {
+      if (owners.length > 1) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `project keys ${owners.map((k) => `'${k}'`).join(' and ')} collide in stack naming (both normalize to '${shape}'): choose keys with different alphanumeric shapes`,
+        });
+      }
+    }
+    if (cfg.identity.delegatedAdminAccount !== cfg.foundation.orgInfra.accountName) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `delegatedAdminAccount must be the org-infra account ('${cfg.foundation.orgInfra.accountName}'): other delegated admins are unsupported`,
+      });
     }
     const names = [
       cfg.foundation.orgInfra.accountName,

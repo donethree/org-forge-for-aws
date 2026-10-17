@@ -2,14 +2,15 @@ import * as cdk from 'aws-cdk-lib';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
-import { projectPipelineRoleName } from '../infrastructure/project-pipeline-stack.js';
 
 export interface ImagesStackProps extends cdk.StackProps {
   projectKeys: string[];
-  /** org-infra account: home of the per-project pipeline build roles. */
+  /** org-infra account ID whose build roles are condition-gated to push. */
   orgInfraAccountId: string;
   /** Project key → member env account IDs holding that project's deploy roles. */
   memberAccounts: Record<string, string[]>;
+  /** Project key → org-infra build role ARNs allowed to push. */
+  buildRoleArns: Record<string, string[]>;
 }
 
 const titleCase = (key: string) =>
@@ -41,22 +42,32 @@ export class ImagesStack extends cdk.Stack {
       });
       repo.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
       new cdk.CfnOutput(this, `${titleCase(key)}RepositoryUri`, { value: repo.repositoryUri });
-      const memberPrincipals = (props.memberAccounts[key] ?? []).map(
-        (accountId) => new iam.ArnPrincipal(`arn:aws:iam::${accountId}:role/OrgForgeMemberDeployRole`),
+      const buildArns = props.buildRoleArns[key] ?? [];
+      const memberAccounts = props.memberAccounts[key] ?? [];
+      const memberRoleArns = memberAccounts.map(
+        (accountId) => `arn:aws:iam::${accountId}:role/OrgForgeMemberDeployRole`,
       );
-      repo.addToResourcePolicy(
-        new iam.PolicyStatement({
-          sid: 'OrgForgePush',
-          actions: PUSH_ACTIONS,
-          principals: [new iam.ArnPrincipal(`arn:aws:iam::${props.orgInfraAccountId}:role/${projectPipelineRoleName(key)}`), ...memberPrincipals],
-        }),
-      );
-      if (memberPrincipals.length > 0) {
+      if (buildArns.length > 0) {
+        repo.addToResourcePolicy(
+          new iam.PolicyStatement({
+            sid: 'OrgForgePush',
+            actions: PUSH_ACTIONS,
+            principals: [new iam.AccountPrincipal(props.orgInfraAccountId).withConditions({
+              StringEquals: { 'aws:PrincipalArn': buildArns },
+            })],
+          }),
+        );
+      }
+      if (memberAccounts.length > 0) {
         repo.addToResourcePolicy(
           new iam.PolicyStatement({
             sid: 'OrgForgePull',
             actions: PULL_ACTIONS,
-            principals: memberPrincipals,
+            principals: memberAccounts.map(
+              (accountId) => new iam.AccountPrincipal(accountId).withConditions({
+                StringEquals: { 'aws:PrincipalArn': memberRoleArns },
+              }),
+            ),
           }),
         );
       }

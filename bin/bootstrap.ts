@@ -15,14 +15,19 @@ import {
 } from '@aws-sdk/client-codepipeline';
 import {
   DescribeOrganizationCommand,
+  EnableAWSServiceAccessCommand,
+  ListDelegatedAdministratorsCommand,
   ListRootsCommand,
+  RegisterDelegatedAdministratorCommand,
   OrganizationsClient,
 } from '@aws-sdk/client-organizations';
 import { ListInstancesCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
 import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { assumeMemberCredentials } from '../lib/bootstrap/member-account-credentials.js';
 import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
+import { ensureDelegatedAdmin } from '../lib/bootstrap/delegated-admin.js';
 import { ensureDeploymentTrust, ensureManagementStack } from '../lib/bootstrap/ensure-management-stack.js';
+import { waitForCloudFormation } from '../lib/bootstrap/change-sets.js';
 import { ensureMemberCdkBootstrap } from '../lib/bootstrap/ensure-cdk-bootstrap.js';
 import { commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
 import { verifyPipelineHandoff } from '../lib/bootstrap/pipeline-handoff.js';
@@ -63,7 +68,6 @@ async function main() {
   const orgs = new OrganizationsClient({ credentials, region });
   const sso = new SSOAdminClient({ credentials, region });
   const cfnClient = new CloudFormationClient({ credentials, region });
-  const codepipelineClient = new CodePipelineClient({ credentials, region });
 
   const preflight = await runPreflight(input, {
     sts: {
@@ -88,6 +92,14 @@ async function main() {
       async listRoots() {
         const out = await orgs.send(new ListRootsCommand({}));
         return { RootId: out.Roots?.[0]?.Id ?? '' };
+      },
+      async listDelegatedAdministrators() {
+        try {
+          const out = await orgs.send(new ListDelegatedAdministratorsCommand({}));
+          return (out.DelegatedAdministrators ?? []).map((a) => a.Id ?? '');
+        } catch (error) {
+          throw credentialError(error, 'preflight');
+        }
       },
     },
     sso: {
@@ -145,12 +157,42 @@ async function main() {
       }
     },
     async waitFor(state: string, params: Record<string, unknown>) {
-      const waiter = state === 'StackCreateComplete' ? waitUntilStackCreateComplete : waitUntilStackUpdateComplete;
-      return waiter({ client: cfnClient, maxWaitTime: 1800 }, params as never);
+      return waitForCloudFormation(cfnClient, state, params);
     },
   };
 
   const ids = await ensureManagementStack({ cfn, run: runCommand }, { config, rootId });
+
+  if (config.identity.enabled) {
+    const delegation = await ensureDelegatedAdmin(
+      {
+        async listDelegatedAdministrators() {
+          try {
+            const out = await orgs.send(new ListDelegatedAdministratorsCommand({}));
+            return (out.DelegatedAdministrators ?? []).map((a) => a.Id ?? '');
+          } catch (error) {
+            throw credentialError(error, 'list delegated administrators for sso.amazonaws.com');
+          }
+        },
+        async enableAWSServiceAccess() {
+          try {
+            await orgs.send(new EnableAWSServiceAccessCommand({ ServicePrincipal: 'sso.amazonaws.com' }));
+          } catch (error) {
+            throw credentialError(error, 'enable service access for sso.amazonaws.com');
+          }
+        },
+        async registerDelegatedAdministrator(accountId: string) {
+          try {
+            await orgs.send(new RegisterDelegatedAdministratorCommand({ AccountId: accountId, ServicePrincipal: 'sso.amazonaws.com' }));
+          } catch (error) {
+            throw credentialError(error, 'register delegated administrator for sso.amazonaws.com');
+          }
+        },
+      },
+      { orgInfraAccountId: ids.accountIds.orgInfra },
+    );
+    console.log(`identity center delegated administration: ${delegation}`);
+  }
 
   const org = await orgs.send(new DescribeOrganizationCommand({})).catch((error) => {
     throw credentialError(error, 'describe organization');
@@ -233,8 +275,13 @@ async function main() {
   await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(), remoteUrl: repoUrl });
   await deploy('OrganizationPipelineStack', memberEnvs['orgInfra']!);
 
-  const deployRoleArn = `arn:aws:iam::${ids.accountIds.orgInfra}:role/OrgForgePipelineDeployRole`;
+  const deployRoleArn = `arn:aws:iam::${ids.accountIds.orgInfra}:role/OrgForgeDeployBuildRole`;
   await ensureDeploymentTrust(cfn, 'OrgForgeBootstrapStack', deployRoleArn);
+
+  const orgInfraEnv = memberEnvs['orgInfra']!;
+  const codepipelineClient = new CodePipelineClient({ region, credentials: {
+    accessKeyId: orgInfraEnv.AWS_ACCESS_KEY_ID!, secretAccessKey: orgInfraEnv.AWS_SECRET_ACCESS_KEY!, sessionToken: orgInfraEnv.AWS_SESSION_TOKEN,
+  } });
 
   await verifyPipelineHandoff(
     {

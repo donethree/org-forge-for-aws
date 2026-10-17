@@ -21,7 +21,14 @@ export const GeneratedConfig = z
         projects: z.record(z.record(idString)).optional(),
       })
       .strict(),
-    identityCenter: z.object({ instanceArn: idString, identityStoreId: idString }).strict(),
+    identityCenter: z
+      .object({
+        instanceArn: idString,
+        identityStoreId: idString,
+        /** Management-owned permission-set ARNs from the ownership stage. */
+        permissionSetArns: z.record(idString).optional(),
+      })
+      .strict(),
   })
   .strict();
 export type GeneratedConfig = z.infer<typeof GeneratedConfig>;

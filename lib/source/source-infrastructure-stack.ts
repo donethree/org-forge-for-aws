@@ -12,6 +12,10 @@ export interface SourceInfrastructureStackProps extends cdk.StackProps {
   orgInfraEventBusArn: string;
   /** org-infra account ID: the only trusted Git-read principal. */
   orgInfraAccountId: string;
+  /** Org pipeline artifact bucket ARN (identity side of cross-account source). */
+  artifactBucketArn: string;
+  /** Region of the org artifact key (org-infra home region). */
+  orgInfraRegion: string;
 }
 
 /** CodeCommit home for the organization repo, with a scoped cross-account read role and push trigger. */
@@ -34,8 +38,35 @@ export class SourceInfrastructureStack extends cdk.Stack {
     });
     gitRead.addToPolicy(
       new iam.PolicyStatement({
-        actions: ['codecommit:GitPull', 'codecommit:GetBranch', 'codecommit:GetCommit', 'codecommit:ListBranches'],
+        actions: ['codecommit:GitPull', 'codecommit:GetBranch', 'codecommit:GetCommit', 'codecommit:GetRepository', 'codecommit:ListBranches'],
         resources: [repo.repositoryArn],
+      }),
+    );
+    gitRead.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['codecommit:UploadArchive', 'codecommit:GetUploadArchiveStatus', 'codecommit:CancelUploadArchive'],
+        resources: [repo.repositoryArn],
+      }),
+    );
+    gitRead.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['s3:GetObject', 's3:PutObject'],
+        resources: [`${props.artifactBucketArn}/*`],
+      }),
+    );
+    gitRead.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['s3:ListBucket'],
+        resources: [props.artifactBucketArn],
+      }),
+    );
+    // Key-side admission lives in the org pipeline key policy; identity side is
+    // constrained to this org's key via the deterministic artifact alias.
+    gitRead.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['kms:Decrypt', 'kms:Encrypt', 'kms:GenerateDataKey', 'kms:DescribeKey'],
+        resources: [`arn:${cdk.Aws.PARTITION}:kms:${props.orgInfraRegion}:${props.orgInfraAccountId}:key/*`],
+        conditions: { StringEquals: { 'kms:RequestAlias': `alias/org-forge-artifacts-${props.organizationName}` } },
       }),
     );
 

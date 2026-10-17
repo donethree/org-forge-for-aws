@@ -26,6 +26,8 @@ Complete every item in `README.md` under "Manual steps": root MFA, Organizations
 
 ## 4. Dry run, then bootstrap
 
+When identity management is enabled, an IAM Identity Center organization instance must exist in the home region; absence is a preflight failure. Approval actions are assigned on org-infra: the ReleaseApprovers group carries `AWSCodePipelineApproverAccess` in the org-infra account, where the organization pipeline lives, so approve the first organization pipeline execution with those credentials — pipeline inspection and handoff use credentials for that account, not management credentials. Preflight always reads the configured home region (clients are pinned to it), regardless of your shell's `AWS_REGION`.
+
 ```bash
 aws sts get-caller-identity --profile management
 pnpm org-forge:preflight -- --profile management
@@ -35,6 +37,10 @@ pnpm org-forge:bootstrap -- --profile management
 Preflight is read-only. Bootstrap is resumable — re-run it after any interruption; it discovers completed phases instead of duplicating accounts, repos, or pipelines. It prints account IDs, the repo URL, the pipeline name, and remaining manual items.
 
 ## 5. First project
+
+Project build contract: a pnpm-compatible CDK application with `cdk.json`, a local `aws-cdk` v2 dev dependency, and preferably a committed `pnpm-lock.yaml`. CodeBuild uses Node 22 and pnpm 11.10.0, installs with a frozen lockfile when present, then runs local `cdk synth` and `cdk deploy`. A broken existing lockfile is an error, not grounds for an unlocked reinstall. Without a lockfile the install is not reproducible; commit one before production use. The modern CDK bootstrap execution role controls deployment permissions (the default bootstrap policy is administrative within the target account).
+
+CODE_ZIP source artifacts have no Git history. The rename gate warns and skips in those builds; it is not a durable last-applied-state guard. Treat account identity changes as manual migrations until that limitation is addressed.
 
 ```bash
 cp config/projects/example.project.ts config/projects/payments.project.ts

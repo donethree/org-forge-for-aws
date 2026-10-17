@@ -5,6 +5,7 @@ function deps(status = 'ACTIVE') {
   return {
     describeAccount: vi.fn().mockResolvedValue({ status }),
     closeAccount: vi.fn().mockResolvedValue(undefined),
+    listAccountIds: vi.fn().mockResolvedValue(['666666666666']),
   };
 }
 
@@ -13,6 +14,14 @@ const input = { accountId: '666666666666', confirmation: '666666666666', protect
 test('confirmation mismatch refuses before any AWS call', async () => {
   const d = deps();
   await expect(retireAccount(d, { ...input, confirmation: 'x' })).rejects.toThrow(/confirm/i);
+  expect(d.describeAccount).not.toHaveBeenCalled();
+  expect(d.closeAccount).not.toHaveBeenCalled();
+});
+
+test('foreign account refuses before describe and close', async () => {
+  const d = deps();
+  d.listAccountIds.mockResolvedValue([]);
+  await expect(retireAccount(d, input)).rejects.toThrow(/organization|member/i);
   expect(d.describeAccount).not.toHaveBeenCalled();
   expect(d.closeAccount).not.toHaveBeenCalled();
 });

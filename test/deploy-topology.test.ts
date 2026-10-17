@@ -30,10 +30,11 @@ test('creates absent stack and returns outputs', async () => {
 
 test('update no-op on empty changes', async () => {
   const empty = Object.assign(new Error('No updates are to be performed'), { name: 'ValidationError' });
-  const cfn = cfnFake({ describe: outputsStack(), execute: empty });
+  const cfn = cfnFake({ describe: outputsStack() });
+  cfn.waitFor.mockRejectedValueOnce(empty);
   const outputs = await deployTemplate(cfn, { stackName: 'S', templateBody: '{}' });
   expect(outputs).toEqual({ A: '1' });
-  expect(cfn.waitFor).not.toHaveBeenCalled();
+  expect(cfn.executeChangeSet).not.toHaveBeenCalled();
 });
 
 test('failed stack aborts with recovery pointer', async () => {

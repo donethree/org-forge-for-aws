@@ -1,3 +1,7 @@
+import { fromIni } from '@aws-sdk/credential-providers';
+import { DescribeOrganizationCommand, ListDelegatedAdministratorsCommand, ListRootsCommand, OrganizationsClient } from '@aws-sdk/client-organizations';
+import { ListInstancesCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
+import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { resolveConfig } from '../config/generate.js';
 import { validateOrganizationConfig } from '../config/schema.js';
 
@@ -6,8 +10,58 @@ export interface PreflightClients {
   orgs: {
     describeOrganization(): Promise<{ FeatureSet: string }>;
     listRoots(): Promise<{ RootId: string }>;
+    listDelegatedAdministrators(): Promise<string[]>;
   };
   sso: { listInstances(): Promise<{ InstanceArn?: string }[]> };
+}
+
+type SendableClient = { send(command: unknown): Promise<any> };
+type PreflightSdkConstructor = new (config: { region: string; credentials: unknown }) => SendableClient;
+
+/**
+ * Build the read-only preflight client set. The region comes from the
+ * validated config's homeRegion — never from the ambient environment, so a
+ * stray AWS_REGION on the operator's shell cannot point preflight (and its
+ * Identity Center reads) at the wrong regional endpoint.
+ */
+export function createPreflightClients(options: {
+  region: string;
+  profile: string;
+  constructors?: { sts?: PreflightSdkConstructor; orgs?: PreflightSdkConstructor; sso?: PreflightSdkConstructor };
+  credentials?: (profile: string) => unknown;
+}): PreflightClients {
+  const credentials = options.credentials ? options.credentials(options.profile) : fromIni({ profile: options.profile });
+  const sts = new (options.constructors?.sts ?? (STSClient as unknown as PreflightSdkConstructor))({ region: options.region, credentials });
+  const orgs = new (options.constructors?.orgs ?? (OrganizationsClient as unknown as PreflightSdkConstructor))({ region: options.region, credentials });
+  const sso = new (options.constructors?.sso ?? (SSOAdminClient as unknown as PreflightSdkConstructor))({ region: options.region, credentials });
+  return {
+    sts: {
+      async getCallerIdentity() {
+        const out = await sts.send(new GetCallerIdentityCommand({}));
+        return { Account: out?.Account ?? '' };
+      },
+    },
+    orgs: {
+      async describeOrganization() {
+        const out = await orgs.send(new DescribeOrganizationCommand({}));
+        return { FeatureSet: out?.Organization?.FeatureSet ?? '' };
+      },
+      async listRoots() {
+        const out = await orgs.send(new ListRootsCommand({}));
+        return { RootId: out?.Roots?.[0]?.Id ?? '' };
+      },
+      async listDelegatedAdministrators() {
+        const out = await orgs.send(new ListDelegatedAdministratorsCommand({}));
+        return (out?.DelegatedAdministrators ?? []).map((a: { Id?: string | null }) => a?.Id ?? '');
+      },
+    },
+    sso: {
+      async listInstances() {
+        const out = await sso.send(new ListInstancesCommand({}));
+        return (out?.Instances ?? []).map((i: { InstanceArn?: string | null }) => ({ InstanceArn: i?.InstanceArn ?? '' }));
+      },
+    },
+  };
 }
 
 export interface PreflightOpts {
@@ -74,8 +128,22 @@ export async function runPreflight(
   }
 
   const instances = await clients.sso.listInstances();
-  if (instances.length === 0) {
-    warnings.push('no Identity Center organization instance found: enable it in the management console before access deployment (warn-only, never auto-created)');
+  if (input.identity.enabled && instances.length === 0) {
+    failures.push('no Identity Center organization instance found: enable it in the management console in homeRegion before deployment (never auto-created)');
+  }
+
+  if (input.identity.enabled) {
+    const delegated = await clients.orgs.listDelegatedAdministrators();
+    const infraId = resolved.generated?.accountIds.orgInfra ?? '';
+    if (delegated.includes(infraId)) {
+      // org-infra is the registered delegated admin; nothing to check.
+    } else if (delegated.length > 0) {
+      failures.push(`sso.amazonaws.com delegated administration is registered to ${delegated.join(', ')} instead of org-infra: deregister it first so bootstrap can register org-infra`);
+    } else if (infraId === '') {
+      warnings.push('identity enabled but org-infra is unknown pre-bootstrap: bootstrap will register sso.amazonaws.com delegated administration via RegisterDelegatedAdministrator');
+    } else {
+      failures.push(`org-infra (${infraId}) is not registered for sso.amazonaws.com delegated administration: run bootstrap to register it via RegisterDelegatedAdministrator`);
+    }
   }
 
   for (const project of input.projects) {

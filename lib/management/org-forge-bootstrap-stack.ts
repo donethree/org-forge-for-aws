@@ -3,6 +3,7 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as org from 'aws-cdk-lib/aws-organizations';
 import { Construct } from 'constructs';
 import { foundationEmail, type OrganizationConfig } from '../config/schema.js';
+import { managementSynthesizer } from './management-synthesizer.js';
 
 export interface OrgForgeBootstrapStackProps extends cdk.StackProps {
   config: OrganizationConfig;
@@ -18,7 +19,10 @@ export interface OrgForgeBootstrapStackProps extends cdk.StackProps {
  */
 export class OrgForgeBootstrapStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: OrgForgeBootstrapStackProps) {
-    super(scope, id, props);
+    super(scope, id, {
+      synthesizer: managementSynthesizer(),
+      ...props,
+    });
     const { config, rootId } = props;
 
     const infraOu = new org.CfnOrganizationalUnit(this, 'InfrastructureOU', {
@@ -50,16 +54,121 @@ export class OrgForgeBootstrapStack extends cdk.Stack {
     // Late binding (follow-on plan): org-infra does not exist yet, so both
     // roles initially trust the management account only. A second change set
     // narrows trust to the exact org-infra CodeBuild role before first use.
-    new iam.Role(this, 'OrgForgeDeploymentRole', {
+    const deploymentRole = new iam.Role(this, 'OrgForgeDeploymentRole', {
       roleName: 'OrgForgeDeploymentRole',
       assumedBy: new iam.AccountRootPrincipal(),
-      description: 'Assumed by the org-infra pipeline to deploy approved management stacks',
+      description: 'Assumed by the org-infra deploy build to run the phase-2 loop',
     });
-    new iam.Role(this, 'OrgForgeCfnExecutionRole', {
-      roleName: 'OrgForgeCfnExecutionRole',
-      assumedBy: new iam.ServicePrincipal('cloudformation.amazonaws.com'),
-      description: 'CloudFormation service role for Organizations resources',
-    });
+    deploymentRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: [
+          'organizations:DescribeOrganization',
+          'organizations:ListRoots',
+          'organizations:ListAccounts',
+          'organizations:DescribeAccount',
+          'organizations:CreateOrganizationalUnit',
+          'organizations:DescribeOrganizationalUnit',
+          'organizations:UpdateOrganizationalUnit',
+          'organizations:DeleteOrganizationalUnit',
+          'organizations:ListParents',
+          'organizations:ListChildren',
+          'organizations:ListAccountsForParent',
+          'organizations:ListTagsForResource',
+          'organizations:TagResource',
+          'organizations:UntagResource',
+          'organizations:CreateAccount',
+          'organizations:DescribeCreateAccountStatus',
+          'organizations:MoveAccount',
+          'organizations:ListPolicies',
+          'organizations:DescribePolicy',
+          'organizations:CreatePolicy',
+          'organizations:UpdatePolicy',
+          'organizations:DeletePolicy',
+          'organizations:AttachPolicy',
+          'organizations:DetachPolicy',
+          'organizations:ListTargetsForPolicy',
+          'organizations:EnablePolicyType',
+        ],
+        resources: ['*'],
+      }),
+    );
+    deploymentRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['cloudformation:DescribeStacks', 'cloudformation:DescribeStackEvents', 'cloudformation:CreateChangeSet', 'cloudformation:DescribeChangeSet', 'cloudformation:DeleteChangeSet', 'cloudformation:ExecuteChangeSet'],
+        resources: [
+          `arn:${this.partition}:cloudformation:*:${this.account}:stack/OrgForge*/*`,
+          `arn:${this.partition}:cloudformation:*:${this.account}:changeSet/org-forge-*/*`,
+        ],
+      }),
+    );
+    deploymentRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: [
+          'sso:ListInstances',
+          'sso:CreatePermissionSet',
+          'sso:DescribePermissionSet',
+          'sso:UpdatePermissionSet',
+          'sso:DeletePermissionSet',
+          'sso:AttachManagedPolicyToPermissionSet',
+          'sso:DetachManagedPolicyFromPermissionSet',
+          'sso:ListAccountAssignments',
+          'sso:CreateAccountAssignment',
+          'sso:DeleteAccountAssignment',
+          'sso:DescribeAccountAssignmentCreationStatus',
+          'sso:DescribeAccountAssignmentDeletionStatus',
+        ],
+        resources: ['*'],
+      }),
+    );
+    // Identity Center account assignments provision reserved SSO roles in the
+    // management account; the deployment build must manage those paths.
+    deploymentRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: [
+          'iam:CreateRole',
+          'iam:UpdateRole',
+          'iam:DeleteRole',
+          'iam:GetRole',
+          'iam:AttachRolePolicy',
+          'iam:DetachRolePolicy',
+          'iam:ListAttachedRolePolicies',
+          'iam:TagRole',
+          'iam:UntagRole',
+        ],
+        resources: [
+          `arn:${this.partition}:iam::${this.account}:role/aws-reserved/sso.amazonaws.com/*`,
+          `arn:${this.partition}:iam::${this.account}:role/aws-reserved/sso/*/AWSReservedSSO_*`,
+        ],
+      }),
+    );
+    deploymentRole.addToPolicy(
+      new iam.PolicyStatement({ actions: ['iam:ListRoles'], resources: ['*'] }),
+    );
+    deploymentRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['iam:PassRole'],
+        resources: [
+          `arn:${this.partition}:iam::${this.account}:role/aws-reserved/sso.amazonaws.com/*`,
+          `arn:${this.partition}:iam::${this.account}:role/aws-reserved/sso/*/AWSReservedSSO_*`,
+        ],
+        conditions: { StringEquals: { 'iam:PassedToService': 'sso.amazonaws.com' } },
+      }),
+    );
+    deploymentRole.addToPolicy(
+      new iam.PolicyStatement({ actions: ['budgets:ViewBudget', 'budgets:ModifyBudget', 'budgets:ListTagsForResource', 'budgets:TagResource', 'budgets:UntagResource'], resources: ['*'] }),
+    );
+    deploymentRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['identitystore:DescribeGroup', 'identitystore:GetGroupId', 'identitystore:ListGroups'],
+        resources: ['*'],
+      }),
+    );
+    deploymentRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['sts:AssumeRole'],
+        resources: ['arn:aws:iam::*:role/OrganizationAccountAccessRole'],
+      }),
+    );
 
     new cdk.CfnOutput(this, 'OrgInfraAccountId', { value: infra.attrAccountId });
     new cdk.CfnOutput(this, 'SourceAccountId', { value: source.attrAccountId });

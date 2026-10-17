@@ -32,7 +32,10 @@ export async function checkStableAgainstRevision(
 ): Promise<void> {
   const revision = input.revision ?? 'HEAD';
   const dir = await materializeRevision(deps.run, input.workdir, revision);
-  if (!dir) return;
+  if (!dir) {
+    console.warn('warning: rename gate skipped: source history unavailable; deployed-state identity checks are NOT enforced in CODE_ZIP builds');
+    return;
+  }
   const previous = (
     await import(pathToFileURL(join(dir, 'config', 'organization.config.ts')).href)
   ).default as OrganizationConfig;

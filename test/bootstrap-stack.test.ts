@@ -44,6 +44,35 @@ test('deployment role trusts management root only', () => {
   expect(doc).not.toContain('org-infra');
 });
 
+test('management assignments deploy through one role with reserved-SSO provisioning grants', () => {
+  const t = synth();
+  const text = JSON.stringify(t.toJSON());
+  expect(text).not.toContain('OrgForgeCfnExecutionRole');
+  // Role statements attach as default-policy resources (AWS::IAM::Policy), not inline Policies.
+  const policyDocs = Object.values(t.findResources('AWS::IAM::Policy')).map((p: any) => p.Properties.PolicyDocument);
+  const allStatements = policyDocs.flatMap((d: any) => d.Statement);
+  const provisioning = allStatements.find((s: any) => (s.Action as string[]).includes('iam:CreateRole'));
+  expect(provisioning).toBeTruthy();
+  const resources = JSON.stringify(provisioning.Resource);
+  expect(resources).toContain('role/aws-reserved/sso.amazonaws.com/');
+  expect(resources).toContain('role/aws-reserved/sso/');
+  expect(resources).toContain('AWSReservedSSO_');
+  for (const action of ['iam:DeleteRole', 'iam:AttachRolePolicy', 'iam:DetachRolePolicy', 'iam:ListAttachedRolePolicies', 'iam:TagRole', 'iam:UntagRole', 'iam:UpdateRole']) {
+    expect(provisioning.Action).toContain(action);
+  }
+  const listStatement = allStatements.find((s: any) => (s.Action as string[]).includes('iam:ListRoles'));
+  expect(listStatement).toBeTruthy();
+  const passRole = allStatements.find((s: any) => (s.Action as string[]).includes('iam:PassRole'));
+  expect(JSON.stringify(passRole.Condition)).toContain('sso.amazonaws.com');
+});
+
+test('permission sets can be updated and managed policies attached by the deploy build', () => {
+  const text = JSON.stringify(synth().toJSON());
+  for (const action of ['sso:UpdatePermissionSet', 'sso:AttachManagedPolicyToPermissionSet', 'sso:DetachManagedPolicyFromPermissionSet']) {
+    expect(text).toContain(action);
+  }
+});
+
 test('template is asset-free and under the direct-deploy limit', () => {
   const t = synth();
   const json = JSON.stringify(t.toJSON());
@@ -59,4 +88,37 @@ test('outputs expose account IDs and OU exports', () => {
   const json = t.toJSON() as any;
   expect(json.Outputs['InfrastructureOuId'].Export.Name).toBe('OrgForge-InfrastructureOuId');
   expect(json.Outputs['ApplicationsOuId'].Export.Name).toBe('OrgForge-ApplicationsOuId');
+});
+
+test('deployment role is privileged and scoped', () => {
+  const t = synth();
+  const text = JSON.stringify(t.toJSON());
+  for (const action of [
+    'organizations:DescribeOrganization',
+    'organizations:ListRoots',
+    'organizations:ListAccounts',
+    'organizations:CreateAccount',
+    'organizations:CreateOrganizationalUnit',
+    'organizations:TagResource',
+    'budgets:ModifyBudget',
+    'organizations:DescribeCreateAccountStatus',
+    'organizations:CreatePolicy',
+    'organizations:DescribePolicy',
+    'organizations:AttachPolicy',
+    'organizations:DetachPolicy',
+    'organizations:ListPolicies',
+    'organizations:EnablePolicyType',
+    'cloudformation:DescribeStacks',
+    'cloudformation:CreateChangeSet',
+    'cloudformation:DescribeChangeSet',
+    'cloudformation:ExecuteChangeSet',
+    'sso:ListInstances',
+    'sso:CreatePermissionSet',
+    'sso:CreateAccountAssignment',
+    'identitystore:DescribeGroup',
+    'sts:AssumeRole',
+  ]) {
+    expect(text, `deployment role grants ${action}`).toContain(action);
+  }
+  expect(text).not.toContain('OrgForgePipelineDeployRole');
 });

@@ -14,7 +14,6 @@ export interface ShareAmisDeps {
   describeOwnedImages(): Promise<OwnedAmi[]>;
   describeLaunchPermissions(imageId: string): Promise<string[]>;
   describeSnapshotPermissions(snapshotId: string): Promise<string[]>;
-  getEbsDefaultKmsKeyId(): Promise<string>;
   setLaunchPermissions(imageId: string, add: string[], remove: string[]): Promise<void>;
   setSnapshotPermissions(snapshotId: string, add: string[], remove: string[]): Promise<void>;
 }
@@ -22,12 +21,6 @@ export interface AmiShareInput {
   name: string;
   amiIds: string[];
   accountIds: string[];
-}
-
-/** Compare key IDs by trailing segment (handles raw IDs and ARNs). */
-function normalizeKeyId(id: string): string {
-  const afterSlash = id.split('/').pop() ?? id;
-  return afterSlash.split(':').pop() ?? afterSlash;
 }
 
 async function syncSnapshots(deps: ShareAmisDeps, snapshots: string[], wanted: string[]): Promise<void> {
@@ -44,7 +37,9 @@ async function syncSnapshots(deps: ShareAmisDeps, snapshots: string[], wanted: s
 /**
  * Declarative AMI launch-permission sync. Declared shares converge exactly;
  * self-owned AMIs with principals no share declares get revoked (retirement).
- * Fails closed on missing or CMK-encrypted AMIs — CMKs are out of scope.
+ * Fails closed BEFORE any mutation on missing or encrypted AMIs — even under
+ * the account default key — because cross-account sharing cannot carry KMS
+ * grants for EBS-backed images (unencrypted AMIs only).
  */
 export async function syncAmiShares(
   deps: ShareAmisDeps,
@@ -65,6 +60,8 @@ export async function syncAmiShares(
   const amiIds = [...union.keys()];
   const described = await deps.describeImages(amiIds);
   const byId = new Map(described.map((d) => [d.imageId, d]));
+  // Validate the whole batch before touching anything: a mixed batch must
+  // leave every AMI untouched, never partially mutated.
   for (const amiId of amiIds) {
     const desc = byId.get(amiId);
     if (!desc) {
@@ -72,12 +69,12 @@ export async function syncAmiShares(
       throw new Error(`ami shares [${names.join(',')}]: AMI ${amiId} not found: recovery: verify the ID and region before retrying`);
     }
     const names = input.shares.filter((s) => s.amiIds.includes(amiId)).map((s) => s.name);
-    if (desc.encrypted && desc.kmsKeyId) {
-      const defaultKey = await deps.getEbsDefaultKmsKeyId();
-      if (normalizeKeyId(desc.kmsKeyId) !== normalizeKeyId(defaultKey)) {
-        throw new Error(`ami shares [${names.join(',')}]: AMI ${amiId} uses a customer-managed key (only default EBS encryption is supported): recovery: re-encrypt or remove it`);
-      }
+    if (desc.encrypted) {
+      throw new Error(`ami shares [${names.join(',')}]: AMI ${amiId} has EBS-encrypted snapshots (unencrypted AMIs only; sharing cannot carry KMS grants): recovery: re-create it from unencrypted snapshots or remove it from config`);
     }
+  }
+  for (const amiId of amiIds) {
+    const desc = byId.get(amiId)!;
     const wanted = [...(union.get(amiId) ?? [])];
     const current = await deps.describeLaunchPermissions(amiId);
     const add = wanted.filter((a) => !current.includes(a));

@@ -1,11 +1,12 @@
 import { App, type Stack } from 'aws-cdk-lib';
 import { projectStackName } from '../management/org-forge-project-stack.js';
-import { OrgForgeAccessStack, MGMT_ACCESS_STACK } from '../access/access-stack.js';
+import { OrgForgeAccessStack, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, permissionSetOutputKey } from '../access/access-stack.js';
+import { MANAGEMENT_PERMISSION_SET, resolveAccessAssignments } from '../access/resolve-access.js';
 import { syncAmiShares, type ShareAmisDeps } from '../images/share-amis.js';
 import { ensureAdoptedAttachment, resolveGroupIds, verifyAdoptedContent } from '../access/deploy-access.js';
-import { resolveAccessAssignments } from '../access/resolve-access.js';
 import { ACCESS_STACK, buildWave1Targets } from './member-targets.js';
 import type { MemberDeployTarget } from './deploy-members.js';
+import { managementSynthesizer } from '../management/management-synthesizer.js';
 import { OrgForgeFoundationStack } from '../management/org-forge-foundation-stack.js';
 import { OrgForgeProjectStack } from '../management/org-forge-project-stack.js';
 import { rediscoverGenerated } from './rediscover.js';
@@ -26,11 +27,11 @@ export interface Phase2Deps {
   persist(generated: GeneratedConfig): Promise<void>;
   init(input: { accounts: { name: string; accountId: string; projectKey?: string }[]; region: string }): Promise<unknown>;
   memberDeploy?: (targets: MemberDeployTarget[]) => Promise<Record<string, string>>;
-  memberOutputs?: (targets: { name: string; accountId: string; stackName: string }[]) => Promise<Record<string, Record<string, string>>>;
+  memberOutputs?: (targets: { name: string; accountId: string; region: string; stackName: string }[]) => Promise<Record<string, Record<string, string>>>;
   verifyOrg?: (generated: GeneratedConfig) => Promise<{ ok: boolean; failures: string[] }>;
   describePolicy?: (policyId: string) => Promise<unknown>;
   attachmentOps?: { listTargets(policyId: string): Promise<string[]>; attachPolicy(policyId: string, targetId: string): Promise<void> };
-  imagesEc2?: ShareAmisDeps;
+  imagesEc2?: (imagesAccountId: string) => Promise<ShareAmisDeps>;
 }
 export interface Phase2Input {
   config: OrganizationConfig;
@@ -38,6 +39,24 @@ export interface Phase2Input {
   extraManagementStacks?: Phase2TopologyStack[];
   memberPhase?: boolean;
   adoptedPolicyId?: string;
+}
+
+/**
+ * Stacks whose presence `verifyOrganization` treats as proof the whole phase
+ * is applied: the pre-phase-2 management stacks, both post-phase-2 access
+ * stages (ownership runs before wave 1, assignments after), and one project
+ * stack per project key. Keep this in lockstep with what runPhase2 actually
+ * deploys — verification that names a stack nobody deploys fails every run.
+ */
+export function expectedTopologyStacks(projectKeys: string[]): string[] {
+  return [
+    'OrgForgeBootstrapStack',
+    'OrgForgeFoundationStack',
+    'OrgForgePoliciesStack',
+    MGMT_OWNERSHIP_STACK,
+    MGMT_ASSIGNMENTS_STACK,
+    ...projectKeys.map((key) => projectStackName(key)),
+  ];
 }
 
 /** In-process synthesis of the management topology templates (no CLI). */
@@ -59,6 +78,47 @@ export function defaultSynthStacks(
   });
 }
 
+interface IdentityCenterInstance {
+  instanceArn: string;
+  identityStoreId: string;
+}
+
+/**
+ * Management-owned permission sets: only the sets used in management
+ * assignments (locked convention). AWS forbids delegated admins from
+ * modifying sets provisioned in the management account, so ownership of
+ * those sets must live with a management deployment.
+ */
+export function managementOwnedSets(config: OrganizationConfig): Record<string, { sessionHours: number; policies: string[] }> {
+  if (!config.identity.enabled) return {};
+  const set = config.identity.permissionSets[MANAGEMENT_PERMISSION_SET];
+  if (!set) {
+    throw new Error(`identity enabled but permission set '${MANAGEMENT_PERMISSION_SET}' (required for management) is missing from config.identity.permissionSets`);
+  }
+  return { [MANAGEMENT_PERMISSION_SET]: set };
+}
+
+/** Synthesize the management-owned permission-set stage (asset-free, direct change sets). */
+function buildOwnershipStack(
+  config: OrganizationConfig,
+  instances: IdentityCenterInstance[],
+): Phase2TopologyStack | undefined {
+  const ownedSets = managementOwnedSets(config);
+  const instance = instances[0];
+  if (Object.keys(ownedSets).length === 0 || !instance?.instanceArn) return undefined;
+  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
+  const stack = new OrgForgeAccessStack(app, MGMT_OWNERSHIP_STACK, {
+    instanceArn: instance.instanceArn,
+    identityStoreId: instance.identityStoreId,
+    permissionSets: ownedSets,
+    assignments: [],
+    scopeTag: 'management',
+    synthesizer: managementSynthesizer(),
+  });
+  const artifact = app.synth().getStackArtifact(stack.artifactId);
+  return { stackName: MGMT_OWNERSHIP_STACK, templateBody: JSON.stringify((artifact as { template: unknown }).template) };
+}
+
 /** Steady-state topology loop: gates → deploy → rediscover → persist → init. */
 export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<GeneratedConfig> {
   const { config, previous } = input;
@@ -70,9 +130,21 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   if (!previous || previous.managementAccountId === '') {
     throw new Error('no recorded management account: run bootstrap first');
   }
-  const stacks = deps.synthStacks(config, previous.ouIds);
-  const outputs = await deps.deploy([...stacks, ...(input.extraManagementStacks ?? [])]);
+  // Adopted policies are external content: verify they really deny leave and
+  // self-close BEFORE the policies stack makes any topology change. A bad
+  // candidate aborts the whole run without a single mutation.
+  if (input.adoptedPolicyId) {
+    if (!deps.describePolicy) {
+      throw new Error('adopted baseline wiring incomplete: describePolicy is required to gate adoption');
+    }
+    verifyAdoptedContent(await deps.describePolicy(input.adoptedPolicyId));
+  }
+  // Identity Center instance reads are independent of topology state; discover
+  // first so the ownership stage can bind the live instance ARN.
   const { organizationId, rootId, instances } = await deps.discover();
+  const ownershipStack = buildOwnershipStack(config, instances);
+  const stacks = deps.synthStacks(config, previous.ouIds);
+  const outputs = await deps.deploy([...stacks, ...(input.extraManagementStacks ?? []), ...(ownershipStack ? [ownershipStack] : [])]);
   const generated = rediscoverGenerated({
     config,
     previous,
@@ -86,12 +158,29 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   const accounts = [
     ...(generated.accountIds.dns ? [{ name: 'dns', accountId: generated.accountIds.dns }] : []),
     ...(generated.accountIds.images ? [{ name: 'images', accountId: generated.accountIds.images }] : []),
-    ...Object.entries(generated.accountIds.projects ?? {}).flatMap(([project, envs]) =>
-      Object.entries(envs).map(([env, accountId]) => ({ name: `${project}/${env}`, accountId, projectKey: project })),
-    ),
+    ...Object.entries(generated.accountIds.projects ?? {}).flatMap(([project, envs]) => {
+      const projectConfig = config.projects.find((p) => p.key === project);
+      return Object.entries(envs).map(([env, accountId]) => {
+        const envConfig =
+          projectConfig?.environments[env as 'beta' | 'prod'] ?? projectConfig?.environments.sandbox?.find((s) => s.name === env);
+        const extraRegions = (envConfig?.deployRegions ?? []).filter((r) => r !== config.homeRegion);
+        return {
+          name: `${project}/${env}`,
+          accountId,
+          projectKey: project,
+          ...(extraRegions.length > 0 ? { regions: extraRegions } : {}),
+        };
+      });
+    }),
   ];
   await deps.init({ accounts, region: config.homeRegion });
-  await runMemberPhase(deps, { config, generated, memberPhase: input.memberPhase, adoptedPolicyId: input.adoptedPolicyId });
+  await runMemberPhase(deps, {
+    config,
+    generated,
+    memberPhase: input.memberPhase,
+    adoptedPolicyId: input.adoptedPolicyId,
+    ownedSetArns: outputs[MGMT_OWNERSHIP_STACK],
+  });
   return generated;
 }
 
@@ -103,7 +192,7 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
  */
 async function runMemberPhase(
   deps: Phase2Deps,
-  input: { config: OrganizationConfig; generated: GeneratedConfig; memberPhase?: boolean; adoptedPolicyId?: string },
+  input: { config: OrganizationConfig; generated: GeneratedConfig; memberPhase?: boolean; adoptedPolicyId?: string; ownedSetArns?: Record<string, string> },
 ): Promise<void> {
   const { config, generated } = input;
   if (input.memberPhase === false) return;
@@ -114,32 +203,57 @@ async function runMemberPhase(
   const wave1 = buildWave1Targets({ config, generated });
   await deps.memberDeploy(wave1);
   const wave1Outputs = await deps.memberOutputs(
-    wave1.map((t) => ({ name: t.stackName, accountId: t.accountId, stackName: t.stackName })),
+    wave1.map((t) => ({ name: t.stackName, accountId: t.accountId, region: t.region, stackName: t.stackName })),
   );
 
-  const groupIds = resolveGroupIds(wave1Outputs[ACCESS_STACK] ?? {});
-  const mgmtApp = new App();
-  const mgmtAssignments = resolveAccessAssignments({ config, generated }).management.map((a) => ({
+  const assignments = resolveAccessAssignments({ config, generated }).management.map((a) => ({
     group: a.group,
     permissionSet: a.permissionSet,
     targetAccountId: a.accountId,
   }));
-  const mgmtStack = new OrgForgeAccessStack(mgmtApp, MGMT_ACCESS_STACK, {
+  // Management assignments run in the management account through direct
+  // change sets after wave 1 (groups must exist first). The stage carries no
+  // set resources of its own: every referenced set must resolve to an ARN —
+  // ownership-stage ARNs win; member-owned sets resolve from wave-1 outputs.
+  const ownedArns = input.ownedSetArns ?? {};
+  const wave1OutputsForAccess = wave1Outputs[ACCESS_STACK] ?? {};
+  const usedSets = Array.from(new Set(assignments.map((a) => a.permissionSet)));
+  for (const name of usedSets) {
+    if (!(name in config.identity.permissionSets)) {
+      throw new Error(`management assignment references permission set '${name}' which is not in config.identity.permissionSets`);
+    }
+  }
+  const setArns: Record<string, string> = {};
+  for (const name of usedSets) {
+    const owned = ownedArns[permissionSetOutputKey(name)];
+    const fromWave1 = wave1OutputsForAccess[permissionSetOutputKey(name)];
+    const arn = owned ?? fromWave1 ?? '';
+    if (arn === '') {
+      throw new Error(`management assignment needs permission set '${name}' but no ARN came from the ownership stage or wave-1 access outputs`);
+    }
+    setArns[name] = arn;
+  }
+
+  const groupIds = resolveGroupIds(wave1OutputsForAccess);
+  const mgmtApp = new App({ context: { '@aws-cdk/core:versionReporting': false } });
+  const mgmtStack = new OrgForgeAccessStack(mgmtApp, MGMT_ASSIGNMENTS_STACK, {
     instanceArn: generated.identityCenter.instanceArn,
     identityStoreId: generated.identityCenter.identityStoreId,
-    permissionSets: config.identity.permissionSets,
+    permissionSets: Object.fromEntries(usedSets.map((name) => [name, config.identity.permissionSets[name]])),
+    permissionSetArns: setArns,
     groupIds,
-    assignments: mgmtAssignments,
+    assignments,
     scopeTag: 'management',
+    synthesizer: managementSynthesizer(),
   });
   const mgmtAssembly = mgmtApp.synth();
   const mgmtArtifact = mgmtAssembly.getStackArtifact(mgmtStack.artifactId);
-  await deps.deploy([{ stackName: MGMT_ACCESS_STACK, templateBody: JSON.stringify((mgmtArtifact as { template: unknown }).template) }]);
+  await deps.deploy([{ stackName: MGMT_ASSIGNMENTS_STACK, templateBody: JSON.stringify((mgmtArtifact as { template: unknown }).template) }]);
 
   const imagesAccountId = generated.accountIds.images;
   if (imagesAccountId) {
     if (!deps.imagesEc2) {
-      throw new Error('images account discovered but imagesEc2 wiring missing: wire the EC2 client before running the member phase');
+      throw new Error('images account discovered but imagesEc2 wiring missing: pass an (imagesAccountId) => Promise<ShareAmisDeps> factory');
     }
     const projectIds = generated.accountIds.projects ?? {};
     const shares = config.foundation.images.amiShares.map((share) => ({
@@ -147,7 +261,8 @@ async function runMemberPhase(
       amiIds: [...share.amiIds],
       accountIds: share.projects.flatMap((key) => Object.values(projectIds[key] ?? {})),
     }));
-    await syncAmiShares(deps.imagesEc2, { shares });
+    // The factory binds to the DISCOVERED images account, not the recorded one.
+    await syncAmiShares(await deps.imagesEc2(imagesAccountId), { shares });
   }
 
   if (input.adoptedPolicyId) {

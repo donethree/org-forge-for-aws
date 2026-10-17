@@ -45,8 +45,46 @@ test('management mode references external group IDs', () => {
   expect(assignments[0].Properties.PrincipalId).toBe('g-123');
 });
 
+test('management assignments reuse permission sets without duplicate resources', () => {
+  const arn = 'arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-1234567890123456';
+  const t = synth({ groupIds: { OrgAdmins: 'g-123' }, permissionSetArns: { PlatformOperator: arn }, assignments: [{ group: 'OrgAdmins', permissionSet: 'PlatformOperator', targetAccountId: '111111111111' }] });
+  t.resourceCountIs('AWS::SSO::PermissionSet', 0);
+  t.hasResourceProperties('AWS::SSO::Assignment', { PermissionSetArn: arn });
+});
+
+test('sets-only ownership mode creates permission sets and no group resources', () => {
+  const t = synth({ assignments: [] });
+  expect(Object.keys(t.findResources('AWS::IdentityStore::Group'))).toHaveLength(0);
+  expect(Object.keys(t.findResources('AWS::SSO::Assignment'))).toHaveLength(0);
+  t.resourceCountIs('AWS::SSO::PermissionSet', 1);
+  t.hasOutput('PermissionSetPlatformOperatorArn', {});
+  expect(JSON.stringify(t.toJSON()).length).toBeGreaterThan(0);
+});
+
+test('delegated stack consumes owned ARNs and creates only the missing sets', () => {
+  const ownedArn = 'arn:aws:sso:::permissionSet/ssoins-x/ps-owned';
+  const sets = {
+    OrganizationAdmin: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/AdministratorAccess'] },
+    PlatformOperator: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/ReadOnlyAccess'] },
+  };
+  const t = synth({ permissionSets: sets, permissionSetArns: { OrganizationAdmin: ownedArn }, groups: ['OrgAdmins'], assignments: [] });
+  const setList = Object.values(t.findResources('AWS::SSO::PermissionSet')) as any[];
+  expect(setList).toHaveLength(1);
+  expect((setList[0] as any).Properties.Name).toBe('PlatformOperator');
+});
+
+test('created assignments reference group id attributes, not group refs', () => {
+  const t = synth({ groups: ['OrgAdmins'], assignments: [{ group: 'OrgAdmins', permissionSet: 'PlatformOperator', targetAccountId: '1' }] });
+  const assignments = Object.values(t.findResources('AWS::SSO::Assignment')) as any[];
+  expect(JSON.stringify(assignments[0].Properties.PrincipalId)).toEqual('{"Fn::GetAtt":["GroupOrgAdmins","GroupId"]}');
+});
+
+test('sets-only mode skips the one-group-source error', () => {
+  expect(() => synth({ assignments: [] })).not.toThrow();
+});
+
 test('exactly one group source required', () => {
-  expect(() => synth({})).toThrow(/exactly one/i);
+  expect(() => synth({})).toThrow(/exactly one|assignments/);
   expect(() => synth({ groups: ['A'], groupIds: { A: 'g-1' } })).toThrow(/exactly one/i);
 });
 
