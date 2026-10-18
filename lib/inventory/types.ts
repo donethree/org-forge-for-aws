@@ -1,0 +1,158 @@
+import { z } from 'zod';
+
+export const ROOT_INVENTORY_STACK = 'OrgForgeBootstrapStack';
+
+export interface InstallationIdentity {
+  installationId: string;
+  managementAccountId: string;
+  organizationId: string;
+  organizationName: string;
+  homeRegion: string;
+}
+
+export interface CfnResource {
+  Type: string;
+  Properties?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+export interface CfnTemplate {
+  Resources: Record<string, CfnResource>;
+  Outputs?: Record<string, unknown>;
+  Metadata?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface AccountIdentity {
+  key: string;
+  kind: 'foundation' | 'project';
+  projectKey?: string;
+  envKey?: string;
+  stackName: string;
+  logicalId: string;
+  outputKey: string;
+  accountName: string;
+  email: string;
+  accountId?: string;
+}
+export interface InventoryManifest {
+  version: 1;
+  installation: InstallationIdentity;
+  /** Root is implicit, never embedded into its own manifest. */
+  stacks: Record<string, {
+    state: 'pending' | 'owned';
+    /** Required for pending creation; owned templates are read from CloudFormation. */
+    template?: CfnTemplate;
+    accountKeys: string[];
+  }>;
+  accounts: Record<string, AccountIdentity>;
+}
+export interface OwnedStackSnapshot {
+  stackName: string;
+  stackId: string;
+  status: string;
+  template: CfnTemplate;
+  outputs: Record<string, string>;
+  physicalIds: Record<string, string>;
+  tags: Record<string, string>;
+}
+export interface InventorySnapshot {
+  manifest: InventoryManifest;
+  stacks: Record<string, OwnedStackSnapshot>;
+  accounts: Record<string, AccountIdentity>;
+}
+/** Current deployment selection, deliberately distinct from historical identities. */
+export interface ActiveAccount {
+  key: string;
+  accountId: string;
+  projectKey?: string;
+  envKey?: string;
+  regions: string[];
+}
+
+const nonempty = z.string().min(1);
+const accountId = z.string().regex(/^\d{12}$/);
+const installationSchema = z.object({
+  installationId: nonempty,
+  managementAccountId: accountId,
+  organizationId: z.string().regex(/^o-[a-z0-9]+$/),
+  organizationName: nonempty,
+  homeRegion: nonempty,
+}).strict().superRefine((value, ctx) => {
+  if (value.installationId !== `org-forge:${value.managementAccountId}:${value.organizationId}`) {
+    ctx.addIssue({ code: 'custom', message: 'installation ID does not match management account and organization' });
+  }
+});
+
+const templateSchema = z.object({
+  Resources: z.record(z.object({ Type: nonempty, Properties: z.record(z.unknown()).optional() }).passthrough()),
+  Outputs: z.record(z.unknown()).optional(),
+  Metadata: z.record(z.unknown()).optional(),
+}).passthrough();
+
+const identitySchema = z.object({
+  key: nonempty,
+  kind: z.enum(['foundation', 'project']),
+  projectKey: nonempty.optional(),
+  envKey: nonempty.optional(),
+  stackName: nonempty,
+  logicalId: z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/),
+  outputKey: z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/),
+  accountName: nonempty,
+  email: z.string().email(),
+  accountId: accountId.optional(),
+}).strict().superRefine((value, ctx) => {
+  const valid = value.kind === 'foundation'
+    ? /^foundation\/(org-infra|source|dns|images)$/.test(value.key) && !value.projectKey && !value.envKey
+    : !!value.projectKey && !!value.envKey && value.key === `project/${value.projectKey}/${value.envKey}`;
+  if (!valid) ctx.addIssue({ code: 'custom', message: 'account identity key and classification disagree' });
+});
+
+const manifestSchema = z.object({
+  version: z.literal(1),
+  installation: installationSchema,
+  stacks: z.record(z.object({
+    state: z.enum(['pending', 'owned']), template: templateSchema.optional(), accountKeys: z.array(nonempty),
+  }).strict()),
+  accounts: z.record(identitySchema),
+}).strict().superRefine((manifest, ctx) => {
+  const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
+  if (manifest.stacks[ROOT_INVENTORY_STACK]) issue('root stack cannot be embedded in its own manifest');
+  const ids = new Set([manifest.installation.managementAccountId]);
+  const bindings = new Set<string>();
+  const emails = new Set<string>();
+  for (const [key, identity] of Object.entries(manifest.accounts)) {
+    if (key !== identity.key) issue(`account map key disagrees with identity: ${key}`);
+    if (identity.accountId) {
+      if (ids.has(identity.accountId)) issue(`duplicate or management account ID: ${identity.accountId}`);
+      ids.add(identity.accountId);
+    }
+    for (const binding of [`resource:${identity.stackName}:${identity.logicalId}`, `output:${identity.stackName}:${identity.outputKey}`]) {
+      if (bindings.has(binding)) issue(`duplicate account binding: ${binding}`);
+      bindings.add(binding);
+    }
+    if (emails.has(identity.email.toLowerCase())) issue(`duplicate account email: ${identity.email}`);
+    emails.add(identity.email.toLowerCase());
+    if (identity.stackName !== ROOT_INVENTORY_STACK) {
+      const owner = manifest.stacks[identity.stackName];
+      if (!owner?.accountKeys.includes(key)) issue(`unregistered account owner/binding: ${key}`);
+      if (owner?.state === 'owned' && !identity.accountId) issue(`owned account missing physical ID: ${key}`);
+    } else if (identity.kind !== 'foundation' || !['foundation/org-infra', 'foundation/source'].includes(key)) {
+      issue(`unsupported bootstrap account binding: ${key}`);
+    }
+  }
+  for (const [name, stack] of Object.entries(manifest.stacks)) {
+    if (stack.state === 'pending' && !stack.template) issue(`pending stack requires planned template: ${name}`);
+    if (new Set(stack.accountKeys).size !== stack.accountKeys.length) issue(`duplicate account registration: ${name}`);
+    for (const key of stack.accountKeys) {
+      if (manifest.accounts[key]?.stackName !== name) issue(`invalid account registration: ${name}/${key}`);
+    }
+  }
+});
+
+export function installationIdentity(input: Omit<InstallationIdentity, 'installationId'>): InstallationIdentity {
+  return installationSchema.parse({ ...input, installationId: `org-forge:${input.managementAccountId}:${input.organizationId}` });
+}
+
+export function parseInventoryManifest(input: unknown): InventoryManifest {
+  return manifestSchema.parse(input);
+}
