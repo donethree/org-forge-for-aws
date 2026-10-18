@@ -31,3 +31,24 @@ export function inventoryFixture() {
     },
   };
 }
+
+export function inventorySnapshots() {
+  const manifest = inventoryFixture();
+  const snapshots: Record<string, import('../../lib/inventory/types.js').OwnedStackSnapshot> = {};
+  for (const name of ['OrgForgeBootstrapStack', 'OrgForgeProjectPaymentsStack']) {
+    const accounts = Object.values(manifest.accounts).filter((account) => account.stackName === name);
+    snapshots[name] = {
+      stackName: name, stackId: `arn:aws:cloudformation:us-west-2:111111111111:stack/${name}/fixture`,
+      status: 'UPDATE_COMPLETE', tags: { 'org-forge:installation': manifest.installation.installationId },
+      template: {
+        Resources: Object.fromEntries(accounts.map((account) => [account.logicalId, {
+          Type: 'AWS::Organizations::Account', Properties: { AccountName: account.accountName, Email: account.email },
+        }])),
+        ...(name === 'OrgForgeBootstrapStack' ? { Metadata: { OrgForgeInventory: manifest } } : {}),
+      },
+      outputs: Object.fromEntries(accounts.map((account) => [account.outputKey, account.accountId])),
+      physicalIds: Object.fromEntries(accounts.map((account) => [account.logicalId, account.accountId])),
+    };
+  }
+  return { manifest, snapshots };
+}

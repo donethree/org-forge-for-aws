@@ -94,7 +94,7 @@ export class OrgForgeBootstrapStack extends cdk.Stack {
     );
     deploymentRole.addToPolicy(
       new iam.PolicyStatement({
-        actions: ['cloudformation:DescribeStacks', 'cloudformation:DescribeStackEvents', 'cloudformation:CreateChangeSet', 'cloudformation:DescribeChangeSet', 'cloudformation:DeleteChangeSet', 'cloudformation:ExecuteChangeSet'],
+        actions: ['cloudformation:DescribeStacks', 'cloudformation:DescribeStackEvents', 'cloudformation:GetTemplate', 'cloudformation:ListStackResources', 'cloudformation:CreateChangeSet', 'cloudformation:DescribeChangeSet', 'cloudformation:DeleteChangeSet', 'cloudformation:ExecuteChangeSet'],
         resources: [
           `arn:${this.partition}:cloudformation:*:${this.account}:stack/OrgForge*/*`,
           `arn:${this.partition}:cloudformation:*:${this.account}:changeSet/org-forge-*/*`,
@@ -140,6 +140,9 @@ export class OrgForgeBootstrapStack extends cdk.Stack {
           `arn:${this.partition}:iam::${this.account}:role/aws-reserved/sso/*/AWSReservedSSO_*`,
         ],
       }),
+    );
+    deploymentRole.addToPolicy(
+      new iam.PolicyStatement({ actions: ['cloudformation:ListStacks'], resources: ['*'] }),
     );
     deploymentRole.addToPolicy(
       new iam.PolicyStatement({ actions: ['iam:ListRoles'], resources: ['*'] }),

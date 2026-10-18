@@ -15,6 +15,18 @@ function synth() {
   return Template.fromStack(stack);
 }
 
+test('deployment inventory readers can enumerate stacks and read native templates/resources', () => {
+  const policies = Object.values(synth().findResources('AWS::IAM::Policy')) as any[];
+  const statements = policies.flatMap((p) => p.Properties.PolicyDocument.Statement);
+  for (const action of ['cloudformation:GetTemplate', 'cloudformation:ListStackResources']) {
+    const grant = statements.find((s) => ([] as string[]).concat(s.Action).includes(action));
+    expect(grant, action).toBeTruthy();
+    expect(JSON.stringify(grant.Resource)).toContain('stack/OrgForge*/*');
+  }
+  const listing = statements.find((s) => ([] as string[]).concat(s.Action).includes('cloudformation:ListStacks'));
+  expect(listing?.Resource).toBe('*');
+});
+
 test('creates two OUs and two serialized accounts', () => {
   const t = synth();
   t.resourceCountIs('AWS::Organizations::OrganizationalUnit', 2);
