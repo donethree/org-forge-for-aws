@@ -47,9 +47,11 @@ export function registerPending(
     if (name === ROOT_INVENTORY_STACK) throw new Error('root cannot register itself');
     const previous = next.stacks[name];
     if (previous) {
-      if (previous.state !== 'pending' || canonical(previous.template) !== canonical(template)) {
+      if (previous.template && canonical(previous.template) !== canonical(template)) {
         throw new Error(`conflicting stack intent: ${name}`);
       }
+      previous.template = structuredClone(template);
+      previous.accountKeys = Object.values(next.accounts).filter((a) => a.stackName === name).map((a) => a.key).sort();
     } else {
       next.stacks[name] = { state: 'pending', template: structuredClone(template),
         accountKeys: Object.values(next.accounts).filter((a) => a.stackName === name).map((a) => a.key).sort() };

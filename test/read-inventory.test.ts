@@ -80,3 +80,20 @@ test('permission errors propagate and unexpected tagged owned stacks require rec
   await expect(loadInventory({ ...s.reader, async listOwnedStackNames() { return ['OrgForgeUnexpected']; } }, s.manifest.installation, 'steady'))
     .rejects.toThrow(/unregistered/i);
 });
+
+test('an owned stack with planned account addition still fails closed if the stack disappears', async () => {
+  const s: any = setup();
+  s.manifest.accounts['project/payments/prod'] = {
+    key: 'project/payments/prod', kind: 'project', projectKey: 'payments', envKey: 'prod',
+    stackName: 'OrgForgeProjectPaymentsStack', logicalId: 'ProdAccount', outputKey: 'ProdAccountId',
+    accountName: 'payments-prod', email: 'prod@example.com',
+  };
+  const intent = structuredClone(s.snapshots.OrgForgeProjectPaymentsStack.template);
+  intent.Resources.ProdAccount = { Type: 'AWS::Organizations::Account', Properties: { AccountName: 'payments-prod', Email: 'prod@example.com' } };
+  s.manifest.stacks.OrgForgeProjectPaymentsStack.template = intent;
+  s.manifest.stacks.OrgForgeProjectPaymentsStack.accountKeys.push('project/payments/prod');
+  const loaded = await loadInventory(s.reader, s.manifest.installation, 'steady');
+  expect(loaded?.accounts['project/payments/prod'].accountId).toBeUndefined();
+  delete s.snapshots.OrgForgeProjectPaymentsStack;
+  await expect(loadInventory(s.reader, s.manifest.installation, 'steady')).rejects.toThrow(/missing owned/i);
+});

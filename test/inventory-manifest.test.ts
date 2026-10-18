@@ -61,6 +61,20 @@ test('promotion requires proven physical IDs and discards redundant planned temp
   expect(result.accounts[identity.key].accountId).toBe('777777777777');
 });
 
+test('adding an account to an owned stack records update intent without permitting stack recreation', () => {
+  const m = parseInventoryManifest(inventoryFixture());
+  const original = inventorySnapshots().snapshots.OrgForgeProjectPaymentsStack.template;
+  const template = structuredClone(original);
+  template.Resources.ProdAccount = { Type: 'AWS::Organizations::Account', Properties: { AccountName: 'payments-prod', Email: 'prod@example.com' } };
+  const identity: AccountIdentity = { key: 'project/payments/prod', kind: 'project', projectKey: 'payments', envKey: 'prod',
+    stackName: 'OrgForgeProjectPaymentsStack', logicalId: 'ProdAccount', outputKey: 'ProdAccountId',
+    accountName: 'payments-prod', email: 'prod@example.com' };
+  const result = registerPending(m, { OrgForgeProjectPaymentsStack: template }, [identity]);
+  expect(result.stacks.OrgForgeProjectPaymentsStack.state).toBe('owned');
+  expect(result.accounts['project/payments/prod'].accountId).toBeUndefined();
+  expect(result.accounts['project/payments/beta'].accountId).toBe('666666666666');
+});
+
 test('manifest update changes a real OU tag while preserving narrowed trust and outputs', () => {
   const root = rootTemplate();
   const role = Object.values(root.Resources).find((r) => r.Properties?.RoleName === 'OrgForgeDeploymentRole')!;

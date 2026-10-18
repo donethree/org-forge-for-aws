@@ -61,6 +61,9 @@ export async function loadInventory(
     const owner = stacks[account.stackName];
     if (!owner) continue; // A registered pending creation has no physical identity yet.
     const resource = owner.template.Resources[account.logicalId];
+    const planned = manifest.stacks[account.stackName]?.template?.Resources[account.logicalId];
+    if (!resource && !account.accountId && planned?.Type === 'AWS::Organizations::Account' &&
+        planned.Properties?.AccountName === account.accountName && planned.Properties?.Email === account.email) continue;
     if (resource?.Type !== 'AWS::Organizations::Account' ||
         resource.Properties?.AccountName !== account.accountName || resource.Properties?.Email !== account.email) {
       throw new Error(`account ${key} native resource identity disagrees with inventory`);

@@ -13,6 +13,8 @@ import { rediscoverGenerated } from './rediscover.js';
 import type { GeneratedConfig } from '../config/generate.js';
 import type { OrganizationConfig } from '../config/schema.js';
 import type { PreflightResult } from '../bootstrap/preflight.js';
+import type { CfnTemplate, InventorySnapshot } from '../inventory/types.js';
+import { reconcileTopology } from '../inventory/reconcile.js';
 
 export interface Phase2TopologyStack {
   stackName: string;
@@ -64,6 +66,7 @@ export function defaultSynthStacks(
   app: App,
   config: OrganizationConfig,
   ouIds: { infrastructure: string; applications: string },
+  inventory?: InventorySnapshot,
 ): Phase2TopologyStack[] {
   const stacks: Stack[] = [
     new OrgForgeFoundationStack(app, 'OrgForgeFoundationStack', { config, infrastructureOuId: ouIds.infrastructure }),
@@ -72,10 +75,18 @@ export function defaultSynthStacks(
     ),
   ];
   const assembly = app.synth();
-  return stacks.map((stack) => {
+  const synthesized = stacks.map((stack) => {
     const artifact = assembly.getStackArtifact(stack.artifactId);
     return { stackName: stack.stackName, templateBody: JSON.stringify((artifact as { template: unknown }).template) };
   });
+  if (!inventory) return synthesized;
+  const freshTemplates = Object.fromEntries(synthesized.map((s) => {
+    const template = JSON.parse(s.templateBody) as CfnTemplate;
+    template.Resources ??= {}; // CDK omits Resources entirely for never-enabled foundation stacks.
+    return [s.stackName, template];
+  }));
+  return Object.entries(reconcileTopology({ config, inventory, freshTemplates }).templates)
+    .map(([stackName, template]) => ({ stackName, templateBody: JSON.stringify(template) }));
 }
 
 interface IdentityCenterInstance {

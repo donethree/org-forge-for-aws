@@ -59,6 +59,8 @@ export interface InventorySnapshot {
   manifest: InventoryManifest;
   stacks: Record<string, OwnedStackSnapshot>;
   accounts: Record<string, AccountIdentity>;
+  /** Live Organizations State, populated by discovery, never trusted from source config. */
+  accountStates?: Record<string, string>;
 }
 /** Current deployment selection, deliberately distinct from historical identities. */
 export interface ActiveAccount {
@@ -135,7 +137,11 @@ const manifestSchema = z.object({
     if (identity.stackName !== ROOT_INVENTORY_STACK) {
       const owner = manifest.stacks[identity.stackName];
       if (!owner?.accountKeys.includes(key)) issue(`unregistered account owner/binding: ${key}`);
-      if (owner?.state === 'owned' && !identity.accountId) issue(`owned account missing physical ID: ${key}`);
+      if (owner?.state === 'owned' && !identity.accountId) {
+        const planned = owner.template?.Resources[identity.logicalId];
+        if (planned?.Type !== 'AWS::Organizations::Account' || planned.Properties?.Email !== identity.email ||
+            planned.Properties?.AccountName !== identity.accountName) issue(`owned account missing physical ID or planned addition: ${key}`);
+      }
     } else if (identity.kind !== 'foundation' || !['foundation/org-infra', 'foundation/source'].includes(key)) {
       issue(`unsupported bootstrap account binding: ${key}`);
     }
