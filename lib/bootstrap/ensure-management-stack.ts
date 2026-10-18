@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import type { runCommand } from './run-command.js';
 import type { OrganizationConfig } from '../config/schema.js';
 import { createReadyChangeSet } from './change-sets.js';
+import { initialManifest, manifestTemplate } from '../inventory/manifest.js';
+import type { CfnTemplate, InstallationIdentity } from '../inventory/types.js';
 
 export interface StackOutput {
   OutputKey?: string;
@@ -29,6 +31,7 @@ export interface EnsureStackInput {
   config: OrganizationConfig;
   rootId: string;
   stackName?: string;
+  installation?: InstallationIdentity;
 }
 export interface FoundationIds {
   ouIds: { infrastructure: string; applications: string };
@@ -85,7 +88,12 @@ export async function ensureManagementStack(deps: EnsureStackDeps, input: Ensure
 
   const existing = await describeStackOrNull(cfn, stackName);
   if (!existing) {
-    await createReadyChangeSet(cfn, { stackName, changeSetType: 'CREATE', templateBody });
+    const fresh = JSON.parse(templateBody) as CfnTemplate;
+    const stamped = input.installation
+      ? JSON.stringify(manifestTemplate(fresh, initialManifest(input.installation, fresh))) : templateBody;
+    await createReadyChangeSet(cfn, { stackName, changeSetType: 'CREATE', templateBody: stamped,
+      ...(input.installation ? { tags: { 'org-forge:installation': input.installation.installationId } } : {}),
+    });
     await cfn.waitFor('StackCreateComplete', { StackName: stackName });
     const created = await describeStackOrNull(cfn, stackName);
     if (!created) throw new Error(`stack ${stackName} vanished after create: recovery: inspect CloudFormation before retrying`);
