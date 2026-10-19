@@ -12,6 +12,7 @@ function synth() {
     gitReadRoleArn: GIT_READ_ROLE,
     repositoryArn: REPO_ARN,
     sourceAccountId: '333333333333',
+    managementAccountId: '111111111111',
     organizationName: 'example-org',
     artifactBucketName: 'org-forge-artifacts-example-org',
     env: { account: '222222222222', region: 'us-west-2' },
@@ -33,6 +34,14 @@ function evalToken(token: unknown): string {
   }
   return JSON.stringify(obj);
 }
+
+test('deploy build receives a native management-account hint independent of future source revisions', () => {
+  const builds = Object.values(synth().findResources('AWS::CodeBuild::Project')) as any[];
+  const deploy = builds.find((b) => b.Properties.Description === 'Deploy approved organization changes (phase-2 loop)');
+  expect(deploy.Properties.Environment.EnvironmentVariables).toContainEqual({
+    Name: 'ORG_FORGE_MANAGEMENT_ACCOUNT_ID', Value: '111111111111', Type: 'PLAINTEXT',
+  });
+});
 
 test('source confined, bus locked to source account, deploy role exported', () => {
   const t = synth();

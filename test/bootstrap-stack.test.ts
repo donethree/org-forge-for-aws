@@ -27,6 +27,10 @@ test('deployment inventory readers can enumerate stacks and read native template
   expect(listing?.Resource).toBe('*');
 });
 
+test('native root output survives source-workspace replacement and records the actual deployment root', () => {
+  expect(synth().toJSON().Outputs.RootId.Value).toBe('r-test1234');
+});
+
 test('creates two OUs and two serialized accounts', () => {
   const t = synth();
   t.resourceCountIs('AWS::Organizations::OrganizationalUnit', 2);

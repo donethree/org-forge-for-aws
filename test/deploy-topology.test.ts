@@ -28,6 +28,15 @@ test('creates absent stack and returns outputs', async () => {
   expect(cfn.createChangeSet).toHaveBeenCalledWith(expect.objectContaining({ ChangeSetType: 'CREATE' }));
 });
 
+test('native child deployment carries explicit installation ownership tags', async () => {
+  const cfn = cfnFake({ describe: null });
+  cfn.describeStacks.mockResolvedValueOnce({ Stacks: [] }).mockResolvedValueOnce({ Stacks: [outputsStack()] });
+  await deployTemplate(cfn, { stackName: 'S', templateBody: '{}', tags: { 'org-forge:installation': 'org-forge:111111111111:o-example' } });
+  expect(cfn.createChangeSet).toHaveBeenCalledWith(expect.objectContaining({
+    Tags: [{ Key: 'org-forge:installation', Value: 'org-forge:111111111111:o-example' }],
+  }));
+});
+
 test('update no-op on empty changes', async () => {
   const empty = Object.assign(new Error('No updates are to be performed'), { name: 'ValidationError' });
   const cfn = cfnFake({ describe: outputsStack() });

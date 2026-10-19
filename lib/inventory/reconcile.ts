@@ -55,6 +55,18 @@ export function assertImmutableIdentities(config: OrganizationConfig, inventory:
   }
 }
 
+export function selectActiveAccounts(config: OrganizationConfig, inventory: InventorySnapshot): ActiveAccount[] {
+  assertImmutableIdentities(config, inventory);
+  return declarations(config).flatMap((declaration) => {
+    const identity = inventory.accounts[declaration.key];
+    if (!declaration.enabled || !identity?.accountId) return [];
+    const state = inventory.accountStates?.[identity.accountId];
+    if (state !== 'ACTIVE') throw new Error(`cannot activate ${identity.key}: live account state is ${state ?? 'unknown'}`);
+    return [{ key: identity.key, accountId: identity.accountId, regions: declaration.regions,
+      ...(identity.projectKey ? { projectKey: identity.projectKey, envKey: identity.envKey } : {}) }];
+  });
+}
+
 function references(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(references);
   if (!value || typeof value !== 'object') return [];
@@ -153,7 +165,6 @@ export function reconcileTopology(input: {
     templates[identity.stackName] ??= { Resources: {} };
     preserveAccount(templates[identity.stackName], original, identity);
   }
-  const active: ActiveAccount[] = [];
   for (const declaration of declarations(config)) {
     if (!declaration.enabled) continue;
     let identity = identities[declaration.key];
@@ -171,11 +182,6 @@ export function reconcileTopology(input: {
         ...(declaration.projectKey ? { projectKey: declaration.projectKey, envKey: declaration.envKey } : {}) };
       identities[identity.key] = identity;
     }
-    if (!identity.accountId) continue;
-    const state = inventory.accountStates?.[identity.accountId];
-    if (state !== 'ACTIVE') throw new Error(`cannot activate ${identity.key}: live account state is ${state ?? 'unknown'}`);
-    active.push({ key: identity.key, accountId: identity.accountId, regions: declaration.regions,
-      ...(identity.projectKey ? { projectKey: identity.projectKey, envKey: identity.envKey } : {}) });
   }
   for (const [name, template] of Object.entries(templates)) {
     for (const [logicalId, resource] of Object.entries(template.Resources)) {
@@ -186,5 +192,5 @@ export function reconcileTopology(input: {
     if (Object.keys(template.Resources).length === 0) delete templates[name];
     else capacity(template);
   }
-  return { templates, identities: Object.values(identities), active };
+  return { templates, identities: Object.values(identities), active: selectActiveAccounts(config, { ...inventory, accounts: identities }) };
 }

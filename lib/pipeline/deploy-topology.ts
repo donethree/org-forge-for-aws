@@ -4,6 +4,7 @@ import { createReadyChangeSet } from '../bootstrap/change-sets.js';
 export interface DeployTemplateInput {
   stackName: string;
   templateBody: string;
+  tags?: Record<string, string>;
 }
 
 /** Generic create-or-update change-set deploy with no-op and recovery semantics. */
@@ -13,7 +14,7 @@ export async function deployTemplate(cfn: CfnClient, input: DeployTemplateInput)
   const outputsOf = (stack: { Outputs?: { OutputKey?: string; OutputValue?: string }[] }) =>
     Object.fromEntries((stack.Outputs ?? []).map((o) => [o.OutputKey ?? '', o.OutputValue ?? '']));
   if (!existing) {
-    await createReadyChangeSet(cfn, { stackName, changeSetType: 'CREATE', templateBody });
+    await createReadyChangeSet(cfn, { stackName, changeSetType: 'CREATE', templateBody, tags: input.tags });
     await cfn.waitFor('StackCreateComplete', { StackName: stackName });
     const created = await describeStackOrNull(cfn, stackName);
     if (!created) throw new Error(`stack ${stackName} vanished after create: recovery: inspect CloudFormation before retrying`);
@@ -23,7 +24,7 @@ export async function deployTemplate(cfn: CfnClient, input: DeployTemplateInput)
   if (/ROLLBACK|FAILED|REVIEW_IN_PROGRESS/.test(status)) {
     throw new Error(`stack ${stackName} is in ${status}: recovery: inspect CloudFormation events — bootstrap refuses to recreate resources blindly`);
   }
-  if (await createReadyChangeSet(cfn, { stackName, changeSetType: 'UPDATE', templateBody }) === 'no-changes') return outputsOf(existing);
+  if (await createReadyChangeSet(cfn, { stackName, changeSetType: 'UPDATE', templateBody, tags: input.tags }) === 'no-changes') return outputsOf(existing);
   await cfn.waitFor('StackUpdateComplete', { StackName: stackName });
   const updated = await describeStackOrNull(cfn, stackName);
   if (!updated) throw new Error(`stack ${stackName} vanished after update: recovery: inspect CloudFormation before retrying`);

@@ -10,7 +10,7 @@ import { initialManifest, registerPending, promoteOwned, manifestTemplate, persi
 import { parseInventoryManifest, type CfnTemplate, type AccountIdentity } from '../lib/inventory/types.js';
 import { inventoryFixture, inventorySnapshots } from './fixtures/inventory.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
-import { ensureManagementStack } from '../lib/bootstrap/ensure-management-stack.js';
+import { ensureManagementStack, ensureDeploymentTrust } from '../lib/bootstrap/ensure-management-stack.js';
 
 function rootTemplate(): CfnTemplate {
   return Template.fromStack(new OrgForgeBootstrapStack(new App(), 'OrgForgeBootstrapStack', {
@@ -129,4 +129,41 @@ test('initial native stack creation stamps authority and stack ownership tags be
     expect(JSON.parse(creates[0].TemplateBody as string).Metadata.OrgForgeInventory.accounts['foundation/source'].email)
       .toBe('aws+source@example.com');
   } finally { rmSync(dir, { recursive: true }); }
+});
+
+test('bootstrap update keeps existing inventory and narrowed trust instead of resetting from a fresh synth', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'org-forge-rerun-'));
+  try {
+    const fresh = rootTemplate();
+    const deployed = manifestTemplate(fresh, initialManifest(inventoryFixture().installation, fresh));
+    const role = Object.values(deployed.Resources).find((r) => r.Properties?.RoleName === 'OrgForgeDeploymentRole')!;
+    role.Properties!.AssumeRolePolicyDocument = { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 'sts:AssumeRole',
+      Principal: { AWS: 'arn:aws:iam::222222222222:role/OrgForgeDeployBuildRole' } }] };
+    writeFileSync(join(dir, 'OrgForgeBootstrapStack.template.json'), JSON.stringify(fresh));
+    const changes: Record<string, unknown>[] = [];
+    await ensureManagementStack({ synthDir: dir, run: async () => ({ stdout: '', exitCode: 0 }), cfn: {
+      async getTemplate() { return { TemplateBody: JSON.stringify(deployed) }; },
+      async describeStacks() { return { Stacks: [{ StackStatus: 'UPDATE_COMPLETE', Outputs: [
+        { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' }, { OutputKey: 'SourceAccountId', OutputValue: '333333333333' },
+        { OutputKey: 'InfrastructureOuId', OutputValue: 'ou-example-infra' }, { OutputKey: 'ApplicationsOuId', OutputValue: 'ou-example-apps' },
+      ] }] }; },
+      async createChangeSet(input) { changes.push(input); }, async executeChangeSet() {}, async waitFor() {},
+    } }, { config: validateOrganizationConfig(example), rootId: 'r-test1234', installation: inventoryFixture().installation });
+    const submitted = JSON.parse(changes[0].TemplateBody as string);
+    expect(submitted.Metadata.OrgForgeInventory).toEqual(deployed.Metadata!.OrgForgeInventory);
+    expect(Object.values(submitted.Resources).find((r: any) => r.Properties?.RoleName === 'OrgForgeDeploymentRole'))
+      .toEqual(role);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test('late handoff updates the live template rather than overwriting inventory from stale cdk.out', async () => {
+  const root = rootTemplate();
+  const deployed = manifestTemplate(root, initialManifest(inventoryFixture().installation, root));
+  const changes: Record<string, unknown>[] = [];
+  await ensureDeploymentTrust({
+    async getTemplate() { return { TemplateBody: JSON.stringify(deployed) }; },
+    async describeStacks() { return { Stacks: [] }; },
+    async createChangeSet(input) { changes.push(input); }, async executeChangeSet() {}, async waitFor() {},
+  }, 'OrgForgeBootstrapStack', 'arn:aws:iam::222222222222:role/OrgForgeDeployBuildRole', { synthDir: '/nonexistent-stale-synth' });
+  expect(JSON.parse(changes[0].TemplateBody as string).Metadata.OrgForgeInventory).toEqual(deployed.Metadata!.OrgForgeInventory);
 });

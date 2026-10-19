@@ -173,6 +173,7 @@ export class OrgForgeBootstrapStack extends cdk.Stack {
       }),
     );
 
+    new cdk.CfnOutput(this, 'RootId', { value: rootId });
     new cdk.CfnOutput(this, 'OrgInfraAccountId', { value: infra.attrAccountId });
     new cdk.CfnOutput(this, 'SourceAccountId', { value: source.attrAccountId });
     new cdk.CfnOutput(this, 'InfrastructureOuId', {

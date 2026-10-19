@@ -17,6 +17,9 @@ export class MemberBaselineStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: MemberBaselineStackProps) {
     super(scope, id, props);
     const projectKey = this.node.tryGetContext('projectKey') as string | undefined;
+    if (projectKey !== undefined && !Object.prototype.hasOwnProperty.call(props.buildRoleArnsByProject ?? {}, projectKey)) {
+      throw new Error(`unknown project context '${projectKey}': refusing account-wide deployment trust`);
+    }
     const contextualArns = (projectKey ? (props.buildRoleArnsByProject?.[projectKey] ?? []) : []).filter(Boolean);
     const infraPrincipal = new iam.AccountPrincipal(props.orgInfraAccountId);
     const deploy = new iam.Role(this, 'OrgForgeMemberDeployRole', {

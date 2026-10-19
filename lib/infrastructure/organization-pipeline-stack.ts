@@ -16,6 +16,8 @@ export interface OrganizationPipelineStackProps extends cdk.StackProps {
   trackingBranch?: string;
   /** Source account ID: the only allowed bus PutEvents principal. */
   sourceAccountId: string;
+  /** Native installation hint; future source revisions cannot erase deployment discovery. */
+  managementAccountId?: string;
   /** Fixed bus name so the source stack can target it before this deploys. */
   busName?: string;
   /** Organization name slug; seeds the deterministic artifact bucket name. */
@@ -93,7 +95,9 @@ export class OrganizationPipelineStack extends cdk.Stack {
     const deployBuild = new codebuild.Project(this, 'OrgForgeDeploy', {
       description: 'Deploy approved organization changes (phase-2 loop)',
       role: deployBuildRole,
-      environment: { buildImage: codebuild.LinuxBuildImage.STANDARD_7_0 },
+      environment: { buildImage: codebuild.LinuxBuildImage.STANDARD_7_0,
+        environmentVariables: { ORG_FORGE_MANAGEMENT_ACCOUNT_ID: { value: props.managementAccountId ?? '' } },
+      },
       buildSpec: codebuild.BuildSpec.fromObject({
         version: '0.2',
         phases: {

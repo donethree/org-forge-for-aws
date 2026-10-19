@@ -2,6 +2,7 @@ import * as cdk from 'aws-cdk-lib';
 import generated from '../config/organization.generated.js';
 import config from '../config/organization.config.js';
 import { resolveConfig, selectRootId } from '../lib/config/generate.js';
+import { readLiveContext } from '../lib/config/live-context.js';
 import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
 import { OrganizationPipelineStack } from '../lib/infrastructure/organization-pipeline-stack.js';
 import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
@@ -17,7 +18,8 @@ import { MemberBaselineStack } from '../lib/members/member-baseline-stack.js';
 import { SourceInfrastructureStack } from '../lib/source/source-infrastructure-stack.js';
 
 const app = new cdk.App();
-const resolved = resolveConfig(config, generated, { allowMissingGenerated: true });
+const liveContext = readLiveContext();
+const resolved = resolveConfig(config, liveContext?.generated ?? generated, { allowMissingGenerated: true });
 const { rootId, usedPlaceholder } = selectRootId(resolved.generated);
 // Offline synth uses a placeholder root; real deploys pass the discovered ID.
 // Plan-02 deploy paths must run `pnpm org-forge:preflight` first and abort
@@ -47,6 +49,7 @@ new OrganizationPipelineStack(app, 'OrganizationPipelineStack', {
   gitReadRoleArn: `arn:aws:iam::${sourceId}:role/OrgForgeGitReadRole`,
   repositoryArn: `arn:aws:codecommit:${homeRegion}:${sourceId}:organization`,
   sourceAccountId: sourceId,
+  managementAccountId: resolved.generated?.managementAccountId ?? '',
   organizationName: resolved.input.organizationName,
   artifactBucketName,
   busName: 'org-forge-org-bus',

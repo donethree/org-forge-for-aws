@@ -45,16 +45,16 @@ test('without project context the baseline falls back to account trust only', ()
   expect(trust).not.toContain('OrgForgeProjectBuildRole');
 });
 
-test('contextual project with no map entry keeps account trust', () => {
-  const { template } = build({ buildRoleArnsByProject: { alpha: [ALPHA] } });
-  const trust = trustFor(template);
-  expect(trust).toContain('222222222222:root');
+test('unknown project context refuses synthesis rather than widening to account trust', () => {
+  expect(() => build({ buildRoleArnsByProject: { alpha: [ALPHA] } }, 'unknown')).toThrow(/unknown project/i);
 });
 
 test('baseline grants scoped ECR + describe with project context', () => {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
   app.node.setContext('projectKey', 'payments');
-  const stack = new MemberBaselineStack(app, 'B', { orgInfraAccountId: '222222222222', imagesAccountId: '555555555555', imagesRegion: 'us-west-2', env: { account: '666666666666', region: 'us-west-2' } });
+  const stack = new MemberBaselineStack(app, 'B', { orgInfraAccountId: '222222222222', imagesAccountId: '555555555555', imagesRegion: 'us-west-2',
+    buildRoleArnsByProject: { payments: ['arn:aws:iam::222222222222:role/OrgForgeProjectBuildRolePaymentsBetaUsWest2'] },
+    env: { account: '666666666666', region: 'us-west-2' } });
   const text = JSON.stringify(Template.fromStack(stack).toJSON());
   expect(text).toContain('arn:aws:ecr:us-west-2:555555555555:repository/org-forge/payments');
   expect(text).toContain('ecr:BatchGetImage');

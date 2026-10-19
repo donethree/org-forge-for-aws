@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { z } from 'zod';
 import { validateOrganizationConfig, type OrganizationConfig } from './schema.js';
+import { parseInventoryManifest } from '../inventory/types.js';
 
 const idString = z.string();
 
@@ -29,6 +30,8 @@ export const GeneratedConfig = z
         permissionSetArns: z.record(idString).optional(),
       })
       .strict(),
+    /** Disposable historical projection. Live deployment reloads native authority. */
+    inventory: z.unknown().transform(parseInventoryManifest).optional(),
   })
   .strict();
 export type GeneratedConfig = z.infer<typeof GeneratedConfig>;

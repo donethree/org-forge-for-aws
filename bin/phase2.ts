@@ -1,4 +1,6 @@
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
 import {
   CloudFormationClient,
@@ -30,9 +32,14 @@ import {
 import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { assumeMemberCredentials } from '../lib/bootstrap/member-account-credentials.js';
 import { ensureMemberCdkBootstrap } from '../lib/bootstrap/ensure-cdk-bootstrap.js';
-import { commitGeneratedFile } from '../lib/bootstrap/ensure-git-source.js';import { runPreflight } from '../lib/bootstrap/preflight.js';
+import { runPreflight } from '../lib/bootstrap/preflight.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
-import { checkStableAgainstRevision } from '../lib/bootstrap/stable-gate.js';
+import { assertImmutableIdentities, selectActiveAccounts } from '../lib/inventory/reconcile.js';
+import { loadLiveInventory } from '../lib/inventory/live-reader.js';
+import { persistManifest, templateFingerprint } from '../lib/inventory/manifest.js';
+import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';
+import { ROOT_INVENTORY_STACK, type InventorySnapshot } from '../lib/inventory/types.js';
+import { generatedFromInventory } from '../lib/config/live-context.js';
 import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { deployTemplate, deployTopology } from '../lib/pipeline/deploy-topology.js';
 import { waitForCloudFormation } from '../lib/bootstrap/change-sets.js';
@@ -47,7 +54,7 @@ import { tieredScpWarning } from '../lib/policies/scp-content.js';
 import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
 import { initAccounts } from '../lib/pipeline/init-accounts.js';
 import { defaultSynthStacks, expectedTopologyStacks, runPhase2 } from '../lib/pipeline/phase2.js';
-import { formatGeneratedConfig, resolveConfig } from '../lib/config/generate.js';
+import { formatGeneratedConfig, type GeneratedConfig } from '../lib/config/generate.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 
 const args = process.argv.slice(2);
@@ -58,7 +65,7 @@ async function main() {
   const { default: input } = await import('../config/organization.config.js');
   const { default: generated } = await import('../config/organization.generated.js');
   const config = validateOrganizationConfig(input);
-  const previous = resolveConfig(input, generated, { allowMissingGenerated: false }).generated!;
+  let previous: GeneratedConfig = generated;
   const region = config.homeRegion;
   // CodeBuild has no profiles: ambient default chain unless --profile overrides (local runs).
   const ambient = new STSClient({ credentials: pipelineCredentials(profile), region });
@@ -69,7 +76,7 @@ async function main() {
         return { AccessKeyId: out.Credentials?.AccessKeyId, SecretAccessKey: out.Credentials?.SecretAccessKey, SessionToken: out.Credentials?.SessionToken };
       },
     },
-    deploymentRoleArn(previous.managementAccountId),
+    deploymentRoleArn(process.env.ORG_FORGE_MANAGEMENT_ACCOUNT_ID || previous.managementAccountId),
   ).catch((e) => {
     throw toCredentialError(e, profile ?? 'ambient', 'assume deployment role');
   });
@@ -83,6 +90,17 @@ async function main() {
   const sso = new SSOAdminClient({ credentials, region });
   const cfnClient = new CloudFormationClient({ credentials, region });
   const err = (e: unknown, action: string): Error => toCredentialError(e, profile ?? 'management', action);
+  let lastInventory: InventorySnapshot;
+  const loadNative = async (): Promise<InventorySnapshot> => {
+    const result = await loadLiveInventory({ cfn: cfnClient, orgs, sts, organizationName: config.organizationName, homeRegion: region, mode: 'steady' });
+    if (!result) throw new Error('native inventory missing: run bootstrap first');
+    lastInventory = result;
+    return result;
+  };
+  previous = generatedFromInventory({ config, inventory: await loadNative(), identityCenter: previous.identityCenter });
+  const contextDir = mkdtempSync(join(tmpdir(), 'org-forge-live-'));
+  const contextPath = join(contextDir, 'context.json');
+  process.once('exit', () => rmSync(contextDir, { recursive: true, force: true }));
 
   const cfn = {
     async describeStacks(params: { StackName: string }) {
@@ -216,8 +234,21 @@ async function main() {
   );
   const final = await runPhase2(
     {
-      preflight: (cfg) => runPreflight(cfg, clients, { generated }),
-      checkStable: (current) => checkStableAgainstRevision({ run: runCommand }, { workdir: process.cwd(), current }),
+      preflight: (cfg) => runPreflight(cfg, clients, { generated: previous }),
+      checkStable: async (current) => assertImmutableIdentities(current, await loadNative()),
+      loadInventory: loadNative,
+      persistInventory: async (next) => {
+        const expected = templateFingerprint(lastInventory.stacks[ROOT_INVENTORY_STACK].template);
+        await persistManifest({
+          read: async () => {
+            const root = await createInventoryReader(cfnClient).readStack(ROOT_INVENTORY_STACK);
+            if (!root) throw new Error('root inventory vanished: recovery required');
+            return root;
+          },
+          deploy: async (template) => { await deployTemplate(cfn, { stackName: ROOT_INVENTORY_STACK, templateBody: JSON.stringify(template) }); },
+        }, expected, next);
+      },
+      deployInventoryStack: async (stack) => { await deployTemplate(cfn, stack); },
       synthStacks: (cfg, ouIds) => defaultSynthStacks(new App(), cfg, ouIds),
       deploy: (stacks) =>
         deployTopology({ cfn, deploy: (name, body) => deployTemplate(cfn, { stackName: name, templateBody: body }) }, { stacks }),
@@ -239,7 +270,9 @@ async function main() {
       },
       persist: async (generatedOut) => {
         writeFileSync('config/organization.generated.ts', formatGeneratedConfig(generatedOut));
-        await commitGeneratedFile({ run: runCommand }, { workdir: process.cwd() });
+        const inventory = await loadNative();
+        writeFileSync(contextPath, JSON.stringify({ version: 1, inventory, active: selectActiveAccounts(config, inventory), generated: generatedOut }), { mode: 0o600 });
+        process.env.ORG_FORGE_LIVE_CONTEXT = contextPath;
       },
       init: ({ accounts }) => {        const envCache = new Map<string, NodeJS.ProcessEnv>();
         return initAccounts(

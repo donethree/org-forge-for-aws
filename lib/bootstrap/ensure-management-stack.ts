@@ -4,7 +4,7 @@ import type { runCommand } from './run-command.js';
 import type { OrganizationConfig } from '../config/schema.js';
 import { createReadyChangeSet } from './change-sets.js';
 import { initialManifest, manifestTemplate } from '../inventory/manifest.js';
-import type { CfnTemplate, InstallationIdentity } from '../inventory/types.js';
+import { parseInventoryManifest, type CfnTemplate, type InstallationIdentity } from '../inventory/types.js';
 
 export interface StackOutput {
   OutputKey?: string;
@@ -20,6 +20,7 @@ export interface CfnClient {
   createChangeSet(params: Record<string, unknown>): Promise<unknown>;
   executeChangeSet(params: Record<string, unknown>): Promise<unknown>;
   waitFor(state: string, params: Record<string, unknown>): Promise<unknown>;
+  getTemplate?(params: { StackName: string }): Promise<{ TemplateBody?: string }>;
 }
 
 export interface EnsureStackDeps {
@@ -84,7 +85,7 @@ export async function ensureManagementStack(deps: EnsureStackDeps, input: Ensure
   const { cfn, run, synthDir = 'cdk.out' } = deps;
   const stackName = input.stackName ?? 'OrgForgeBootstrapStack';
   await run('pnpm', ['synth', stackName], {});
-  const templateBody = readTemplate(synthDir);
+  let templateBody = readTemplate(synthDir);
 
   const existing = await describeStackOrNull(cfn, stackName);
   if (!existing) {
@@ -105,6 +106,25 @@ export async function ensureManagementStack(deps: EnsureStackDeps, input: Ensure
     throw new Error(
       `management stack is in ${status}: recovery: inspect CloudFormation events, import or delete the failed stack manually — bootstrap refuses to recreate accounts blindly`,
     );
+  }
+  if (input.installation) {
+    if (!cfn.getTemplate) throw new Error('native bootstrap update requires reading the deployed template');
+    const original = await cfn.getTemplate({ StackName: stackName });
+    if (!original.TemplateBody) throw new Error('native bootstrap template is unavailable');
+    const deployed = JSON.parse(original.TemplateBody) as CfnTemplate;
+    const manifest = parseInventoryManifest(deployed.Metadata?.OrgForgeInventory);
+    if (Object.entries(input.installation).some(([key, value]) => manifest.installation[key as keyof InstallationIdentity] !== value)) {
+      throw new Error('bootstrap installation identity mismatch');
+    }
+    const fresh = JSON.parse(templateBody) as CfnTemplate;
+    const roleOf = (template: CfnTemplate) => Object.values(template.Resources).filter((r) => r.Type === 'AWS::IAM::Role' && r.Properties?.RoleName === 'OrgForgeDeploymentRole');
+    const [oldRole] = roleOf(deployed); const [newRole] = roleOf(fresh);
+    if (roleOf(deployed).length !== 1 || roleOf(fresh).length !== 1 || !oldRole.Properties?.AssumeRolePolicyDocument || !newRole.Properties) {
+      throw new Error('cannot preserve native deployment-role trust');
+    }
+    newRole.Properties.AssumeRolePolicyDocument = structuredClone(oldRole.Properties.AssumeRolePolicyDocument);
+    fresh.Metadata = { ...deployed.Metadata, ...fresh.Metadata };
+    templateBody = JSON.stringify(manifestTemplate(fresh, manifest));
   }
   if (await createReadyChangeSet(cfn, { stackName, changeSetType: 'UPDATE', templateBody }) === 'no-changes') return toIds(existing);
   await cfn.waitFor('StackUpdateComplete', { StackName: stackName });
@@ -134,7 +154,9 @@ export async function ensureDeploymentTrust(
   codeBuildRoleArn: string,
   opts: { synthDir?: string } = {},
 ): Promise<void> {
-  const narrowed = buildDeploymentTrustTemplate(readTemplate(opts.synthDir ?? 'cdk.out'), codeBuildRoleArn);
+  const current = cfn.getTemplate ? (await cfn.getTemplate({ StackName: stackName })).TemplateBody : readTemplate(opts.synthDir ?? 'cdk.out');
+  if (!current) throw new Error('cannot narrow trust without the current native template');
+  const narrowed = buildDeploymentTrustTemplate(current, codeBuildRoleArn);
   if (await createReadyChangeSet(cfn, { stackName, changeSetType: 'UPDATE', templateBody: narrowed }) === 'no-changes') return;
   await cfn.waitFor('StackUpdateComplete', { StackName: stackName });
 }

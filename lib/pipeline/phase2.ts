@@ -13,8 +13,11 @@ import { rediscoverGenerated } from './rediscover.js';
 import type { GeneratedConfig } from '../config/generate.js';
 import type { OrganizationConfig } from '../config/schema.js';
 import type { PreflightResult } from '../bootstrap/preflight.js';
-import type { CfnTemplate, InventorySnapshot } from '../inventory/types.js';
+import type { CfnTemplate, InventoryManifest, InventorySnapshot } from '../inventory/types.js';
 import { reconcileTopology } from '../inventory/reconcile.js';
+import { generatedFromInventory } from '../config/live-context.js';
+import { applyInventoryTopology, type InventoryTopologyDeps } from '../inventory/apply-topology.js';
+import type { InitAccountsInput } from './init-accounts.js';
 
 export interface Phase2TopologyStack {
   stackName: string;
@@ -27,7 +30,10 @@ export interface Phase2Deps {
   deploy(stacks: Phase2TopologyStack[]): Promise<Record<string, Record<string, string>>>;
   discover(): Promise<{ organizationId: string; rootId: string; instances: { instanceArn: string; identityStoreId: string }[] }>;
   persist(generated: GeneratedConfig): Promise<void>;
-  init(input: { accounts: { name: string; accountId: string; projectKey?: string }[]; region: string }): Promise<unknown>;
+  init(input: InitAccountsInput): Promise<unknown>;
+  loadInventory?: () => Promise<InventorySnapshot>;
+  persistInventory?: (next: InventoryManifest) => Promise<void>;
+  deployInventoryStack?: InventoryTopologyDeps['deploy'];
   memberDeploy?: (targets: MemberDeployTarget[]) => Promise<Record<string, string>>;
   memberOutputs?: (targets: { name: string; accountId: string; region: string; stackName: string }[]) => Promise<Record<string, Record<string, string>>>;
   verifyOrg?: (generated: GeneratedConfig) => Promise<{ ok: boolean; failures: string[] }>;
@@ -132,12 +138,17 @@ function buildOwnershipStack(
 
 /** Steady-state topology loop: gates → deploy → rediscover → persist → init. */
 export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<GeneratedConfig> {
-  const { config, previous } = input;
+  const { config } = input;
+  const native = !!deps.loadInventory;
+  if (native && (!deps.persistInventory || !deps.deployInventoryStack)) throw new Error('native inventory deployment wiring incomplete');
+  let previous = input.previous;
+  if (deps.loadInventory) previous = generatedFromInventory({ config, inventory: await deps.loadInventory(),
+    identityCenter: previous?.identityCenter ?? { instanceArn: '', identityStoreId: '' } });
   const preflight = await deps.preflight(config);
   if (!preflight.ok) {
     throw new Error(`preflight failed: ${preflight.failures.join('; ')} (no changes were made)`);
   }
-  await deps.checkStable(config);
+  if (!native) await deps.checkStable(config);
   if (!previous || previous.managementAccountId === '') {
     throw new Error('no recorded management account: run bootstrap first');
   }
@@ -154,9 +165,31 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   // first so the ownership stage can bind the live instance ARN.
   const { organizationId, rootId, instances } = await deps.discover();
   const ownershipStack = buildOwnershipStack(config, instances);
-  const stacks = deps.synthStacks(config, previous.ouIds);
-  const outputs = await deps.deploy([...stacks, ...(input.extraManagementStacks ?? []), ...(ownershipStack ? [ownershipStack] : [])]);
-  const generated = rediscoverGenerated({
+  const extras = [...(input.extraManagementStacks ?? []), ...(ownershipStack ? [ownershipStack] : [])];
+  let outputs: Record<string, Record<string, string>>;
+  let authoritative: InventorySnapshot | undefined;
+  if (native) {
+    authoritative = await applyInventoryTopology({
+      loadInventory: deps.loadInventory!, persistInventory: deps.persistInventory!, deploy: deps.deployInventoryStack!,
+      synthesize(inventory) {
+        const freshTemplates = Object.fromEntries(deps.synthStacks(config, previous!.ouIds).map((s) => {
+          const t = JSON.parse(s.templateBody) as CfnTemplate; t.Resources ??= {}; return [s.stackName, t];
+        }));
+        const reconciled = reconcileTopology({ config, inventory, freshTemplates });
+        for (const extra of extras) {
+          const template = JSON.parse(extra.templateBody) as CfnTemplate;
+          if (Object.keys(template.Resources ?? {}).length) reconciled.templates[extra.stackName] = template;
+        }
+        return reconciled;
+      },
+    });
+    outputs = Object.fromEntries(Object.entries(authoritative.stacks).map(([name, stack]) => [name, stack.outputs]));
+  } else {
+    outputs = await deps.deploy([...deps.synthStacks(config, previous.ouIds), ...extras]);
+  }
+  const identityCenter = instances[0] ?? previous.identityCenter;
+  const generated = authoritative ? generatedFromInventory({ config, inventory: authoritative,
+    identityCenter: { ...identityCenter, ...(outputs[MGMT_OWNERSHIP_STACK] ? { permissionSetArns: outputs[MGMT_OWNERSHIP_STACK] } : {}) } }) : rediscoverGenerated({
     config,
     previous,
     topologyOutputs: outputs,
@@ -184,7 +217,7 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
       });
     }),
   ];
-  await deps.init({ accounts, region: config.homeRegion });
+  await deps.init({ accounts, defaultRegion: config.homeRegion });
   await runMemberPhase(deps, {
     config,
     generated,

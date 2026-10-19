@@ -5,6 +5,7 @@ import {
   CreateChangeSetCommand,
   DescribeStacksCommand,
   ExecuteChangeSetCommand,
+  GetTemplateCommand,
   waitUntilStackCreateComplete,
   waitUntilStackUpdateComplete,
 } from '@aws-sdk/client-cloudformation';
@@ -33,7 +34,10 @@ import { commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/
 import { verifyPipelineHandoff } from '../lib/bootstrap/pipeline-handoff.js';
 import { runPreflight } from '../lib/bootstrap/preflight.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
-import { checkStableAgainstRevision } from '../lib/bootstrap/stable-gate.js';
+import { loadLiveInventory } from '../lib/inventory/live-reader.js';
+import { assertImmutableIdentities } from '../lib/inventory/reconcile.js';
+import { installationIdentity } from '../lib/inventory/types.js';
+import { generatedFromInventory } from '../lib/config/live-context.js';
 import { formatGeneratedConfig, writeDiscoveredGenerated, type GeneratedConfig } from '../lib/config/generate.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 
@@ -68,6 +72,14 @@ async function main() {
   const orgs = new OrganizationsClient({ credentials, region });
   const sso = new SSOAdminClient({ credentials, region });
   const cfnClient = new CloudFormationClient({ credentials, region });
+  // A native bootstrap owns its synth context; do not inherit an unrelated
+  // prior pipeline workspace's temporary context path.
+  delete process.env.ORG_FORGE_LIVE_CONTEXT;
+  const existingInventory = await loadLiveInventory({ cfn: cfnClient, orgs, sts,
+    organizationName: config.organizationName, homeRegion: region, mode: 'bootstrap' });
+  if (existingInventory) assertImmutableIdentities(config, existingInventory);
+  const existingProjection = existingInventory ? generatedFromInventory({ config, inventory: existingInventory,
+    identityCenter: generated.identityCenter }) : undefined;
 
   const preflight = await runPreflight(input, {
     sts: {
@@ -108,7 +120,7 @@ async function main() {
         return (out.Instances ?? []).map((i) => ({ InstanceArn: i.InstanceArn }));
       },
     },
-  }, { generated }).catch((error) => {
+  }, { generated: existingProjection }).catch((error) => {
     throw credentialError(error, 'preflight');
   });
   for (const w of preflight.warnings) console.warn(`warning: ${w}`);
@@ -119,14 +131,13 @@ async function main() {
   const callerAccountId = preflight.callerAccountId!;
   const rootId = preflight.rootId!;
 
-  await checkStableAgainstRevision({ run: runCommand }, { workdir: process.cwd(), current: config });
-
   // Persist pre-deploy discovery FIRST: the management-stack synth renders
   // OUs under this root, so a placeholder root here would CREATE under it.
   const orgPre = await orgs.send(new DescribeOrganizationCommand({})).catch((error) => {
     throw credentialError(error, 'describe organization');
   });
-  writeDiscoveredGenerated('config/organization.generated.ts', {
+  if (existingProjection) writeFileSync('config/organization.generated.ts', formatGeneratedConfig(existingProjection));
+  else writeDiscoveredGenerated('config/organization.generated.ts', {
     managementAccountId: callerAccountId,
     organizationId: orgPre.Organization?.Id ?? '',
     rootId,
@@ -134,6 +145,10 @@ async function main() {
   });
 
   const cfn = {
+    async getTemplate(params: { StackName: string }) {
+      const out = await cfnClient.send(new GetTemplateCommand({ ...params, TemplateStage: 'Original' }));
+      return { TemplateBody: out.TemplateBody };
+    },
     async describeStacks(params: { StackName: string }) {
       try {
         const out = await cfnClient.send(new DescribeStacksCommand(params));
@@ -161,7 +176,10 @@ async function main() {
     },
   };
 
-  const ids = await ensureManagementStack({ cfn, run: runCommand }, { config, rootId });
+  const ids = await ensureManagementStack({ cfn, run: runCommand }, { config, rootId,
+    installation: installationIdentity({ managementAccountId: callerAccountId, organizationId: orgPre.Organization?.Id ?? '',
+      organizationName: config.organizationName, homeRegion: region }),
+  });
 
   if (config.identity.enabled) {
     const delegation = await ensureDelegatedAdmin(
@@ -200,18 +218,15 @@ async function main() {
   const instances = await sso.send(new ListInstancesCommand({})).catch((error) => {
     throw credentialError(error, 'list Identity Center instances');
   });
-  const discovered: GeneratedConfig = {
-    managementAccountId: callerAccountId,
-    organizationId: org.Organization?.Id ?? '',
-    rootId,
-    homeRegion: region,
-    ouIds: ids.ouIds,
-    accountIds: { orgInfra: ids.accountIds.orgInfra, source: ids.accountIds.source },
+  const nativeInventory = await loadLiveInventory({ cfn: cfnClient, orgs, sts,
+    organizationName: config.organizationName, homeRegion: region, mode: 'steady' });
+  if (!nativeInventory) throw new Error('bootstrap native inventory unavailable after creation');
+  const discovered: GeneratedConfig = generatedFromInventory({ config, inventory: nativeInventory,
     identityCenter: {
       instanceArn: instances.Instances?.[0]?.InstanceArn ?? '',
       identityStoreId: instances.Instances?.[0]?.IdentityStoreId ?? '',
     },
-  };
+  });
   writeFileSync('config/organization.generated.ts', formatGeneratedConfig(discovered));
   await commitGeneratedFile({ run: runCommand }, { workdir: process.cwd() });
   console.log('discovered foundation accounts; regenerated config/organization.generated.ts');
