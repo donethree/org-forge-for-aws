@@ -24,9 +24,9 @@ Project keys and account names/emails are immutable after first deploy. In Git-c
 
 ## Closing an account (90-day window)
 
-Retirement checks the caller against the recorded management account, refuses protected accounts, and checks the target against the current organization's paginated account list before closing it. This is still a destructive operation; org membership does not prove that application resources have been decommissioned.
+Retirement reads live CloudFormation account inventory, checks the management caller and organization, and requires a known, inactive project account in the organization's paginated membership list. Historical foundation accounts remain protected even if their DNS/images feature is disabled or removed. Decommissioning is operator work: the required `--decommissioned` flag acknowledges it, not proof that workloads are gone.
 
-Removing config never closes anything. To retire: decommission workloads/DNS/assignments first, then `pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --profile management`, then remove the config. Closed accounts show CLOSED for up to 90 days (reopenable via AWS Support, residual bills possible), then are permanently removed. Management and foundation accounts are protected and always refused.
+Removing config never closes anything. To retire: deactivate the environment, decommission workloads/DNS/assignments, then run `pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --decommissioned --profile management`. An accepted API request reports `closure-requested`, not immediate closure; PENDING_CLOSURE reports `already-requested`, CLOSED reports `already-closed`, and SUSPENDED/unknown states are refused for inspection. Closed accounts remain in the 90-day post-closure window (reopenable via AWS Support, residual bills possible) before permanent removal. Their original inventory identity remains reserved. Management and foundation accounts are protected and always refused.
 
 ## Orphaned central zone after DNS downgrade
 

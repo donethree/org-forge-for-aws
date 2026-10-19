@@ -1,15 +1,21 @@
 import { expect, test, vi } from 'vitest';
 import { retireAccount } from '../lib/lifecycle/retire-account.js';
+import { inventoryFixture } from './fixtures/inventory.js';
+import { parseInventoryManifest } from '../lib/inventory/types.js';
 
 function deps(status = 'ACTIVE') {
   return {
     describeAccount: vi.fn().mockResolvedValue({ status }),
     closeAccount: vi.fn().mockResolvedValue(undefined),
     listAccountIds: vi.fn().mockResolvedValue(['666666666666']),
+    getCallerAccountId: vi.fn().mockResolvedValue('111111111111'),
+    getOrganizationId: vi.fn().mockResolvedValue('o-example'),
   };
 }
 
-const input = { accountId: '666666666666', confirmation: '666666666666', protectedAccountIds: ['111111111111'] };
+const manifest = parseInventoryManifest(inventoryFixture());
+const input = { accountId: '666666666666', confirmation: '666666666666', decommissioned: true,
+  inventory: { manifest, accounts: manifest.accounts, stacks: {} }, activeAccountIds: [] as string[] };
 
 test('confirmation mismatch refuses before any AWS call', async () => {
   const d = deps();
@@ -29,22 +35,47 @@ test('foreign account refuses before describe and close', async () => {
 test('protected accounts refuse', async () => {
   const d = deps();
   await expect(
-    retireAccount(d, { accountId: '111111111111', confirmation: '111111111111', protectedAccountIds: ['111111111111'] }),
+    retireAccount(d, { ...input, accountId: '111111111111', confirmation: '111111111111' }),
   ).rejects.toThrow(/protected/i);
   expect(d.describeAccount).not.toHaveBeenCalled();
 });
 
 test('already-closed short-circuits', async () => {
-  for (const status of ['CLOSED', 'SUSPENDED']) {
-    const d = deps(status);
-    await expect(retireAccount(d, input)).resolves.toBe('already-closed');
-    expect(d.closeAccount).not.toHaveBeenCalled();
-  }
+  const d = deps('CLOSED');
+  await expect(retireAccount(d, input)).resolves.toBe('already-closed');
+  expect(d.closeAccount).not.toHaveBeenCalled();
 });
 
-test('closes open account', async () => {
+test('requests closure without claiming asynchronous closure has completed', async () => {
   const d = deps('ACTIVE');
-  await expect(retireAccount(d, input)).resolves.toBe('closed');
+  await expect(retireAccount(d, input)).resolves.toBe('closure-requested');
   expect(d.closeAccount).toHaveBeenCalledTimes(1);
   expect(d.closeAccount).toHaveBeenCalledWith('666666666666');
+});
+
+test.each(['SUSPENDED', 'UNKNOWN', 'PENDING_ACTIVATION'])('refuses ambiguous or ineligible account state %s', async (state) => {
+  const d = deps(state);
+  await expect(retireAccount(d, input)).rejects.toThrow(/state|suspended/i);
+  expect(d.closeAccount).not.toHaveBeenCalled();
+});
+
+test('pending closure is an existing request, not another CloseAccount call', async () => {
+  const d = deps('PENDING_CLOSURE');
+  await expect(retireAccount(d, input)).resolves.toBe('already-requested');
+  expect(d.closeAccount).not.toHaveBeenCalled();
+});
+
+test('management caller and organization must match native inventory', async () => {
+  const d = deps(); d.getCallerAccountId.mockResolvedValue('999999999999');
+  await expect(retireAccount(d, input)).rejects.toThrow(/caller|management/i);
+  d.getCallerAccountId.mockResolvedValue('111111111111'); d.getOrganizationId.mockResolvedValue('o-other');
+  await expect(retireAccount(d, input)).rejects.toThrow(/organization/i);
+  expect(d.closeAccount).not.toHaveBeenCalled();
+});
+
+test('active accounts and missing decommission acknowledgement refuse before mutation', async () => {
+  const d = deps();
+  await expect(retireAccount(d, { ...input, activeAccountIds: ['666666666666'] })).rejects.toThrow(/active/i);
+  await expect(retireAccount(d, { ...input, decommissioned: false })).rejects.toThrow(/decommission/i);
+  expect(d.closeAccount).not.toHaveBeenCalled();
 });

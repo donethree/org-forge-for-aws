@@ -29,7 +29,7 @@ pnpm config:check
 aws sts get-caller-identity --profile management
 pnpm org-forge:preflight -- --profile management   # read-only dry run, zero changes
 pnpm org-forge:bootstrap -- --profile management   # one-time control-plane bootstrap
-pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --profile management
+pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --decommissioned --profile management
 pnpm test && pnpm synth
 ```
 
