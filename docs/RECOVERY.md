@@ -8,6 +8,12 @@ Re-run `pnpm org-forge:bootstrap -- --profile management`. Every step reads live
 
 The bootstrapper refuses to touch failed stacks blindly and prints a `recovery:` pointer. Inspect CloudFormation events in the console, delete or import the failed stack manually, then re-run. Never delete a stack holding `CfnAccount` resources casually — accounts are `RETAIN`ed and survive stack deletion.
 
+## Deployment trust after an interrupted bootstrap
+
+Initial creation uses management bootstrap trust. The explicit final handoff narrows admission to the native org-infra account and the exact `OrgForgeDeployBuildRole` ARN. Subsequent root updates preserve that trust even if delegation, source deployment, Git seeding or pipeline deployment later fails. Handoff reads the live template, not a stale `cdk.out`, and reports `narrowed` or `unchanged`.
+
+Serialize manual commands with pipeline runs. A changed template fingerprint, unexpected role/trust document or non-terminal stack status requires inspection before retrying. Do not restore broad root trust or delete inventory stacks to bypass these guards; use authorized management recovery credentials to inspect stack events and the recorded installation.
+
 ## Placeholder-root synth
 
 If synth warns about a placeholder root ID, discovery has not run: run preflight, then bootstrap. Never deploy a placeholder-root template — OUs would target a nonexistent root.

@@ -3,8 +3,10 @@ import { join } from 'node:path';
 import type { runCommand } from './run-command.js';
 import type { OrganizationConfig } from '../config/schema.js';
 import { createReadyChangeSet } from './change-sets.js';
-import { initialManifest, manifestTemplate } from '../inventory/manifest.js';
+import { initialManifest, manifestTemplate, templateFingerprint } from '../inventory/manifest.js';
 import { parseInventoryManifest, type CfnTemplate, type InstallationIdentity } from '../inventory/types.js';
+import { buildDeploymentTrustTemplate, deploymentRole, preserveDeploymentTrust, withNativeTrustBinding } from './deployment-trust.js';
+export { buildDeploymentTrustTemplate, preserveDeploymentTrust } from './deployment-trust.js';
 
 export interface StackOutput {
   OutputKey?: string;
@@ -102,29 +104,30 @@ export async function ensureManagementStack(deps: EnsureStackDeps, input: Ensure
   }
 
   const status = existing.StackStatus ?? '';
-  if (/ROLLBACK|FAILED|REVIEW_IN_PROGRESS/.test(status)) {
+  if (!['CREATE_COMPLETE', 'UPDATE_COMPLETE', 'IMPORT_COMPLETE'].includes(status)) {
     throw new Error(
       `management stack is in ${status}: recovery: inspect CloudFormation events, import or delete the failed stack manually — bootstrap refuses to recreate accounts blindly`,
     );
   }
+  if (!cfn.getTemplate) throw new Error('native bootstrap update requires reading the deployed template');
+  const original = await cfn.getTemplate({ StackName: stackName });
+  if (!original.TemplateBody) throw new Error('native bootstrap template is unavailable');
+  const deployed = JSON.parse(original.TemplateBody) as CfnTemplate;
+  const manifest = parseInventoryManifest(deployed.Metadata?.OrgForgeInventory);
+  if (input.config.organizationName !== manifest.installation.organizationName || input.config.homeRegion !== manifest.installation.homeRegion) {
+    throw new Error('bootstrap installation identity mismatch');
+  }
   if (input.installation) {
-    if (!cfn.getTemplate) throw new Error('native bootstrap update requires reading the deployed template');
-    const original = await cfn.getTemplate({ StackName: stackName });
-    if (!original.TemplateBody) throw new Error('native bootstrap template is unavailable');
-    const deployed = JSON.parse(original.TemplateBody) as CfnTemplate;
-    const manifest = parseInventoryManifest(deployed.Metadata?.OrgForgeInventory);
     if (Object.entries(input.installation).some(([key, value]) => manifest.installation[key as keyof InstallationIdentity] !== value)) {
       throw new Error('bootstrap installation identity mismatch');
     }
-    const fresh = JSON.parse(templateBody) as CfnTemplate;
-    const roleOf = (template: CfnTemplate) => Object.values(template.Resources).filter((r) => r.Type === 'AWS::IAM::Role' && r.Properties?.RoleName === 'OrgForgeDeploymentRole');
-    const [oldRole] = roleOf(deployed); const [newRole] = roleOf(fresh);
-    if (roleOf(deployed).length !== 1 || roleOf(fresh).length !== 1 || !oldRole.Properties?.AssumeRolePolicyDocument || !newRole.Properties) {
-      throw new Error('cannot preserve native deployment-role trust');
-    }
-    newRole.Properties.AssumeRolePolicyDocument = structuredClone(oldRole.Properties.AssumeRolePolicyDocument);
-    fresh.Metadata = { ...deployed.Metadata, ...fresh.Metadata };
-    templateBody = JSON.stringify(manifestTemplate(fresh, manifest));
+  }
+  const fresh = preserveDeploymentTrust(JSON.parse(templateBody) as CfnTemplate, withNativeTrustBinding(deployed, toIds(existing).accountIds.orgInfra));
+  fresh.Metadata = { ...deployed.Metadata, ...fresh.Metadata };
+  templateBody = JSON.stringify(manifestTemplate(fresh, manifest));
+  const latest = (await cfn.getTemplate({ StackName: stackName })).TemplateBody;
+  if (!latest || templateFingerprint(JSON.parse(latest)) !== templateFingerprint(deployed)) {
+    throw new Error('native bootstrap template changed concurrently: recovery: serialize writers, reread ownership and retry');
   }
   if (await createReadyChangeSet(cfn, { stackName, changeSetType: 'UPDATE', templateBody }) === 'no-changes') return toIds(existing);
   await cfn.waitFor('StackUpdateComplete', { StackName: stackName });
@@ -133,30 +136,29 @@ export async function ensureManagementStack(deps: EnsureStackDeps, input: Ensure
   return toIds(updated);
 }
 
-/** Narrow the deployment-role trust to the exact pipeline role (late binding, replaces root). */
-export function buildDeploymentTrustTemplate(templateJson: string, codeBuildRoleArn: string): string {
-  const template = JSON.parse(templateJson) as {
-    Resources?: Record<string, { Type?: string; Properties?: { RoleName?: string; AssumeRolePolicyDocument?: { Statement: { Principal?: { AWS?: unknown } }[] } } }>;
-  };
-  const candidates = Object.values(template.Resources ?? {}).filter(
-    (resource) => resource.Type === 'AWS::IAM::Role' && resource.Properties?.RoleName === 'OrgForgeDeploymentRole',
-  );
-  if (candidates.length !== 1) throw new Error('template has no OrgForgeDeploymentRole trust to narrow');
-  const principal = candidates[0].Properties?.AssumeRolePolicyDocument?.Statement?.[0]?.Principal;
-  if (!principal) throw new Error('template has no OrgForgeDeploymentRole trust to narrow');
-  (principal as { AWS?: unknown }).AWS = [codeBuildRoleArn];
-  return JSON.stringify(template);
-}
-
 export async function ensureDeploymentTrust(
   cfn: CfnClient,
   stackName: string,
   codeBuildRoleArn: string,
-  opts: { synthDir?: string } = {},
-): Promise<void> {
-  const current = cfn.getTemplate ? (await cfn.getTemplate({ StackName: stackName })).TemplateBody : readTemplate(opts.synthDir ?? 'cdk.out');
+  opts: { currentTemplate?: CfnTemplate } = {},
+): Promise<'narrowed' | 'unchanged'> {
+  if (!cfn.getTemplate) throw new Error('cannot narrow trust without reading the current native template');
+  const stack = await describeStackOrNull(cfn, stackName);
+  if (!stack || !['CREATE_COMPLETE', 'UPDATE_COMPLETE', 'IMPORT_COMPLETE'].includes(stack.StackStatus ?? '')) {
+    throw new Error('cannot narrow deployment trust without a terminal-good native stack: recovery: inspect CloudFormation');
+  }
+  const current = (await cfn.getTemplate({ StackName: stackName })).TemplateBody;
   if (!current) throw new Error('cannot narrow trust without the current native template');
-  const narrowed = buildDeploymentTrustTemplate(current, codeBuildRoleArn);
-  if (await createReadyChangeSet(cfn, { stackName, changeSetType: 'UPDATE', templateBody: narrowed }) === 'no-changes') return;
+  const deployed = JSON.parse(current) as CfnTemplate;
+  if (opts.currentTemplate && templateFingerprint(opts.currentTemplate) !== templateFingerprint(deployed)) throw new Error('native template changed before trust handoff');
+  const verified = withNativeTrustBinding(deployed, toIds(stack).accountIds.orgInfra);
+  const trust = JSON.parse(buildDeploymentTrustTemplate(JSON.stringify(verified), codeBuildRoleArn)) as CfnTemplate;
+  const narrowed = structuredClone(deployed);
+  deploymentRole(narrowed).AssumeRolePolicyDocument = deploymentRole(trust).AssumeRolePolicyDocument;
+  if (templateFingerprint(narrowed) === templateFingerprint(deployed)) return 'unchanged';
+  const latest = (await cfn.getTemplate({ StackName: stackName })).TemplateBody;
+  if (!latest || templateFingerprint(JSON.parse(latest)) !== templateFingerprint(deployed)) throw new Error('native template changed concurrently before trust handoff');
+  if (await createReadyChangeSet(cfn, { stackName, changeSetType: 'UPDATE', templateBody: JSON.stringify(narrowed) }) === 'no-changes') return 'unchanged';
   await cfn.waitFor('StackUpdateComplete', { StackName: stackName });
+  return 'narrowed';
 }

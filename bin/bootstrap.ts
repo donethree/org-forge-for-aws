@@ -291,7 +291,8 @@ async function main() {
   await deploy('OrganizationPipelineStack', memberEnvs['orgInfra']!);
 
   const deployRoleArn = `arn:aws:iam::${ids.accountIds.orgInfra}:role/OrgForgeDeployBuildRole`;
-  await ensureDeploymentTrust(cfn, 'OrgForgeBootstrapStack', deployRoleArn);
+  const trustState = await ensureDeploymentTrust(cfn, 'OrgForgeBootstrapStack', deployRoleArn);
+  console.log(`deployment trust handoff: ${trustState}`);
 
   const orgInfraEnv = memberEnvs['orgInfra']!;
   const codepipelineClient = new CodePipelineClient({ region, credentials: {

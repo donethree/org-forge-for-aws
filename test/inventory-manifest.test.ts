@@ -138,7 +138,8 @@ test('bootstrap update keeps existing inventory and narrowed trust instead of re
     const deployed = manifestTemplate(fresh, initialManifest(inventoryFixture().installation, fresh));
     const role = Object.values(deployed.Resources).find((r) => r.Properties?.RoleName === 'OrgForgeDeploymentRole')!;
     role.Properties!.AssumeRolePolicyDocument = { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 'sts:AssumeRole',
-      Principal: { AWS: 'arn:aws:iam::222222222222:role/OrgForgeDeployBuildRole' } }] };
+      Principal: { AWS: 'arn:aws:iam::222222222222:root' },
+      Condition: { StringEquals: { 'aws:PrincipalArn': 'arn:aws:iam::222222222222:role/OrgForgeDeployBuildRole' } } }] };
     writeFileSync(join(dir, 'OrgForgeBootstrapStack.template.json'), JSON.stringify(fresh));
     const changes: Record<string, unknown>[] = [];
     await ensureManagementStack({ synthDir: dir, run: async () => ({ stdout: '', exitCode: 0 }), cfn: {
@@ -162,8 +163,11 @@ test('late handoff updates the live template rather than overwriting inventory f
   const changes: Record<string, unknown>[] = [];
   await ensureDeploymentTrust({
     async getTemplate() { return { TemplateBody: JSON.stringify(deployed) }; },
-    async describeStacks() { return { Stacks: [] }; },
+    async describeStacks() { return { Stacks: [{ StackStatus: 'UPDATE_COMPLETE', Outputs: [
+      { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' }, { OutputKey: 'SourceAccountId', OutputValue: '333333333333' },
+      { OutputKey: 'InfrastructureOuId', OutputValue: 'ou-infra' }, { OutputKey: 'ApplicationsOuId', OutputValue: 'ou-apps' },
+    ] }] }; },
     async createChangeSet(input) { changes.push(input); }, async executeChangeSet() {}, async waitFor() {},
-  }, 'OrgForgeBootstrapStack', 'arn:aws:iam::222222222222:role/OrgForgeDeployBuildRole', { synthDir: '/nonexistent-stale-synth' });
+  }, 'OrgForgeBootstrapStack', 'arn:aws:iam::222222222222:role/OrgForgeDeployBuildRole');
   expect(JSON.parse(changes[0].TemplateBody as string).Metadata.OrgForgeInventory).toEqual(deployed.Metadata!.OrgForgeInventory);
 });
