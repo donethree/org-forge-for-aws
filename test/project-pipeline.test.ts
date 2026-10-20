@@ -2,7 +2,7 @@ import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { expect, test } from 'vitest';
 import { AppReposStack, appGitReadRoleName } from '../lib/source/app-repos-stack.js';
-import { OrgForgeProjectPipelineStack, projectBuildRoleName } from '../lib/infrastructure/project-pipeline-stack.js';
+import { OrgForgeProjectPipelineStack, projectBuildRoleName, projectBuildRoleArns } from '../lib/infrastructure/project-pipeline-stack.js';
 import type { ProjectConfig } from '../lib/config/schema.js';
 
 function project(overrides: Record<string, unknown> = {}): ProjectConfig {
@@ -17,6 +17,22 @@ function project(overrides: Record<string, unknown> = {}): ProjectConfig {
     ...overrides,
   } as ProjectConfig;
 }
+
+test('project builds explicitly use CodePipeline source and artifacts', () => {
+  for (const build of Object.values(synthPipeline(project()).findResources('AWS::CodeBuild::Project')) as any[]) {
+    expect(build.Properties.Source.Type).toBe('CODEPIPELINE');
+    expect(build.Properties.Artifacts.Type).toBe('CODEPIPELINE');
+  }
+});
+
+test.each(['account-only', 'no-enabled-envs'])('project with %s has no pipeline, trigger or nonexistent build-role grants', (mode) => {
+  const p = mode === 'account-only' ? project({ repository: false }) : project({ environments: {} });
+  const t = synthPipeline(p);
+  t.resourceCountIs('AWS::CodePipeline::Pipeline', 0);
+  t.resourceCountIs('AWS::CodeBuild::Project', 0);
+  t.resourceCountIs('AWS::Events::Rule', 0);
+  expect(projectBuildRoleArns(p, '222222222222', 'us-west-2')).toEqual([]);
+});
 
 function synthRepos(projects: { key: string; repository: string | false }[], extra: Record<string, unknown> = {}) {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });

@@ -1,0 +1,93 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { OrganizationConfig } from '../config/schema.js';
+import type { GeneratedConfig } from '../config/generate.js';
+import { generatedFromInventory, type LiveContext } from '../config/live-context.js';
+import { selectActiveAccounts } from '../inventory/reconcile.js';
+import { parseInventoryManifest, ROOT_INVENTORY_STACK, type InventorySnapshot } from '../inventory/types.js';
+import { persistManifest } from '../inventory/manifest.js';
+import { projectStackName } from '../management/org-forge-project-stack.js';
+import { DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, MEMBER_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
+import { activePipelineProjects, APP_REPOS_STACK, CENTRAL_STACK, IMAGES_STACK, projectPipelineStackName, shouldProvisionCentralZone } from './target-selection.js';
+import { deploymentTargetSchema, type DeploymentTarget } from './deployment-target.js';
+export type { DeploymentTarget } from './deployment-target.js';
+
+export interface DeploymentManifest {
+  installationId: string;
+  targets: DeploymentTarget[];
+  identityWork: 'none' | 'manage' | 'cleanup';
+}
+
+function target(kind: DeploymentTarget['kind'], accountId: string, region: string, stackName: string,
+  purpose: DeploymentTarget['purpose'], projectKey?: string): DeploymentTarget {
+  return deploymentTargetSchema.parse({ key: `${kind}/${accountId}/${region}/${stackName}`, kind, accountId, region, stackName,
+    action: 'deploy', purpose, ...(projectKey ? { projectKey } : {}) });
+}
+
+/** Shared active selection for composer, deployment and later readiness checks. */
+export function desiredMemberTargets(input: { config: OrganizationConfig; generated: GeneratedConfig }): DeploymentTarget[] {
+  const { config, generated } = input;
+  const { orgInfra, source, dns, images } = generated.accountIds;
+  const region = config.homeRegion;
+  const targets = [target('member', source, region, 'SourceInfrastructureStack', 'source'),
+    target('member', orgInfra, region, 'OrganizationPipelineStack', 'pipeline')];
+  if (config.identity.enabled) targets.push(
+    target('member', orgInfra, region, DELEGATED_ACCESS_STACK, 'identity-resources'),
+    target('member', orgInfra, region, MEMBER_ASSIGNMENTS_STACK, 'assignments'),
+  );
+  if (shouldProvisionCentralZone(input)) targets.push(target('member', dns!, region, CENTRAL_STACK, 'dns'));
+  const projects = activePipelineProjects(config, generated);
+  if (projects.length) targets.push(target('member', source, region, APP_REPOS_STACK, 'source'));
+  if (config.foundation.images.enabled && images && Object.values(generated.accountIds.projects ?? {}).some((ids) => Object.keys(ids).length)) {
+    targets.push(target('member', images, region, IMAGES_STACK, 'images'));
+  }
+  for (const project of projects) targets.push(target('member', orgInfra, region, projectPipelineStackName(project.key), 'pipeline', project.key));
+  return targets;
+}
+
+export function buildDeploymentManifest(input: { config: OrganizationConfig; context: LiveContext; previous: DeploymentTarget[] }): DeploymentManifest {
+  const { config, context } = input;
+  const inventory = context.inventory;
+  const active = selectActiveAccounts(config, inventory);
+  const ordered = (items: typeof active) => [...items].sort((a, b) => a.key.localeCompare(b.key));
+  if (!isDeepStrictEqual(ordered(active), ordered(context.active))) throw new Error('live context activation disagrees with current config');
+  const generated = generatedFromInventory({ config, inventory, identityCenter: context.generated.identityCenter });
+  const installation = inventory.manifest.installation;
+  const targets: DeploymentTarget[] = [];
+  const inventoryStacks = new Set([ROOT_INVENTORY_STACK, ...Object.values(inventory.accounts).map((a) => a.stackName),
+    ...config.projects.map((p) => projectStackName(p.key)),
+    ...(config.foundation.dns.enabled || config.foundation.images.enabled ? ['OrgForgeFoundationStack'] : [])]);
+  for (const stack of inventoryStacks) targets.push(target('management', installation.managementAccountId, config.homeRegion, stack, 'inventory'));
+  targets.push(target('management', installation.managementAccountId, config.homeRegion, 'OrgForgePoliciesStack', 'policy'),
+    target('management', installation.managementAccountId, config.homeRegion, 'OrgForgeBillingStack', 'billing'));
+  if (config.identity.enabled) targets.push(target('management', installation.managementAccountId, config.homeRegion, MGMT_OWNERSHIP_STACK, 'identity-resources'),
+    target('management', installation.managementAccountId, config.homeRegion, MGMT_ASSIGNMENTS_STACK, 'assignments'));
+  for (const account of active) {
+    for (const region of account.regions) targets.push(target('bootstrap', account.accountId, region, 'CDKToolkit', 'baseline', account.projectKey));
+    if (!['foundation/org-infra', 'foundation/source'].includes(account.key)) {
+      targets.push(target('member', account.accountId, config.homeRegion, 'MemberBaselineStack', 'baseline', account.projectKey));
+    }
+  }
+  targets.push(...desiredMemberTargets({ config, generated }));
+  const selected = new Map(targets.map((t) => [t.key, t]));
+  for (const raw of input.previous) {
+    const old = deploymentTargetSchema.parse(raw);
+    if (selected.has(old.key)) continue;
+    const action = old.purpose === 'assignments' ? 'delete'
+      : ['pipeline', 'source', 'images'].includes(old.purpose) ? 'deactivate' : 'preserve';
+    selected.set(old.key, { ...old, action });
+  }
+  const result = [...selected.values()];
+  // Reuse the inventory authority contract to reject foreign account/kind and
+  // unsafe deletion records, even if supplied by an unsupported caller.
+  parseInventoryManifest({ ...inventory.manifest, accounts: inventory.accounts, targets: result });
+  return { installationId: installation.installationId, targets: result,
+    identityWork: config.identity.enabled ? 'manage' : result.some((t) => t.purpose === 'assignments' && t.action === 'delete') ? 'cleanup' : 'none' };
+}
+
+export async function persistDeploymentManifest(deps: Parameters<typeof persistManifest>[0], input: {
+  inventory: InventorySnapshot; deployment: DeploymentManifest; expectedFingerprint: string;
+}): Promise<void> {
+  if (input.inventory.manifest.installation.installationId !== input.deployment.installationId) throw new Error('deployment installation identity mismatch');
+  await persistManifest(deps, input.expectedFingerprint, parseInventoryManifest({ ...input.inventory.manifest,
+    accounts: input.inventory.accounts, targets: input.deployment.targets }));
+}

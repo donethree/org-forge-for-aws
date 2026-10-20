@@ -76,6 +76,7 @@ export interface PreflightOpts {
 
 export function identityWorkFromInventory(config: OrganizationConfig, inventory?: InventorySnapshot | null): 'none' | 'manage' | 'cleanup' {
   if (config.identity.enabled) return 'manage';
+  if (inventory?.manifest.targets) return inventory.manifest.targets.some((t) => t.purpose === 'assignments' && t.action !== 'preserve') ? 'cleanup' : 'none';
   const names = new Set([...Object.keys(inventory?.manifest.stacks ?? {}), ...Object.keys(inventory?.stacks ?? {})]);
   return [DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, MEMBER_ASSIGNMENTS_STACK].some((name) => names.has(name)) ? 'cleanup' : 'none';
 }

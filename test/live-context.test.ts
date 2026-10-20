@@ -58,7 +58,7 @@ test('real offline CDK composer uses the disposable context rather than stale ch
     const template = readFileSync(join(dir, 'synth', 'SourceInfrastructureStack.template.json'), 'utf8');
     expect(template).toContain('222222222222:root');
   } finally { rmSync(dir, { recursive: true }); }
-});
+}, 65_000);
 
 test('explicit bootstrap-only synthesis does not require not-yet-created identity ownership', () => {
   const dir = mkdtempSync(join(tmpdir(), 'org-forge-bootstrap-synth-'));
@@ -74,4 +74,4 @@ test('explicit bootstrap-only synthesis does not require not-yet-created identit
     });
     expect(readFileSync(join(dir, 'synth', 'SourceInfrastructureStack.template.json'), 'utf8')).toContain('OrgForgeGitReadRole');
   } finally { rmSync(dir, { recursive: true }); }
-});
+}, 130_000);

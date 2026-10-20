@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { deploymentTargetSchema, type DeploymentTarget } from '../pipeline/deployment-target.js';
 
 export const ROOT_INVENTORY_STACK = 'OrgForgeBootstrapStack';
 
@@ -45,6 +46,8 @@ export interface InventoryManifest {
     accountKeys: string[];
   }>;
   accounts: Record<string, AccountIdentity>;
+  /** Durable target/transition records, updated through the real root OU revision. */
+  targets?: DeploymentTarget[];
 }
 export interface OwnedStackSnapshot {
   stackName: string;
@@ -116,12 +119,21 @@ const manifestSchema = z.object({
     state: z.enum(['pending', 'owned']), template: templateSchema.optional(), accountKeys: z.array(nonempty),
   }).strict()),
   accounts: z.record(identitySchema),
+  targets: z.array(deploymentTargetSchema).optional(),
 }).strict().superRefine((manifest, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
   if (manifest.stacks[ROOT_INVENTORY_STACK]) issue('root stack cannot be embedded in its own manifest');
   const ids = new Set([manifest.installation.managementAccountId]);
   const bindings = new Set<string>();
   const emails = new Set<string>();
+  const targetKeys = new Set<string>();
+  const knownAccounts = new Set([manifest.installation.managementAccountId, ...Object.values(manifest.accounts).flatMap((a) => a.accountId ? [a.accountId] : [])]);
+  for (const target of manifest.targets ?? []) {
+    if (targetKeys.has(target.key)) issue(`duplicate deployment target: ${target.key}`);
+    targetKeys.add(target.key);
+    if (!knownAccounts.has(target.accountId)) issue(`deployment target account is not in native inventory: ${target.key}`);
+    if ((target.kind === 'management') !== (target.accountId === manifest.installation.managementAccountId)) issue(`deployment target account/kind mismatch: ${target.key}`);
+  }
   for (const [key, identity] of Object.entries(manifest.accounts)) {
     if (key !== identity.key) issue(`account map key disagrees with identity: ${key}`);
     if (identity.accountId) {

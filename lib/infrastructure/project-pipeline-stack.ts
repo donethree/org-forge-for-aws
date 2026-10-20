@@ -6,6 +6,7 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as kms from 'aws-cdk-lib/aws-kms';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
+import { projectHasPipeline } from '../pipeline/target-selection.js';
 import type { ProjectConfig } from '../config/schema.js';
 
 export interface OrgForgeProjectPipelineStackProps extends cdk.StackProps {
@@ -65,6 +66,7 @@ export function projectBuildRoleName(projectKey: string, envLabel: string, regio
 
 /** All build role ARNs for a project (every enabled env × region). */
 export function projectBuildRoleArns(project: ProjectConfig, orgInfraAccountId: string, homeRegion: string): string[] {
+  if (!projectHasPipeline(project)) return [];
   const envs: { label: string; regions?: string[]; enabled?: boolean }[] = [
     ...(project.environments.beta ? [{ label: 'Beta', regions: project.environments.beta.deployRegions, enabled: project.environments.beta.enabled }] : []),
     ...(project.environments.prod ? [{ label: 'Prod', regions: project.environments.prod.deployRegions, enabled: project.environments.prod.enabled }] : []),
@@ -82,6 +84,7 @@ export function projectBuildRoleArns(project: ProjectConfig, orgInfraAccountId: 
 export class OrgForgeProjectPipelineStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: OrgForgeProjectPipelineStackProps) {
     super(scope, id, props);
+    if (!projectHasPipeline(props.project)) return;
     const deployRoleName = props.deployRoleName ?? DEFAULT_DEPLOY_ROLE;
     const memberRole = (accountId: string) => `arn:aws:iam::${accountId}:role/${deployRoleName}`;
 
@@ -189,7 +192,8 @@ export class OrgForgeProjectPipelineStack extends cdk.Stack {
           assumedBy: new iam.ServicePrincipal('codebuild.amazonaws.com'),
           description: `Deploy ${props.project.key} ${env.key} in ${region}`,
         });
-        const build = new codebuild.Project(this, `Deploy${env.label}${suffix}`, {          description: `Deploy ${props.project.key} ${env.key} in ${region}`,
+        const build = new codebuild.PipelineProject(this, `Deploy${env.label}${suffix}`, {
+          description: `Deploy ${props.project.key} ${env.key} in ${region}`,
           role: buildRole,
           environment: {
             buildImage: codebuild.LinuxBuildImage.STANDARD_7_0,

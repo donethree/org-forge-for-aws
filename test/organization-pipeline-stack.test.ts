@@ -6,6 +6,21 @@ import { OrganizationPipelineStack } from '../lib/infrastructure/organization-pi
 const GIT_READ_ROLE = 'arn:aws:iam::333333333333:role/OrgForgeGitReadRole';
 const REPO_ARN = 'arn:aws:codecommit:us-west-2:333333333333:organization';
 
+test('organization mutations are queued V2 executions and both builds explicitly consume CodePipeline artifacts', () => {
+  const t = synth();
+  t.hasResourceProperties('AWS::CodePipeline::Pipeline', { PipelineType: 'V2', ExecutionMode: 'QUEUED' });
+  for (const build of Object.values(t.findResources('AWS::CodeBuild::Project')) as any[]) {
+    expect(build.Properties.Source.Type).toBe('CODEPIPELINE');
+    expect(build.Properties.Artifacts.Type).toBe('CODEPIPELINE');
+  }
+});
+
+test('offline Validate does not require ownership ARNs that only Deploy can discover', () => {
+  const builds = Object.values(synth().findResources('AWS::CodeBuild::Project')) as any[];
+  const validate = builds.find((b) => b.Properties.Description.startsWith('Validate organization config'));
+  expect(validate.Properties.Source.BuildSpec).toContain('pnpm synth -c orgForgeBootstrap=true');
+});
+
 function synth() {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
   const stack = new OrganizationPipelineStack(app, 'P', {

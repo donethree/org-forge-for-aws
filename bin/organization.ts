@@ -8,7 +8,9 @@ import { OrganizationPipelineStack, organizationArtifactBucketName } from '../li
 import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
 import { composeDelegatedAccess } from '../lib/access/composition.js';
 import { CentralDomainStack } from '../lib/dns/central-domain-stack.js';
-import { projectPipelineStackName, shouldProvisionCentralZone } from '../lib/pipeline/member-targets.js';
+import { projectPipelineStackName, APP_REPOS_STACK, CENTRAL_STACK, IMAGES_STACK } from '../lib/pipeline/target-selection.js';
+import { buildDeploymentManifest, desiredMemberTargets } from '../lib/pipeline/deployment-manifest.js';
+import { DELEGATED_ACCESS_STACK } from '../lib/access/permission-set-outputs.js';
 import { ImagesStack } from '../lib/images/images-stack.js';
 import { OrgForgeProjectPipelineStack } from '../lib/infrastructure/project-pipeline-stack.js';
 import { projectPipelineRoleName, projectArtifactBucketName, projectBuildRoleArns } from '../lib/infrastructure/project-pipeline-stack.js';
@@ -70,22 +72,27 @@ new OrgForgeBillingStack(app, 'OrgForgeBillingStack', {
 // keeps only the four control-plane stacks above.
 const discovered = resolved.generated && resolved.generated.accountIds.orgInfra !== '' ? resolved.generated : null;
 if (discovered) {
-  if (!app.node.tryGetContext('orgForgeBootstrap')) {
+  const deployment = liveContext ? buildDeploymentManifest({ config: resolved.input, context: liveContext,
+    previous: liveContext.inventory.manifest.targets ?? [] }) : undefined;
+  const targets = deployment?.targets ?? desiredMemberTargets({ config: resolved.input, generated: discovered });
+  const selected = (stackName: string) => targets.some((t) => t.stackName === stackName && t.action === 'deploy' && t.kind === 'member');
+  const pipelineProjects = resolved.input.projects.filter((p) => selected(projectPipelineStackName(p.key)));
+  const imageProjects = resolved.input.projects.filter((p) => Object.keys(discovered.accountIds.projects?.[p.key] ?? {}).length > 0);
+  if (selected(DELEGATED_ACCESS_STACK) && !app.node.tryGetContext('orgForgeBootstrap')) {
     composeDelegatedAccess(app, { config: resolved.input, generated: discovered });
   }
 
-  const dnsOptIn = shouldProvisionCentralZone({ config: resolved.input, generated: discovered });
-  if (dnsOptIn) {
+  if (selected(CENTRAL_STACK)) {
     new CentralDomainStack(app, 'CentralDomainStack', {
       parentDomains: resolved.input.dns.parentDomains,
     });
   }
 
-  new AppReposStack(app, 'AppReposStack', {
-    projects: resolved.input.projects.map((p) => ({ key: p.key, repository: p.repository })),
+  if (selected(APP_REPOS_STACK)) new AppReposStack(app, APP_REPOS_STACK, {
+    projects: pipelineProjects.map((p) => ({ key: p.key, repository: p.repository })),
     orgInfraAccountId: orgInfraId,
     pipelineRoleArns: Object.fromEntries(
-      resolved.input.projects
+      pipelineProjects
         .filter((p) => typeof p.repository === 'string')
         .map((p) => [p.repository as string, `arn:aws:iam::${orgInfraId}:role/${projectPipelineRoleName(p.key)}`]),
     ),
@@ -93,17 +100,17 @@ if (discovered) {
     organizationName: resolved.input.organizationName,
     orgInfraRegion: homeRegion,
   });
-  new ImagesStack(app, 'ImagesStack', {
-    projectKeys: resolved.input.projects.map((p) => p.key),
+  if (selected(IMAGES_STACK)) new ImagesStack(app, IMAGES_STACK, {
+    projectKeys: imageProjects.map((p) => p.key),
     memberAccounts: Object.fromEntries(
-      resolved.input.projects.map((p) => [p.key, Object.values(discovered.accountIds.projects?.[p.key] ?? {})]),
+      imageProjects.map((p) => [p.key, Object.values(discovered.accountIds.projects?.[p.key] ?? {})]),
     ),
     buildRoleArns: Object.fromEntries(
-      resolved.input.projects.map((p) => [p.key, projectBuildRoleArns(p, orgInfraId, homeRegion)]),
+      imageProjects.map((p) => [p.key, projectBuildRoleArns(p, orgInfraId, homeRegion)]),
     ),
     orgInfraAccountId: orgInfraId,
   });
-  for (const project of resolved.input.projects) {
+  for (const project of pipelineProjects) {
     const ids = discovered.accountIds.projects?.[project.key] ?? {};
     new OrgForgeProjectPipelineStack(app, projectPipelineStackName(project.key), {
       project,

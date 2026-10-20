@@ -80,14 +80,16 @@ export class OrganizationPipelineStack extends cdk.Stack {
       }),
     );
 
-    const validate = new codebuild.Project(this, 'OrgForgeValidate', {
+    const validate = new codebuild.PipelineProject(this, 'OrgForgeValidate', {
       description: 'Validate organization config and synthesize (checks only, no mutations)',
       environment: { buildImage: codebuild.LinuxBuildImage.STANDARD_7_0 },
       buildSpec: codebuild.BuildSpec.fromObject({
         version: '0.2',
         phases: {
           install: { 'runtime-versions': { nodejs: 22 }, commands: ['npm install --global pnpm@11.10.0', 'pnpm install --frozen-lockfile'] },
-          build: { commands: ['pnpm config:check', 'pnpm synth'] },
+          // Validate has no live ownership context. Deployment performs the
+          // full native-context member synth after immutable identity checks.
+          build: { commands: ['pnpm config:check', 'pnpm synth -c orgForgeBootstrap=true'] },
         },
       }),
     });
@@ -97,7 +99,7 @@ export class OrganizationPipelineStack extends cdk.Stack {
       assumedBy: new iam.ServicePrincipal('codebuild.amazonaws.com'),
       description: 'Runs the phase-2 deploy loop for approved organization changes',
     });
-    const deployBuild = new codebuild.Project(this, 'OrgForgeDeploy', {
+    const deployBuild = new codebuild.PipelineProject(this, 'OrgForgeDeploy', {
       description: 'Deploy approved organization changes (phase-2 loop)',
       role: deployBuildRole,
       environment: { buildImage: codebuild.LinuxBuildImage.STANDARD_7_0,
@@ -133,6 +135,8 @@ export class OrganizationPipelineStack extends cdk.Stack {
 
     const pipeline = new codepipeline.CfnPipeline(this, 'OrganizationPipeline', {
       name: 'OrgForgeOrganizationPipeline',
+      pipelineType: 'V2',
+      executionMode: 'QUEUED',
       roleArn: pipelineRole.roleArn,
       artifactStore: { type: 'S3', location: artifacts.bucketName, encryptionKey: { id: key.keyArn, type: 'KMS' } },
       stages: [
