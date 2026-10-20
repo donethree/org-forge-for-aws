@@ -265,7 +265,8 @@ test('app read roles get GetRepository and alias-conditioned artifact key grants
   const t = synthRepos([{ key: 'payments', repository: 'payments' }]);
   const text = JSON.stringify(t.toJSON());
   expect(text).toContain('codecommit:GetRepository');
-  expect(text).toContain('kms:RequestAlias');
+  expect(text).toContain('kms:ResourceAliases');
+  expect(text).not.toContain('kms:RequestAlias');
   expect(text).toContain('alias/org-forge-artifacts-example-org-payments');
   expect(text).toContain(':kms:us-west-2:222222222222:key/*');
 });

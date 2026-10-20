@@ -3,6 +3,7 @@ import * as codecommit from 'aws-cdk-lib/aws-codecommit';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
+import { organizationArtifactBucketName } from '../infrastructure/organization-pipeline-stack.js';
 
 export interface SourceInfrastructureStackProps extends cdk.StackProps {
   organizationName: string;
@@ -66,7 +67,7 @@ export class SourceInfrastructureStack extends cdk.Stack {
       new iam.PolicyStatement({
         actions: ['kms:Decrypt', 'kms:Encrypt', 'kms:GenerateDataKey', 'kms:DescribeKey'],
         resources: [`arn:${cdk.Aws.PARTITION}:kms:${props.orgInfraRegion}:${props.orgInfraAccountId}:key/*`],
-        conditions: { StringEquals: { 'kms:RequestAlias': `alias/org-forge-artifacts-${props.organizationName}` } },
+        conditions: { 'ForAnyValue:StringEquals': { 'kms:ResourceAliases': [`alias/${organizationArtifactBucketName(props.organizationName)}`] } },
       }),
     );
 

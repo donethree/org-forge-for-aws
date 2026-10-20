@@ -97,7 +97,8 @@ export class OrgForgeProjectPipelineStack extends cdk.Stack {
       new iam.PolicyStatement({
         sid: 'AllowAppReadRole',
         actions: ['kms:Decrypt', 'kms:Encrypt', 'kms:GenerateDataKey', 'kms:DescribeKey'],
-        principals: [new iam.ArnPrincipal(props.appGitReadRoleArn)],
+        principals: [new iam.AccountPrincipal(props.sourceAccountId)],
+        conditions: { StringEquals: { 'aws:PrincipalArn': props.appGitReadRoleArn } },
         resources: ['*'],
       }),
     );

@@ -26,6 +26,10 @@ export interface OrganizationPipelineStackProps extends cdk.StackProps {
   artifactBucketName: string;
 }
 
+export function organizationArtifactBucketName(organizationName: string): string {
+  return `org-forge-artifacts-${organizationName}`;
+}
+
 /** Org pipeline in org-infra: cross-account source, validate build, trigger bus, deploy role. */
 export class OrganizationPipelineStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: OrganizationPipelineStackProps) {
@@ -37,14 +41,15 @@ export class OrganizationPipelineStack extends cdk.Stack {
     const key = new kms.Key(this, 'OrgForgeArtifactKey', {
       enableKeyRotation: true,
       description: 'Org pipeline artifact encryption',
-      alias: `alias/org-forge-artifacts-${props.organizationName}`,
+      alias: `alias/${props.artifactBucketName}`,
     });
     key.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
     key.addToResourcePolicy(
       new iam.PolicyStatement({
         sid: 'AllowSourceAccountReadRole',
         actions: ['kms:Decrypt', 'kms:Encrypt', 'kms:GenerateDataKey', 'kms:DescribeKey'],
-        principals: [new iam.ArnPrincipal(props.gitReadRoleArn)],
+        principals: [new iam.AccountPrincipal(props.sourceAccountId)],
+        conditions: { StringEquals: { 'aws:PrincipalArn': props.gitReadRoleArn } },
         resources: ['*'],
       }),
     );

@@ -94,8 +94,8 @@ export class AppReposStack extends cdk.Stack {
             `arn:${cdk.Aws.PARTITION}:kms:${props.orgInfraRegion}:${props.orgInfraAccountId}:key/*`,
           ],
           conditions: {
-            StringEquals: {
-              'kms:RequestAlias': `alias/${projectArtifactBucketName(props.organizationName, project.key)}`,
+            'ForAnyValue:StringEquals': {
+              'kms:ResourceAliases': [`alias/${projectArtifactBucketName(props.organizationName, project.key)}`],
             },
           },
         }),

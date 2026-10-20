@@ -66,7 +66,8 @@ test('source role reads the org artifact key by alias condition, not a fabricate
   const t = synth();
   const text = JSON.stringify(t.toJSON());
   expect(text).toContain('codecommit:GetRepository');
-  expect(text).toContain('kms:RequestAlias');
+  expect(text).toContain('kms:ResourceAliases');
+  expect(text).not.toContain('kms:RequestAlias');
   expect(text).toContain('alias/org-forge-artifacts-example-org');
   expect(text).toContain(':kms:us-west-2:222222222222:key/*');
   expect(text).not.toContain(':us-west-2:222222222222:alias/');

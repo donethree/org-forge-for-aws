@@ -4,7 +4,7 @@ import config from '../config/organization.config.js';
 import { resolveConfig, selectRootId } from '../lib/config/generate.js';
 import { readLiveContext } from '../lib/config/live-context.js';
 import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
-import { OrganizationPipelineStack } from '../lib/infrastructure/organization-pipeline-stack.js';
+import { OrganizationPipelineStack, organizationArtifactBucketName } from '../lib/infrastructure/organization-pipeline-stack.js';
 import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
 import { composeDelegatedAccess } from '../lib/access/composition.js';
 import { CentralDomainStack } from '../lib/dns/central-domain-stack.js';
@@ -30,7 +30,7 @@ const homeRegion = resolved.input.homeRegion;
 const orgInfraId = resolved.generated?.accountIds.orgInfra ?? '';
 const sourceId = resolved.generated?.accountIds.source ?? '';
 const busArn = `arn:aws:events:${homeRegion}:${orgInfraId}:event-bus/org-forge-org-bus`;
-const artifactBucketName = `org-forge-artifacts-${resolved.input.organizationName}`;
+const artifactBucketName = organizationArtifactBucketName(resolved.input.organizationName);
 
 new OrgForgeBootstrapStack(app, 'OrgForgeBootstrapStack', {
   config: resolved.input,
