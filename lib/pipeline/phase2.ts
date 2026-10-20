@@ -1,7 +1,9 @@
 import { App, type Stack } from 'aws-cdk-lib';
 import { createHash } from 'node:crypto';
 import { projectStackName } from '../management/org-forge-project-stack.js';
-import { OrgForgeAccessStack, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, permissionSetOutputKey } from '../access/access-stack.js';
+import { OrgForgeAccessResourcesStack } from '../access/access-stack.js';
+import { OrgForgeAccessAssignmentsStack } from '../access/assignment-stack.js';
+import { MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, MEMBER_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
 import { MANAGEMENT_PERMISSION_SET, resolveAccessAssignments } from '../access/resolve-access.js';
 import { syncAmiShares, type ShareAmisDeps } from '../images/share-amis.js';
 import { ensureAdoptedAttachment, resolveGroupIds, verifyAdoptedContent } from '../access/deploy-access.js';
@@ -125,12 +127,10 @@ function buildOwnershipStack(
   const instance = instances[0];
   if (Object.keys(ownedSets).length === 0 || !instance?.instanceArn) return undefined;
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  const stack = new OrgForgeAccessStack(app, MGMT_OWNERSHIP_STACK, {
+  const stack = new OrgForgeAccessResourcesStack(app, MGMT_OWNERSHIP_STACK, {
     instanceArn: instance.instanceArn,
     identityStoreId: instance.identityStoreId,
     permissionSets: ownedSets,
-    assignments: [],
-    scopeTag: 'management',
     synthesizer: managementSynthesizer(),
   });
   const artifact = app.synth().getStackArtifact(stack.artifactId);
@@ -190,7 +190,7 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   }
   const identityCenter = instances[0] ?? previous.identityCenter;
   const generated = authoritative ? generatedFromInventory({ config, inventory: authoritative,
-    identityCenter: { ...identityCenter, ...(outputs[MGMT_OWNERSHIP_STACK] ? { permissionSetArns: outputs[MGMT_OWNERSHIP_STACK] } : {}) } }) : rediscoverGenerated({
+    identityCenter }) : rediscoverGenerated({
     config,
     previous,
     topologyOutputs: outputs,
@@ -224,7 +224,6 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
     generated,
     memberPhase: input.memberPhase,
     adoptedPolicyId: input.adoptedPolicyId,
-    ownedSetArns: outputs[MGMT_OWNERSHIP_STACK],
   });
   return generated;
 }
@@ -237,7 +236,7 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
  */
 async function runMemberPhase(
   deps: Phase2Deps,
-  input: { config: OrganizationConfig; generated: GeneratedConfig; memberPhase?: boolean; adoptedPolicyId?: string; ownedSetArns?: Record<string, string> },
+  input: { config: OrganizationConfig; generated: GeneratedConfig; memberPhase?: boolean; adoptedPolicyId?: string },
 ): Promise<void> {
   const { config, generated } = input;
   if (input.memberPhase === false) return;
@@ -251,49 +250,32 @@ async function runMemberPhase(
     wave1.map((t) => ({ name: t.stackName, accountId: t.accountId, region: t.region, stackName: t.stackName })),
   );
 
-  const assignments = resolveAccessAssignments({ config, generated }).management.map((a) => ({
-    group: a.group,
-    permissionSet: a.permissionSet,
-    targetAccountId: a.accountId,
-  }));
-  // Management assignments run in the management account through direct
-  // change sets after wave 1 (groups must exist first). The stage carries no
-  // set resources of its own: every referenced set must resolve to an ARN —
-  // ownership-stage ARNs win; member-owned sets resolve from wave-1 outputs.
-  const ownedArns = input.ownedSetArns ?? {};
-  const wave1OutputsForAccess = wave1Outputs[ACCESS_STACK] ?? {};
-  const usedSets = Array.from(new Set(assignments.map((a) => a.permissionSet)));
-  for (const name of usedSets) {
-    if (!(name in config.identity.permissionSets)) {
-      throw new Error(`management assignment references permission set '${name}' which is not in config.identity.permissionSets`);
+  if (config.identity.enabled) {
+    // The delegated resources have applied before their assignment-only stage.
+    await deps.memberDeploy([{ name: 'member-assignments', accountId: generated.accountIds.orgInfra,
+      region: config.homeRegion, stackName: MEMBER_ASSIGNMENTS_STACK }]);
+    const assignments = resolveAccessAssignments({ config, generated }).management.map((a) => ({
+      group: a.group, permissionSet: a.permissionSet, targetAccountId: a.accountId,
+    }));
+    const usedSets = Array.from(new Set(assignments.map((a) => a.permissionSet)));
+    const setArns: Record<string, string> = {};
+    for (const name of usedSets) {
+      if (!(name in config.identity.permissionSets)) {
+        throw new Error(`management assignment references permission set '${name}' which is not in config.identity.permissionSets`);
+      }
+      const arn = generated.identityCenter.permissionSetArns?.[name];
+      if (!arn) throw new Error(`management assignment needs owned permission-set ARN '${name}'`);
+      setArns[name] = arn;
     }
+    const groupIds = resolveGroupIds([...new Set(assignments.map((a) => a.group))], wave1Outputs[ACCESS_STACK] ?? {});
+    const mgmtApp = new App({ context: { '@aws-cdk/core:versionReporting': false } });
+    const mgmtStack = new OrgForgeAccessAssignmentsStack(mgmtApp, MGMT_ASSIGNMENTS_STACK, {
+      instanceArn: generated.identityCenter.instanceArn, permissionSetArns: setArns, groupIds, assignments,
+      synthesizer: managementSynthesizer(),
+    });
+    const mgmtArtifact = mgmtApp.synth().getStackArtifact(mgmtStack.artifactId);
+    await deps.deploy([{ stackName: MGMT_ASSIGNMENTS_STACK, templateBody: JSON.stringify((mgmtArtifact as { template: unknown }).template) }]);
   }
-  const setArns: Record<string, string> = {};
-  for (const name of usedSets) {
-    const owned = ownedArns[permissionSetOutputKey(name)];
-    const fromWave1 = wave1OutputsForAccess[permissionSetOutputKey(name)];
-    const arn = owned ?? fromWave1 ?? '';
-    if (arn === '') {
-      throw new Error(`management assignment needs permission set '${name}' but no ARN came from the ownership stage or wave-1 access outputs`);
-    }
-    setArns[name] = arn;
-  }
-
-  const groupIds = resolveGroupIds(wave1OutputsForAccess);
-  const mgmtApp = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  const mgmtStack = new OrgForgeAccessStack(mgmtApp, MGMT_ASSIGNMENTS_STACK, {
-    instanceArn: generated.identityCenter.instanceArn,
-    identityStoreId: generated.identityCenter.identityStoreId,
-    permissionSets: Object.fromEntries(usedSets.map((name) => [name, config.identity.permissionSets[name]])),
-    permissionSetArns: setArns,
-    groupIds,
-    assignments,
-    scopeTag: 'management',
-    synthesizer: managementSynthesizer(),
-  });
-  const mgmtAssembly = mgmtApp.synth();
-  const mgmtArtifact = mgmtAssembly.getStackArtifact(mgmtStack.artifactId);
-  await deps.deploy([{ stackName: MGMT_ASSIGNMENTS_STACK, templateBody: JSON.stringify((mgmtArtifact as { template: unknown }).template) }]);
 
   // Disabled features disappear from the active projection, not from native
   // ownership. Their managed permissions must still be cleaned before success.

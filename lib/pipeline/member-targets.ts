@@ -2,8 +2,9 @@ import type { GeneratedConfig } from '../config/generate.js';
 import type { OrganizationConfig } from '../config/schema.js';
 import { pascalProjectKey } from '../config/schema.js';
 import type { MemberDeployTarget } from './deploy-members.js';
+import { DELEGATED_ACCESS_STACK } from '../access/permission-set-outputs.js';
 
-export const ACCESS_STACK = 'OrgForgeAccessStack';
+export const ACCESS_STACK = DELEGATED_ACCESS_STACK;
 export const CENTRAL_STACK = 'CentralDomainStack';
 export const APP_REPOS_STACK = 'AppReposStack';
 export const IMAGES_STACK = 'ImagesStack';
@@ -34,9 +35,9 @@ export function shouldProvisionCentralZone(input: {
 export function buildWave1Targets(input: { config: OrganizationConfig; generated: GeneratedConfig }): MemberDeployTarget[] {
   const { config, generated } = input;
   const region = config.homeRegion;
-  const targets: MemberDeployTarget[] = [
+  const targets: MemberDeployTarget[] = config.identity.enabled ? [
     { name: 'access', accountId: generated.accountIds.orgInfra, region, stackName: ACCESS_STACK },
-  ];
+  ] : [];
   const dnsAccountId = generated.accountIds.dns;
   if (shouldProvisionCentralZone({ config, generated }) && dnsAccountId) {
     targets.push({ name: 'dns-central', accountId: dnsAccountId, region, stackName: CENTRAL_STACK });

@@ -1,106 +1,56 @@
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { expect, test } from 'vitest';
-import { OrgForgeAccessStack } from '../lib/access/access-stack.js';
+import { OrgForgeAccessResourcesStack } from '../lib/access/access-stack.js';
+import { OrgForgeAccessAssignmentsStack } from '../lib/access/assignment-stack.js';
 
+const instanceArn = 'arn:aws:sso:::instance/ssoins-1234567890123456';
+const arn = 'arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-1234567890123456';
 const sets = { PlatformOperator: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/ReadOnlyAccess'] } };
+const app = () => new App({ context: { '@aws-cdk/core:versionReporting': false } });
 
-function synth(props: Record<string, unknown>) {
-  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  const stack = new OrgForgeAccessStack(app, 'A', {
-    instanceArn: 'arn:aws:sso:::instance/ssoins-x',
-    identityStoreId: 'd-x',
-    permissionSets: sets,
-    scopeTag: 'delegated',
-    ...props,
-  } as never);
-  return Template.fromStack(stack);
-}
-
-test('delegated mode creates groups, sets, assignments', () => {
-  const t = synth({
-    groups: ['OrgAdmins', 'Developers'],
-    assignments: [{ group: 'Developers', permissionSet: 'PlatformOperator', targetAccountId: '222222222222' }],
-  });
-  const groups = t.findResources('AWS::IdentityStore::Group');
-  expect(Object.keys(groups)).toHaveLength(2);
-  expect(Object.keys(groups).sort()).toEqual(['GroupDevelopers', 'GroupOrgAdmins']);
-  const setList = Object.values(t.findResources('AWS::SSO::PermissionSet')) as any[];
-  expect(setList).toHaveLength(1);
-  expect(setList[0].Properties.SessionDuration).toBe('PT4H');
-  const assignments = Object.values(t.findResources('AWS::SSO::Assignment')) as any[];
-  expect(assignments).toHaveLength(1);
-  expect(assignments[0].Properties.TargetId).toBe('222222222222');
-  expect(assignments[0].Properties.PrincipalType).toBe('GROUP');
-  expect(JSON.stringify(assignments[0].Properties.PrincipalId)).toContain('GroupDevelopers');
-});
-
-test('management mode references external group IDs', () => {
-  const t = synth({
-    groupIds: { OrgAdmins: 'g-123' },
-    assignments: [{ group: 'OrgAdmins', permissionSet: 'PlatformOperator', targetAccountId: '111111111111' }],
-  });
-  expect(Object.keys(t.findResources('AWS::IdentityStore::Group'))).toHaveLength(0);
-  const assignments = Object.values(t.findResources('AWS::SSO::Assignment')) as any[];
-  expect(assignments[0].Properties.PrincipalId).toBe('g-123');
-});
-
-test('management assignments reuse permission sets without duplicate resources', () => {
-  const arn = 'arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-1234567890123456';
-  const t = synth({ groupIds: { OrgAdmins: 'g-123' }, permissionSetArns: { PlatformOperator: arn }, assignments: [{ group: 'OrgAdmins', permissionSet: 'PlatformOperator', targetAccountId: '111111111111' }] });
-  t.resourceCountIs('AWS::SSO::PermissionSet', 0);
-  t.hasResourceProperties('AWS::SSO::Assignment', { PermissionSetArn: arn });
-});
-
-test('sets-only ownership mode creates permission sets and no group resources', () => {
-  const t = synth({ assignments: [] });
-  expect(Object.keys(t.findResources('AWS::IdentityStore::Group'))).toHaveLength(0);
-  expect(Object.keys(t.findResources('AWS::SSO::Assignment'))).toHaveLength(0);
+test('resource stage owns groups and supplied sets, never assignments', () => {
+  const stack = new OrgForgeAccessResourcesStack(app(), 'Resources', { instanceArn, identityStoreId: 'd-1234567890',
+    permissionSets: sets, groups: ['OrgAdmins', 'Developers'] });
+  const t = Template.fromStack(stack);
+  t.resourceCountIs('AWS::IdentityStore::Group', 2);
   t.resourceCountIs('AWS::SSO::PermissionSet', 1);
-  t.hasOutput('PermissionSetPlatformOperatorArn', {});
-  expect(JSON.stringify(t.toJSON()).length).toBeGreaterThan(0);
+  t.resourceCountIs('AWS::SSO::Assignment', 0);
+  t.hasResourceProperties('AWS::SSO::PermissionSet', { SessionDuration: 'PT4H' });
 });
 
-test('delegated stack consumes owned ARNs and creates only the missing sets', () => {
-  const ownedArn = 'arn:aws:sso:::permissionSet/ssoins-x/ps-owned';
-  const sets = {
-    OrganizationAdmin: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/AdministratorAccess'] },
-    PlatformOperator: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/ReadOnlyAccess'] },
-  };
-  const t = synth({ permissionSets: sets, permissionSetArns: { OrganizationAdmin: ownedArn }, groups: ['OrgAdmins'], assignments: [] });
-  const setList = Object.values(t.findResources('AWS::SSO::PermissionSet')) as any[];
-  expect(setList).toHaveLength(1);
-  expect((setList[0] as any).Properties.Name).toBe('PlatformOperator');
+test('assignment-only stage consumes supplied ARNs and GroupId attributes, not composite Ref values', () => {
+  const scope = app();
+  const resources = new OrgForgeAccessResourcesStack(scope, 'Resources', { instanceArn, identityStoreId: 'd-1234567890',
+    permissionSets: {}, groups: ['Developers'] });
+  const stack = new OrgForgeAccessAssignmentsStack(scope, 'Assignments', { instanceArn,
+    groupIds: resources.groupIds, permissionSetArns: { PlatformOperator: arn },
+    assignments: [{ group: 'Developers', permissionSet: 'PlatformOperator', targetAccountId: '222222222222' }] });
+  const t = Template.fromStack(stack);
+  t.resourceCountIs('AWS::SSO::PermissionSet', 0);
+  t.resourceCountIs('AWS::IdentityStore::Group', 0);
+  t.hasResourceProperties('AWS::SSO::Assignment', { PermissionSetArn: arn, PrincipalType: 'GROUP' });
+  const resourceTemplate = Template.fromStack(resources).toJSON();
+  expect(JSON.stringify(resourceTemplate.Outputs)).toContain('GroupId');
+  expect(Object.values(resourceTemplate.Outputs).every((o: any) => o.Value['Fn::GetAtt']?.[1] === 'GroupId')).toBe(true);
 });
 
-test('created assignments reference group id attributes, not group refs', () => {
-  const t = synth({ groups: ['OrgAdmins'], assignments: [{ group: 'OrgAdmins', permissionSet: 'PlatformOperator', targetAccountId: '1' }] });
-  const assignments = Object.values(t.findResources('AWS::SSO::Assignment')) as any[];
-  expect(JSON.stringify(assignments[0].Properties.PrincipalId)).toEqual('{"Fn::GetAtt":["GroupOrgAdmins","GroupId"]}');
+test.each(['group', 'set'])('unknown or missing consumed %s refuses instead of creating a resource', (missing) => {
+  expect(() => new OrgForgeAccessAssignmentsStack(app(), 'Assignments', { instanceArn,
+    groupIds: missing === 'group' ? {} : { OrgAdmins: 'g-1' }, permissionSetArns: missing === 'set' ? {} : { PlatformOperator: arn },
+    assignments: [{ group: 'OrgAdmins', permissionSet: 'PlatformOperator', targetAccountId: '111111111111' }] })).toThrow(/OrgAdmins|PlatformOperator/);
 });
 
-test('sets-only mode skips the one-group-source error', () => {
-  expect(() => synth({ assignments: [] })).not.toThrow();
-});
-
-test('exactly one group source required', () => {
-  expect(() => synth({})).toThrow(/exactly one|assignments/);
-  expect(() => synth({ groups: ['A'], groupIds: { A: 'g-1' } })).toThrow(/exactly one/i);
-});
-
-test('delegated mode emits group ID outputs', () => {
-  const t = synth({
-    groups: ['OrgAdmins'],
-    assignments: [],
-  });
-  t.hasOutput('GroupIdOrgAdmins', {});
-});
-
-test('unknown group or set in assignments fails', () => {
-  expect(() =>
-    synth({ groups: ['OrgAdmins'], assignments: [{ group: 'Nope', permissionSet: 'PlatformOperator', targetAccountId: '1' }] }),
-  ).toThrow(/Nope/);
-  expect(() =>
-    synth({ groups: ['OrgAdmins'], assignments: [{ group: 'OrgAdmins', permissionSet: 'Nope', targetAccountId: '1' }] }),
-  ).toThrow(/Nope/);
+test('assignment tuple IDs survive reorder, deduplicate and distinguish normalized group names', () => {
+  const tuples = [
+    { group: 'team-a', permissionSet: 'PlatformOperator', targetAccountId: '222222222222' },
+    { group: 'team_a', permissionSet: 'PlatformOperator', targetAccountId: '333333333333' },
+  ];
+  function synth(assignments: typeof tuples) {
+    return Template.fromStack(new OrgForgeAccessAssignmentsStack(app(), 'Assignments', { instanceArn,
+      groupIds: { 'team-a': 'g-1', team_a: 'g-2' }, permissionSetArns: { PlatformOperator: arn }, assignments })).findResources('AWS::SSO::Assignment');
+  }
+  const first = synth(tuples);
+  expect(Object.keys(first)).toHaveLength(2);
+  expect(synth([tuples[1], tuples[0], tuples[1]])).toEqual(first);
 });

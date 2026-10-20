@@ -282,7 +282,7 @@ async function main() {
   }
 
   const deploy = (stack: string, env: NodeJS.ProcessEnv) =>
-    runCommand('npx', ['cdk', 'deploy', stack, '--require-approval', 'never', '--region', region], { env }).catch((error) => {
+    runCommand('npx', ['cdk', 'deploy', stack, '--require-approval', 'never', '--region', region, '-c', 'orgForgeBootstrap=true'], { env }).catch((error) => {
       throw credentialError(error, `deploy ${stack}`);
     });
   await deploy('SourceInfrastructureStack', memberEnvs['source']!);

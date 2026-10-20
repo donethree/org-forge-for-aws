@@ -1,9 +1,10 @@
 import { expect, test, vi } from 'vitest';
 import { ensureAdoptedAttachment, resolveGroupIds, verifyAdoptedContent } from '../lib/access/deploy-access.js';
+import { groupOutputKey } from '../lib/access/permission-set-outputs.js';
 import { BASELINE_LEAVE_CLOSE_SCP } from '../lib/policies/scp-baseline.js';
 
 test('resolves group IDs from stack outputs', () => {
-  expect(resolveGroupIds({ GroupIdOrgAdmins: 'g-1', GroupIdDevelopers: 'g-2', Other: 'x' })).toEqual({
+  expect(resolveGroupIds(['OrgAdmins', 'Developers'], { [groupOutputKey('OrgAdmins')]: 'g-1', [groupOutputKey('Developers')]: 'g-2', Other: 'x' })).toEqual({
     OrgAdmins: 'g-1',
     Developers: 'g-2',
   });

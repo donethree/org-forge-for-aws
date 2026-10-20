@@ -19,7 +19,8 @@ function context() {
     } };
   const config = validateOrganizationConfig({ ...example, projects: [], foundation: { ...example.foundation,
     dns: { ...example.foundation.dns, enabled: false }, images: { ...example.foundation.images, enabled: false } } });
-  const generated = generatedFromInventory({ config, inventory, identityCenter: { instanceArn: 'arn:fixture', identityStoreId: 'd-fixture' } });
+  const generated = generatedFromInventory({ config, inventory, identityCenter: { instanceArn: 'arn:fixture', identityStoreId: 'd-fixture',
+    permissionSetArns: { OrganizationAdmin: 'arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-1234567890123456' } } });
   return { version: 1, inventory, active: [
     { key: 'foundation/org-infra', accountId: '222222222222', regions: ['us-west-2'] },
     { key: 'foundation/source', accountId: '333333333333', regions: ['us-west-2'] },
@@ -56,5 +57,21 @@ test('real offline CDK composer uses the disposable context rather than stale ch
     });
     const template = readFileSync(join(dir, 'synth', 'SourceInfrastructureStack.template.json'), 'utf8');
     expect(template).toContain('222222222222:root');
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test('explicit bootstrap-only synthesis does not require not-yet-created identity ownership', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'org-forge-bootstrap-synth-'));
+  try {
+    const path = join(dir, 'context.json');
+    const c = context();
+    delete c.generated.identityCenter.permissionSetArns;
+    writeFileSync(path, JSON.stringify(c));
+    const env = { ...process.env, ORG_FORGE_LIVE_CONTEXT: path, CDK_OUTDIR: join(dir, 'synth'), AWS_EC2_METADATA_DISABLED: 'true' };
+    expect(() => execFileSync('pnpm', ['exec', 'tsx', 'bin/organization.ts'], { env, stdio: 'pipe', timeout: 60_000 })).toThrow();
+    execFileSync('pnpm', ['exec', 'tsx', 'bin/organization.ts'], {
+      env: { ...env, CDK_CONTEXT_JSON: JSON.stringify({ orgForgeBootstrap: true }) }, stdio: 'pipe', timeout: 60_000,
+    });
+    expect(readFileSync(join(dir, 'synth', 'SourceInfrastructureStack.template.json'), 'utf8')).toContain('OrgForgeGitReadRole');
   } finally { rmSync(dir, { recursive: true }); }
 });

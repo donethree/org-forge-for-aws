@@ -28,6 +28,7 @@ export function resolveAccessAssignments(input: {
   generated: GeneratedConfig;
 }): { member: AccessAssignment[]; management: AccessAssignment[] } {
   const { config, generated } = input;
+  if (!config.identity.enabled) return { member: [], management: [] };
   for (const group of config.identity.groups) {
     if (!KNOWN_GROUPS.has(group)) {
       throw new Error(`no permission mapping for group '${group}': use OrgAdmins, Developers, or ReleaseApprovers`);

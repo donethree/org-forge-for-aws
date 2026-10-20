@@ -5,10 +5,11 @@ import example from '../config/organization.config.example.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import type { GeneratedConfig } from '../lib/config/generate.js';
 import { sharingMemory } from './fixtures/sharing-memory.js';
+import { permissionSetOutputKey, groupOutputKey } from '../lib/access/permission-set-outputs.js';
 
 const config = validateOrganizationConfig(example);
 const permissionOutputs = Object.fromEntries(
-  Object.entries(config.identity.permissionSets).map(([name]) => [`PermissionSet${name.charAt(0).toUpperCase()}${name.slice(1)}Arn`, `arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-${name}`]),
+  Object.entries(config.identity.permissionSets).map(([name]) => [permissionSetOutputKey(name), `arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-${name}`]),
 );
 
 function previous(): GeneratedConfig {
@@ -27,7 +28,7 @@ const bootstrapOutputs = {
   OrgForgeBootstrapStack: { OrgInfraAccountId: '222222222222', SourceAccountId: '333333333333', InfrastructureOuId: 'ou-infra', ApplicationsOuId: 'ou-apps' },
   OrgForgeFoundationStack: { DnsAccountId: '444444444444', ImagesAccountId: '555555555555' },
   OrgForgeProjectExampleStack: { BetaAccountId: '666666666666', ProdAccountId: '777777777777' },
-  OrgForgeAccessOwnershipStack: { PermissionSetOrganizationAdminArn: 'arn:aws:sso:::permissionSet/ssoins-x/ps-orgadmin-owned' },
+  OrgForgeAccessOwnershipStack: { [permissionSetOutputKey('OrganizationAdmin')]: 'arn:aws:sso:::permissionSet/ssoins-x/ps-orgadmin-owned' },
 };
 
 function deps(overrides: Record<string, unknown> = {}) {
@@ -69,7 +70,7 @@ test('full pass writes committed generated file and inits accounts', async () =>
   expect(generated.identityCenter).toEqual({
     instanceArn: 'arn:new',
     identityStoreId: 'd-new',
-    permissionSetArns: { PermissionSetOrganizationAdminArn: 'arn:aws:sso:::permissionSet/ssoins-x/ps-orgadmin-owned' },
+    permissionSetArns: { OrganizationAdmin: 'arn:aws:sso:::permissionSet/ssoins-x/ps-orgadmin-owned' },
   });
   expect(d.persist).toHaveBeenCalledTimes(1);
   expect(d.init).toHaveBeenCalledWith(
@@ -142,7 +143,7 @@ function memberDeps(overrides: Record<string, unknown> = {}) {
       return {};
     }),
     memberOutputs: vi.fn().mockResolvedValue({
-      OrgForgeAccessStack: { GroupIdOrgAdmins: 'g-1', GroupIdDevelopers: 'g-2', GroupIdReleaseApprovers: 'g-3', ...permissionOutputs },
+      OrgForgeAccessStack: { [groupOutputKey('OrgAdmins')]: 'g-1', [groupOutputKey('Developers')]: 'g-2', [groupOutputKey('ReleaseApprovers')]: 'g-3', ...permissionOutputs },
       CentralDomainStack: {},
     }),
     verifyOrg: vi.fn().mockResolvedValue({ ok: true, failures: [] as string[] }),
@@ -167,7 +168,7 @@ test('ownership stage deploys with topology before wave 1; assignments stage fol
       return {};
     }),
     memberOutputs: vi.fn().mockResolvedValue({
-      OrgForgeAccessStack: { GroupIdOrgAdmins: 'g-1', GroupIdDevelopers: 'g-2', GroupIdReleaseApprovers: 'g-3', ...permissionOutputs },
+      OrgForgeAccessStack: { [groupOutputKey('OrgAdmins')]: 'g-1', [groupOutputKey('Developers')]: 'g-2', [groupOutputKey('ReleaseApprovers')]: 'g-3', ...permissionOutputs },
       CentralDomainStack: { ParentZoneExampleComId: 'Z1' },
     }),
     deploy: vi.fn().mockImplementation(async (stacks: { stackName: string }[]) => {
@@ -186,12 +187,13 @@ test('ownership stage deploys with topology before wave 1; assignments stage fol
   expect(calls).toEqual([
     'mgmt:OrgForgeFoundationStack,OrgForgeAccessOwnershipStack',
     'member:access,dns-central,app-repos,images,pipeline-example',
+    'member:member-assignments',
     'mgmt:OrgForgeAccessAssignmentsStack',
     'verify',
   ]);
 });
 
-test('assignments stage consumes owned ARNs first and wave-1 ARNs second, and mints no permission sets', async () => {
+test('management assignments consume named ownership ARNs and mint no permission sets', async () => {
   const base = memberDeps();
   const d = {
     ...deps(),
@@ -199,9 +201,9 @@ test('assignments stage consumes owned ARNs first and wave-1 ARNs second, and mi
     memberDeploy: vi.fn().mockResolvedValue({}),
     memberOutputs: vi.fn().mockResolvedValue({
       OrgForgeAccessStack: {
-        GroupIdOrgAdmins: 'g-1',
-        PermissionSetPlatformOperatorArn: 'arn:aws:sso:::permissionSet/ssoins-x/ps-platform',
-        PermissionSetReleaseApproverArn: 'arn:aws:sso:::permissionSet/ssoins-x/ps-release',
+        [groupOutputKey('OrgAdmins')]: 'g-1',
+        [permissionSetOutputKey('PlatformOperator')]: 'arn:aws:sso:::permissionSet/ssoins-x/ps-platform',
+        [permissionSetOutputKey('ReleaseApprover')]: 'arn:aws:sso:::permissionSet/ssoins-x/ps-release',
       },
     }),
     verifyOrg: vi.fn().mockResolvedValue({ ok: true, failures: [] as string[] }),
@@ -227,9 +229,9 @@ test('ownership-stage ARNs take precedence over same-key wave-1 outputs', async 
     memberDeploy: vi.fn().mockResolvedValue({}),
     memberOutputs: vi.fn().mockResolvedValue({
       OrgForgeAccessStack: {
-        GroupIdOrgAdmins: 'g-1',
+        [groupOutputKey('OrgAdmins')]: 'g-1',
         // stale duplicate publication of the same output key from wave 1
-        PermissionSetOrganizationAdminArn: 'arn:aws:sso:::permissionSet/ssoins-x/ps-stale-wave1',
+        [permissionSetOutputKey('OrganizationAdmin')]: 'arn:aws:sso:::permissionSet/ssoins-x/ps-stale-wave1',
       },
     }),
     verifyOrg: vi.fn().mockResolvedValue({ ok: true, failures: [] as string[] }),

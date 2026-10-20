@@ -44,8 +44,7 @@ function setup(denied = false) {
     async preflight() { return { ok: true, warnings: [], failures: [] }; }, async checkStable() {}, synthStacks() { return []; },
     async deploy() { return {}; }, async discover() { return { organizationId: 'o-example', rootId: 'r-example', instances: [] }; },
     async persist() {}, async init() {}, async memberDeploy() { return {}; },
-    async memberOutputs() { return { OrgForgeAccessStack: { GroupIdOrgAdmins: 'g-fixture',
-      PermissionSetOrganizationAdminArn: 'arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-1234567890123456' } }; },
+    async memberOutputs() { return {}; },
     imagesEc2: factory, verifyOrg: verify,
   };
   return { config, deps, memory, factory, verify };

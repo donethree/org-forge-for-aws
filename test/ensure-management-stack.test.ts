@@ -64,6 +64,7 @@ function outputsStack(status = 'CREATE_COMPLETE') {
 
 test('creates stack when absent and returns outputs', async () => {
   const dir = synthDirWithTemplate();
+  const run = fakeRun();
   const cfn = {
     describeStacks: vi.fn().mockResolvedValueOnce({ Stacks: [] }).mockResolvedValueOnce({ Stacks: [outputsStack()] }),
     createChangeSet: vi.fn().mockResolvedValue({}),
@@ -71,13 +72,14 @@ test('creates stack when absent and returns outputs', async () => {
     waitFor: vi.fn().mockResolvedValue({}),
   };
   const result = await ensureManagementStack(
-    { cfn, run: fakeRun(), synthDir: dir },
+    { cfn, run, synthDir: dir },
     { config: exampleConfig, rootId: 'r-ab12' },
   );
   expect(result).toEqual({ ouIds: { infrastructure: 'ou-infra', applications: 'ou-apps' }, accountIds: { orgInfra: '222222222222', source: '333333333333' } });
   expect(cfn.createChangeSet).toHaveBeenCalledWith(expect.objectContaining({ ChangeSetType: 'CREATE' }));
   const createdName = cfn.createChangeSet.mock.calls[0][0].ChangeSetName;
   expect(cfn.executeChangeSet).toHaveBeenCalledWith(expect.objectContaining({ ChangeSetName: createdName }));
+  expect(run).toHaveBeenCalledWith('pnpm', ['synth', STACK, '-c', 'orgForgeBootstrap=true'], expect.anything());
 });
 
 test('updates existing stack without recreating accounts', async () => {

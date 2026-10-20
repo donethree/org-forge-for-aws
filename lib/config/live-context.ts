@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { GeneratedConfig, parseGeneratedConfig } from './generate.js';
 import type { OrganizationConfig } from './schema.js';
 import { selectActiveAccounts } from '../inventory/reconcile.js';
+import { MGMT_OWNERSHIP_STACK, permissionSetArnsFromOutputs } from '../access/permission-set-outputs.js';
+import { MANAGEMENT_PERMISSION_SET } from '../access/resolve-access.js';
 import { parseInventoryManifest, ROOT_INVENTORY_STACK, type ActiveAccount, type InventorySnapshot } from '../inventory/types.js';
 
 export interface LiveContext {
@@ -27,6 +29,9 @@ function projectGenerated(inventory: InventorySnapshot, active: ActiveAccount[],
     (projects[account.projectKey] ??= {})[account.envKey] = account.accountId;
   }
   const id = (key: string) => active.find((a) => a.key === key)?.accountId;
+  const owner = inventory.stacks[MGMT_OWNERSHIP_STACK];
+  if (owner) identityCenter = { ...identityCenter,
+    permissionSetArns: permissionSetArnsFromOutputs([MANAGEMENT_PERMISSION_SET], owner.outputs) };
   return parseGeneratedConfig({
     managementAccountId: installation.managementAccountId, organizationId: installation.organizationId,
     homeRegion: installation.homeRegion, rootId: required('RootId'),

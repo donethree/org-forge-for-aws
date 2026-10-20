@@ -1,11 +1,12 @@
-/** Map `GroupId<Name>` stack outputs back to group names. */
-export function resolveGroupIds(outputs: Record<string, string>): Record<string, string> {
-  const groups: Record<string, string> = {};
-  for (const [key, value] of Object.entries(outputs)) {
-    const match = /^GroupId([A-Za-z0-9]+)$/.exec(key);
-    if (match) groups[match[1]] = value;
-  }
-  return groups;
+import { groupOutputKey } from './permission-set-outputs.js';
+
+/** Hashes are not reversible: resolve exact configured names through the encoder. */
+export function resolveGroupIds(names: string[], outputs: Record<string, string>): Record<string, string> {
+  return Object.fromEntries([...new Set(names)].map((name) => {
+    const value = outputs[groupOutputKey(name)];
+    if (!value) throw new Error(`missing group ID for '${name}' in delegated outputs`);
+    return [name, value];
+  }));
 }
 
 /** Refuse to adopt a candidate that does not deny both leave and self-close. */

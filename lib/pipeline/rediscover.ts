@@ -1,5 +1,6 @@
 import { envOutputKey, projectStackName } from '../management/org-forge-project-stack.js';
-import { MGMT_OWNERSHIP_STACK } from '../access/access-stack.js';
+import { MGMT_OWNERSHIP_STACK, permissionSetArnsFromOutputs } from '../access/permission-set-outputs.js';
+import { MANAGEMENT_PERMISSION_SET } from '../access/resolve-access.js';
 import type { GeneratedConfig } from '../config/generate.js';
 import type { OrganizationConfig } from '../config/schema.js';
 
@@ -85,9 +86,7 @@ function withOwnedPermissionSetArns(
   identityCenter: { instanceArn: string; identityStoreId: string },
   ownershipOutputs: Record<string, string> | undefined,
 ): { instanceArn: string; identityStoreId: string; permissionSetArns?: Record<string, string> } {
-  const arns = Object.fromEntries(
-    Object.entries(ownershipOutputs ?? {}).filter(([key]) => key.startsWith('PermissionSet')),
-  );
-  if (Object.keys(arns).length === 0) return identityCenter;
+  if (!ownershipOutputs) return identityCenter;
+  const arns = permissionSetArnsFromOutputs([MANAGEMENT_PERMISSION_SET], ownershipOutputs);
   return { ...identityCenter, permissionSetArns: arns };
 }

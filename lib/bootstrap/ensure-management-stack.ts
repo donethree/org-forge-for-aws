@@ -84,7 +84,7 @@ function toIds(stack: StackSummary): FoundationIds {
 export async function ensureManagementStack(deps: EnsureStackDeps, input: EnsureStackInput): Promise<FoundationIds> {
   const { cfn, run, synthDir = 'cdk.out' } = deps;
   const stackName = input.stackName ?? 'OrgForgeBootstrapStack';
-  await run('pnpm', ['synth', stackName], {});
+  await run('pnpm', ['synth', stackName, '-c', 'orgForgeBootstrap=true'], {});
   let templateBody = readTemplate(synthDir);
 
   const existing = await describeStackOrNull(cfn, stackName);

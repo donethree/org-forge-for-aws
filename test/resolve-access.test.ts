@@ -6,6 +6,11 @@ import type { GeneratedConfig } from '../lib/config/generate.js';
 
 const config = validateOrganizationConfig(example);
 
+test('disabled identity has no member or management assignments', () => {
+  const disabled = validateOrganizationConfig({ ...example, identity: { ...example.identity, enabled: false } });
+  expect(resolveAccessAssignments({ config: disabled, generated: generated() })).toEqual({ member: [], management: [] });
+});
+
 function generated(): GeneratedConfig {
   return {
     managementAccountId: '111111111111',

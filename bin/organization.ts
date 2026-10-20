@@ -6,8 +6,7 @@ import { readLiveContext } from '../lib/config/live-context.js';
 import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
 import { OrganizationPipelineStack } from '../lib/infrastructure/organization-pipeline-stack.js';
 import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
-import { OrgForgeAccessStack } from '../lib/access/access-stack.js';
-import { resolveAccessAssignments } from '../lib/access/resolve-access.js';
+import { composeDelegatedAccess } from '../lib/access/composition.js';
 import { CentralDomainStack } from '../lib/dns/central-domain-stack.js';
 import { projectPipelineStackName, shouldProvisionCentralZone } from '../lib/pipeline/member-targets.js';
 import { ImagesStack } from '../lib/images/images-stack.js';
@@ -71,18 +70,9 @@ new OrgForgeBillingStack(app, 'OrgForgeBillingStack', {
 // keeps only the four control-plane stacks above.
 const discovered = resolved.generated && resolved.generated.accountIds.orgInfra !== '' ? resolved.generated : null;
 if (discovered) {
-  const memberAssignments = resolveAccessAssignments({ config: resolved.input, generated: discovered }).member;
-  new OrgForgeAccessStack(app, 'OrgForgeAccessStack', {
-    instanceArn: discovered.identityCenter.instanceArn,
-    identityStoreId: discovered.identityCenter.identityStoreId,
-    permissionSets: resolved.input.identity.permissionSets,
-    // Management-owned sets arrive as ARNs from the ownership stage (recorded
-    // in the generated file); everything else is created here.
-    permissionSetArns: discovered.identityCenter.permissionSetArns,
-    groups: resolved.input.identity.groups,
-    assignments: memberAssignments.map((a) => ({ group: a.group, permissionSet: a.permissionSet, targetAccountId: a.accountId })),
-    scopeTag: 'delegated',
-  });
+  if (!app.node.tryGetContext('orgForgeBootstrap')) {
+    composeDelegatedAccess(app, { config: resolved.input, generated: discovered });
+  }
 
   const dnsOptIn = shouldProvisionCentralZone({ config: resolved.input, generated: discovered });
   if (dnsOptIn) {
