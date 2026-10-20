@@ -14,6 +14,10 @@ Initial creation uses management bootstrap trust. The explicit final handoff nar
 
 Serialize manual commands with pipeline runs. A changed template fingerprint, unexpected role/trust document or non-terminal stack status requires inspection before retrying. Do not restore broad root trust or delete inventory stacks to bypass these guards; use authorized management recovery credentials to inspect stack events and the recorded installation.
 
+## Missing Identity Center delegation
+
+Delegation checks are filtered to `sso.amazonaws.com` and read every page; delegation for other AWS services is unrelated. Bootstrap may repair a missing SSO delegate after org-infra discovery and registers it before delegated deployments. Steady-state management or assignment cleanup requires the correct existing delegate and refuses foreign SSO delegation. Fresh identity-disabled installations perform no Identity Center/delegation reads; disabling previously managed identity still requires the cleanup preflight. Run bootstrap to repair a missing delegate rather than bypassing the steady-state check.
+
 ## Placeholder-root synth
 
 If synth warns about a placeholder root ID, discovery has not run: run preflight, then bootstrap. Never deploy a placeholder-root template — OUs would target a nonexistent root.

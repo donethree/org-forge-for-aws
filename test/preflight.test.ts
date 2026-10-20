@@ -6,8 +6,11 @@ import {
 } from '@aws-sdk/client-organizations';
 import { ListInstancesCommand } from '@aws-sdk/client-sso-admin';
 import { GetCallerIdentityCommand } from '@aws-sdk/client-sts';
-import { createPreflightClients, runPreflight, type PreflightClients } from '../lib/bootstrap/preflight.js';
+import { createPreflightClients, identityWorkFromInventory, runPreflight, type PreflightClients } from '../lib/bootstrap/preflight.js';
 import example from '../config/organization.config.example.js';
+import { validateOrganizationConfig } from '../lib/config/schema.js';
+import { parseInventoryManifest, type InventorySnapshot } from '../lib/inventory/types.js';
+import { inventorySnapshots } from './fixtures/inventory.js';
 
 function validGenerated() {
   return {
@@ -77,9 +80,48 @@ test('unregistered org-infra identity delegation fails naming the register step'
 
 test('unregistered delegation is only a warning before bootstrap records org-infra', async () => {
   const { clients } = fakes({ delegated: [] });
-  const result = await runPreflight(example, clients, { generated: undefined });
+  const result = await runPreflight(example, clients, { generated: undefined, mode: 'bootstrap' });
   expect(result.ok).toBe(true);
   expect(result.warnings.join('\n')).toMatch(/delegated administration/i);
+});
+
+test('bootstrap can repair missing delegation after org-infra has already been discovered', async () => {
+  const { clients } = fakes({ delegated: [] });
+  const result = await runPreflight(example, clients, { generated: validGenerated(), mode: 'bootstrap' });
+  expect(result.ok).toBe(true);
+  expect(result.warnings.join('\n')).toMatch(/register|repair/i);
+});
+
+test('identityWork none performs no identity or delegation reads', async () => {
+  const { clients, calls } = fakes();
+  const disabled = { ...example, identity: { ...example.identity, enabled: false } };
+  expect((await runPreflight(disabled, clients, { identityWork: 'none' })).ok).toBe(true);
+  expect(calls).not.toContain('ListInstances');
+  expect(calls).not.toContain('ListDelegatedAdministrators');
+});
+
+test('disabled identity with cleanup work still requires the correct delegate in steady state', async () => {
+  const { clients, calls } = fakes({ delegated: [] });
+  const disabled = { ...example, identity: { ...example.identity, enabled: false } };
+  const result = await runPreflight(disabled, clients, { generated: validGenerated(), identityWork: 'cleanup' });
+  expect(result.ok).toBe(false);
+  expect(calls).toContain('ListInstances');
+  expect(calls).toContain('ListDelegatedAdministrators');
+});
+
+test('foreign SSO delegation fails even if expected org-infra is also listed', async () => {
+  const { clients } = fakes({ delegated: ['222222222222', '999999999999'] });
+  expect((await runPreflight(example, clients, { generated: validGenerated(), mode: 'bootstrap' })).ok).toBe(false);
+});
+
+test('identity work derives cleanup from native history, never from stale generated identity strings', () => {
+  const config = validateOrganizationConfig({ ...example, identity: { ...example.identity, enabled: false } });
+  const { manifest, snapshots } = inventorySnapshots();
+  const inventory: InventorySnapshot = { manifest: parseInventoryManifest(manifest), accounts: parseInventoryManifest(manifest).accounts, stacks: snapshots };
+  expect(identityWorkFromInventory(config, inventory)).toBe('none');
+  inventory.manifest.stacks.OrgForgeAccessOwnershipStack = { state: 'owned', accountKeys: [] };
+  expect(identityWorkFromInventory(config, inventory)).toBe('cleanup');
+  expect(identityWorkFromInventory(validateOrganizationConfig(example), inventory)).toBe('manage');
 });
 
 test('delegation registered to another account fails closed', async () => {

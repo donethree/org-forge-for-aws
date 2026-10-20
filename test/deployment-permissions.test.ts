@@ -8,6 +8,8 @@ import fixture from './fixtures/provider-permissions.json' with { type: 'json' }
 import { MANAGEMENT_OPERATION_REQUIREMENTS } from '../lib/bootstrap/deployment-permissions.js';
 import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';
 import type { CloudFormationClient } from '@aws-sdk/client-cloudformation';
+import type { OrganizationsClient } from '@aws-sdk/client-organizations';
+import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
 
 const ACCOUNT = '111111111111';
 function resolve(value: any): any {
@@ -99,6 +101,14 @@ test('recorded native-reader SDK calls match effective role permissions and conc
     const action = `cloudformation:${command.constructor.name.replace(/Command$/, '')}`;
     const resource = action === 'cloudformation:ListStacks' ? '*' : `arn:aws:cloudformation:us-west-2:${ACCOUNT}:stack/OrgForgeBootstrapStack/id`;
     expect(allows(policy, action, resource), action).toBe(true);
+  }
+  const delegationCalls: any[] = [];
+  await listSsoDelegatedAccounts({ async send(command: any) {
+    delegationCalls.push(command); return { DelegatedAdministrators: [] };
+  } } as unknown as OrganizationsClient);
+  for (const command of delegationCalls) {
+    expect(allows(policy, `organizations:${command.constructor.name.replace(/Command$/, '')}`, '*')).toBe(true);
+    expect(command.input.ServicePrincipal).toBe('sso.amazonaws.com');
   }
 });
 

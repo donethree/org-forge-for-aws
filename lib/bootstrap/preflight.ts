@@ -1,9 +1,12 @@
 import { fromIni } from '@aws-sdk/credential-providers';
-import { DescribeOrganizationCommand, ListDelegatedAdministratorsCommand, ListRootsCommand, OrganizationsClient } from '@aws-sdk/client-organizations';
+import { DescribeOrganizationCommand, ListRootsCommand, OrganizationsClient } from '@aws-sdk/client-organizations';
 import { ListInstancesCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { resolveConfig } from '../config/generate.js';
-import { validateOrganizationConfig } from '../config/schema.js';
+import { validateOrganizationConfig, type OrganizationConfig } from '../config/schema.js';
+import { listSsoDelegatedAccounts } from './sso-delegation.js';
+import type { InventorySnapshot } from '../inventory/types.js';
+import { DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, MEMBER_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
 
 export interface PreflightClients {
   sts: { getCallerIdentity(): Promise<{ Account: string }> };
@@ -51,8 +54,7 @@ export function createPreflightClients(options: {
         return { RootId: out?.Roots?.[0]?.Id ?? '' };
       },
       async listDelegatedAdministrators() {
-        const out = await orgs.send(new ListDelegatedAdministratorsCommand({}));
-        return (out?.DelegatedAdministrators ?? []).map((a: { Id?: string | null }) => a?.Id ?? '');
+        return listSsoDelegatedAccounts(orgs as unknown as OrganizationsClient);
       },
     },
     sso: {
@@ -65,9 +67,17 @@ export function createPreflightClients(options: {
 }
 
 export interface PreflightOpts {
+  mode?: 'bootstrap' | 'steady';
+  identityWork?: 'none' | 'manage' | 'cleanup';
   generated?: unknown;
   callerAccountId?: string;
   nodeVersion?: string;
+}
+
+export function identityWorkFromInventory(config: OrganizationConfig, inventory?: InventorySnapshot | null): 'none' | 'manage' | 'cleanup' {
+  if (config.identity.enabled) return 'manage';
+  const names = new Set([...Object.keys(inventory?.manifest.stacks ?? {}), ...Object.keys(inventory?.stacks ?? {})]);
+  return [DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, MEMBER_ASSIGNMENTS_STACK].some((name) => names.has(name)) ? 'cleanup' : 'none';
 }
 
 export interface PreflightResult {
@@ -127,20 +137,18 @@ export async function runPreflight(
     failures.push('could not discover organization root ID');
   }
 
-  const instances = await clients.sso.listInstances();
-  if (input.identity.enabled && instances.length === 0) {
-    failures.push('no Identity Center organization instance found: enable it in the management console in homeRegion before deployment (never auto-created)');
-  }
-
-  if (input.identity.enabled) {
+  const identityWork = opts.identityWork ?? (input.identity.enabled ? 'manage' : 'none');
+  if (identityWork !== 'none') {
+    const instances = await clients.sso.listInstances();
+    if (instances.length === 0) failures.push('no Identity Center organization instance found: enable it in the management console in homeRegion before deployment (never auto-created)');
     const delegated = await clients.orgs.listDelegatedAdministrators();
     const infraId = resolved.generated?.accountIds.orgInfra ?? '';
-    if (delegated.includes(infraId)) {
-      // org-infra is the registered delegated admin; nothing to check.
-    } else if (delegated.length > 0) {
+    if (delegated.some((id) => id !== infraId)) {
       failures.push(`sso.amazonaws.com delegated administration is registered to ${delegated.join(', ')} instead of org-infra: deregister it first so bootstrap can register org-infra`);
-    } else if (infraId === '') {
-      warnings.push('identity enabled but org-infra is unknown pre-bootstrap: bootstrap will register sso.amazonaws.com delegated administration via RegisterDelegatedAdministrator');
+    } else if (delegated.includes(infraId)) {
+      // Only this installation's infra account is registered.
+    } else if (opts.mode === 'bootstrap') {
+      warnings.push(`SSO delegated administration ${infraId ? `for org-infra (${infraId})` : 'before org-infra discovery'} needs repair: bootstrap will register via RegisterDelegatedAdministrator`);
     } else {
       failures.push(`org-infra (${infraId}) is not registered for sso.amazonaws.com delegated administration: run bootstrap to register it via RegisterDelegatedAdministrator`);
     }

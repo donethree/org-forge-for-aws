@@ -17,7 +17,6 @@ import {
 import {
   DescribeOrganizationCommand,
   EnableAWSServiceAccessCommand,
-  ListDelegatedAdministratorsCommand,
   ListRootsCommand,
   RegisterDelegatedAdministratorCommand,
   OrganizationsClient,
@@ -32,7 +31,8 @@ import { waitForCloudFormation } from '../lib/bootstrap/change-sets.js';
 import { ensureMemberCdkBootstrap } from '../lib/bootstrap/ensure-cdk-bootstrap.js';
 import { commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
 import { verifyPipelineHandoff } from '../lib/bootstrap/pipeline-handoff.js';
-import { runPreflight } from '../lib/bootstrap/preflight.js';
+import { identityWorkFromInventory, runPreflight } from '../lib/bootstrap/preflight.js';
+import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
 import { assertImmutableIdentities } from '../lib/inventory/reconcile.js';
@@ -78,6 +78,7 @@ async function main() {
   const existingInventory = await loadLiveInventory({ cfn: cfnClient, orgs, sts,
     organizationName: config.organizationName, homeRegion: region, mode: 'bootstrap' });
   if (existingInventory) assertImmutableIdentities(config, existingInventory);
+  const identityWork = identityWorkFromInventory(config, existingInventory);
   const existingProjection = existingInventory ? generatedFromInventory({ config, inventory: existingInventory,
     identityCenter: generated.identityCenter }) : undefined;
 
@@ -107,8 +108,7 @@ async function main() {
       },
       async listDelegatedAdministrators() {
         try {
-          const out = await orgs.send(new ListDelegatedAdministratorsCommand({}));
-          return (out.DelegatedAdministrators ?? []).map((a) => a.Id ?? '');
+          return await listSsoDelegatedAccounts(orgs);
         } catch (error) {
           throw credentialError(error, 'preflight');
         }
@@ -120,7 +120,7 @@ async function main() {
         return (out.Instances ?? []).map((i) => ({ InstanceArn: i.InstanceArn }));
       },
     },
-  }, { generated: existingProjection }).catch((error) => {
+  }, { generated: existingProjection, mode: 'bootstrap', identityWork }).catch((error) => {
     throw credentialError(error, 'preflight');
   });
   for (const w of preflight.warnings) console.warn(`warning: ${w}`);
@@ -181,13 +181,12 @@ async function main() {
       organizationName: config.organizationName, homeRegion: region }),
   });
 
-  if (config.identity.enabled) {
+  if (identityWork !== 'none') {
     const delegation = await ensureDelegatedAdmin(
       {
         async listDelegatedAdministrators() {
           try {
-            const out = await orgs.send(new ListDelegatedAdministratorsCommand({}));
-            return (out.DelegatedAdministrators ?? []).map((a) => a.Id ?? '');
+            return await listSsoDelegatedAccounts(orgs);
           } catch (error) {
             throw credentialError(error, 'list delegated administrators for sso.amazonaws.com');
           }
@@ -215,7 +214,7 @@ async function main() {
   const org = await orgs.send(new DescribeOrganizationCommand({})).catch((error) => {
     throw credentialError(error, 'describe organization');
   });
-  const instances = await sso.send(new ListInstancesCommand({})).catch((error) => {
+  const instances = identityWork === 'none' ? { Instances: [] } : await sso.send(new ListInstancesCommand({})).catch((error) => {
     throw credentialError(error, 'list Identity Center instances');
   });
   const nativeInventory = await loadLiveInventory({ cfn: cfnClient, orgs, sts,

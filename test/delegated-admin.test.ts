@@ -51,3 +51,26 @@ test('operation names surface on failure', async () => {
   o.enableAWSServiceAccess.mockRejectedValue(new Error('iss not allowed'));
   await expect(ensureDelegatedAdmin(o, { orgInfraAccountId: '222222222222' })).rejects.toThrow(/EnableAWSServiceAccess/);
 });
+
+test('a registration race succeeds only after a service-scoped reread confirms the native org-infra account', async () => {
+  const o = orgs([]);
+  o.listDelegatedAdministrators.mockResolvedValueOnce([]).mockResolvedValueOnce(['222222222222']);
+  o.registerDelegatedAdministrator.mockRejectedValue(Object.assign(new Error('already registered'), { name: 'AccountAlreadyRegisteredException' }));
+  await expect(ensureDelegatedAdmin(o, { orgInfraAccountId: '222222222222' })).resolves.toBe('already-registered');
+  expect(o.listDelegatedAdministrators).toHaveBeenCalledTimes(2);
+});
+
+test.each(['foreign-race', 'AccessDenied'])('does not hide a conflicting or unauthorized registration: %s', async (condition) => {
+  const o = orgs([]);
+  o.listDelegatedAdministrators.mockResolvedValueOnce([]).mockResolvedValueOnce(['999999999999']);
+  o.registerDelegatedAdministrator.mockRejectedValue(Object.assign(new Error(condition), {
+    name: condition === 'AccessDenied' ? 'AccessDeniedException' : 'AccountAlreadyRegisteredException',
+  }));
+  await expect(ensureDelegatedAdmin(o, { orgInfraAccountId: '222222222222' })).rejects.toThrow(/RegisterDelegatedAdministrator|999999999999/);
+  expect(o.listDelegatedAdministrators).toHaveBeenCalledTimes(condition === 'AccessDenied' ? 1 : 2);
+});
+
+test('an expected delegate mixed with foreign SSO delegation is refused', async () => {
+  const o = orgs(['222222222222', '999999999999']);
+  await expect(ensureDelegatedAdmin(o, { orgInfraAccountId: '222222222222' })).rejects.toThrow(/999999999999/);
+});

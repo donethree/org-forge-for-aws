@@ -15,7 +15,6 @@ import {
   DescribeOrganizationCommand,
   DescribePolicyCommand,
   ListPoliciesCommand,
-  ListDelegatedAdministratorsCommand,
   ListRootsCommand,
   ListTargetsForPolicyCommand,
   OrganizationsClient,
@@ -27,7 +26,8 @@ import { createHash } from 'node:crypto';
 import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { assumeMemberCredentials } from '../lib/bootstrap/member-account-credentials.js';
 import { ensureMemberCdkBootstrap } from '../lib/bootstrap/ensure-cdk-bootstrap.js';
-import { runPreflight } from '../lib/bootstrap/preflight.js';
+import { identityWorkFromInventory, runPreflight } from '../lib/bootstrap/preflight.js';
+import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
 import { assertImmutableIdentities, selectActiveAccounts } from '../lib/inventory/reconcile.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
@@ -93,6 +93,7 @@ async function main() {
     return result;
   };
   previous = generatedFromInventory({ config, inventory: await loadNative(), identityCenter: previous.identityCenter });
+  const identityWork = identityWorkFromInventory(config, lastInventory!);
   const contextDir = mkdtempSync(join(tmpdir(), 'org-forge-live-'));
   const contextPath = join(contextDir, 'context.json');
   process.once('exit', () => rmSync(contextDir, { recursive: true, force: true }));
@@ -182,10 +183,9 @@ async function main() {
         return { RootId: out.Roots?.[0]?.Id ?? '' };
       },
       async listDelegatedAdministrators() {
-        const out = await orgs.send(new ListDelegatedAdministratorsCommand({})).catch((e) => {
+        return listSsoDelegatedAccounts(orgs).catch((e) => {
           throw err(e, 'preflight');
         });
-        return (out.DelegatedAdministrators ?? []).map((a) => a.Id ?? '');
       },
     },
     sso: {
@@ -229,7 +229,7 @@ async function main() {
   );
   const final = await runPhase2(
     {
-      preflight: (cfg) => runPreflight(cfg, clients, { generated: previous }),
+      preflight: (cfg) => runPreflight(cfg, clients, { generated: previous, identityWork }),
       checkStable: async (current) => assertImmutableIdentities(current, await loadNative()),
       loadInventory: loadNative,
       persistInventory: async (next) => {
@@ -254,7 +254,7 @@ async function main() {
         const roots = await orgs.send(new ListRootsCommand({})).catch((e) => {
           throw err(e, 'list roots');
         });
-        const inst = await sso.send(new ListInstancesCommand({})).catch((e) => {
+        const inst = identityWork === 'none' ? { Instances: [] } : await sso.send(new ListInstancesCommand({})).catch((e) => {
           throw err(e, 'list instances');
         });
         return {

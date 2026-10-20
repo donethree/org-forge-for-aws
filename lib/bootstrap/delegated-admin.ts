@@ -22,15 +22,13 @@ export async function ensureDelegatedAdmin(
   } catch (error) {
     throw new Error(`ListDelegatedAdministrators failed: ${error instanceof Error ? error.message : error}`);
   }
-  if (registered.includes(input.orgInfraAccountId)) {
-    return 'already-registered';
-  }
   const foreign = registered.filter((id) => id && id !== input.orgInfraAccountId);
   if (foreign.length > 0) {
     throw new Error(
       `sso.amazonaws.com delegated administration is registered to ${foreign.join(', ')}: refusing to redirect silently — deregister it manually first, then re-run bootstrap`,
     );
   }
+  if (registered.includes(input.orgInfraAccountId)) return 'already-registered';
   try {
     await orgs.enableAWSServiceAccess();
   } catch (error) {
@@ -39,6 +37,11 @@ export async function ensureDelegatedAdmin(
   try {
     await orgs.registerDelegatedAdministrator(input.orgInfraAccountId);
   } catch (error) {
+    if (error instanceof Error && error.name === 'AccountAlreadyRegisteredException') {
+      const current = await orgs.listDelegatedAdministrators();
+      if (current.length > 0 && current.every((id) => id === input.orgInfraAccountId)) return 'already-registered';
+      throw new Error(`RegisterDelegatedAdministrator race discovered unexpected SSO delegates: ${current.join(', ') || 'none'}`, { cause: error });
+    }
     throw new Error(`RegisterDelegatedAdministrator failed: ${error instanceof Error ? error.message : error}`);
   }
   return 'registered';
