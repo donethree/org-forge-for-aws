@@ -21,7 +21,7 @@ export async function deployMemberStacks(
     const env = { ...process.env, ...target.extraEnv, AWS_ACCESS_KEY_ID: creds.AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY: creds.AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN: creds.AWS_SESSION_TOKEN, AWS_REGION: target.region };
     try {
       const contextArgs = Object.entries(target.context ?? {}).flatMap(([k, v]) => ['-c', `${k}=${v}`]);
-      await deps.run('npx', ['cdk', 'deploy', target.stackName, '--require-approval', 'never', '--region', target.region, ...contextArgs], { env });
+      await deps.run('npx', ['cdk', 'deploy', target.stackName, '--require-approval', 'never', '--region', target.region, ...contextArgs], { env, timeoutMs: 3_600_000 });
     } catch (error) {
       throw new Error(`member deploy failed for ${target.name} (${target.stackName}): ${error instanceof Error ? error.message : error}`);
     }

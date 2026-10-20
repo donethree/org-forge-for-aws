@@ -12,13 +12,13 @@ async function materializeRevision(
   revision: string,
 ): Promise<string | null> {
   try {
-    await run('git', ['-C', workdir, 'cat-file', '-e', `${revision}:config/organization.config.ts`], {});
+    await run('git', ['-C', workdir, 'cat-file', '-e', `${revision}:config/organization.config.ts`], { timeoutMs: 120_000 });
   } catch {
     return null;
   }
   const dir = mkdtempSync(join(tmpdir(), 'org-forge-rev-'));
-  await run('git', ['clone', '-q', '--no-checkout', workdir, dir], {});
-  await run('git', ['-C', dir, 'checkout', '-q', revision], {});
+  await run('git', ['clone', '-q', '--no-checkout', workdir, dir], { timeoutMs: 120_000 });
+  await run('git', ['-C', dir, 'checkout', '-q', revision], { timeoutMs: 120_000 });
   return dir;
 }
 

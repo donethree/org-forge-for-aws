@@ -26,7 +26,7 @@ export async function ensureMemberCdkBootstrap(
     await deps.run(
       'npx',
       ['cdk', 'bootstrap', `aws://${input.accountId}/${input.region}`, '--qualifier', input.qualifier ?? 'hnb659fds'],
-      { env: input.memberEnv },
+      { env: input.memberEnv, timeoutMs: 3_600_000 },
     );
   } catch (error) {
     throw new Error(`cdk bootstrap failed for account ${input.accountId}: ${redactEnvValues((error as Error)?.message ?? String(error))}`);

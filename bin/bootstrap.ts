@@ -29,7 +29,7 @@ import { ensureDelegatedAdmin } from '../lib/bootstrap/delegated-admin.js';
 import { ensureDeploymentTrust, ensureManagementStack } from '../lib/bootstrap/ensure-management-stack.js';
 import { waitForCloudFormation } from '../lib/bootstrap/change-sets.js';
 import { ensureMemberCdkBootstrap } from '../lib/bootstrap/ensure-cdk-bootstrap.js';
-import { commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
+import { assertBootstrapGitPrerequisites, commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
 import { verifyPipelineHandoff } from '../lib/bootstrap/pipeline-handoff.js';
 import { identityWorkFromInventory, runPreflight } from '../lib/bootstrap/preflight.js';
 import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
@@ -66,6 +66,7 @@ async function main() {
   const { default: input } = await import('../config/organization.config.js');
   const { default: generated } = await import('../config/organization.generated.js');
   const config = validateOrganizationConfig(input);
+  await assertBootstrapGitPrerequisites({ run: runCommand }, { workdir: process.cwd() });
   const region = config.homeRegion;
   const credentials = fromIni({ profile });
   const sts = new STSClient({ credentials, region });
@@ -281,12 +282,12 @@ async function main() {
   }
 
   const deploy = (stack: string, env: NodeJS.ProcessEnv) =>
-    runCommand('npx', ['cdk', 'deploy', stack, '--require-approval', 'never', '--region', region, '-c', 'orgForgeBootstrap=true'], { env }).catch((error) => {
+    runCommand('npx', ['cdk', 'deploy', stack, '--require-approval', 'never', '--region', region, '-c', 'orgForgeBootstrap=true'], { env, timeoutMs: 3_600_000 }).catch((error) => {
       throw credentialError(error, `deploy ${stack}`);
     });
   await deploy('SourceInfrastructureStack', memberEnvs['source']!);
   const repoUrl = `https://git-codecommit.${region}.amazonaws.com/v1/repos/organization`;
-  await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(), remoteUrl: repoUrl });
+  await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(), remoteUrl: repoUrl, sourceEnv: memberEnvs['source']! });
   await deploy('OrganizationPipelineStack', memberEnvs['orgInfra']!);
 
   const deployRoleArn = `arn:aws:iam::${ids.accountIds.orgInfra}:role/OrgForgeDeployBuildRole`;

@@ -4,6 +4,10 @@
 
 Re-run `pnpm org-forge:bootstrap -- --profile management`. Every step reads live AWS state first (stack status, repo history, pipeline definition, generated IDs) and resumes without duplicating accounts, repos, or pipelines.
 
+Bootstrap needs a real Git checkout, configured commit author, Git and AWS CLI on PATH, and no unrelated staged files. It checks prerequisites before management mutation and checks staging again before committing only `config/organization.generated.ts`. Pipeline phase 2 never commits generated files. A feature-branch checkout seeds its current HEAD to remote `refs/heads/main`; a stale or missing local main is not used. Unexpected remote history or a changed HEAD/ref aborts without force-pushing. Resolve it explicitly before rerunning. Seeding uses temporary source-account session credentials and per-command AWS credential-helper settings, with ambient profile/role selectors disabled. No AWS seed push is part of local tests (tests use temporary local bare repositories).
+
+Subprocesses are bounded: Git commands have two-minute limits, CDK bootstrap/deploy commands have one-hour limits, and other commands default to five minutes. Output is capped at 10 MiB per stream. A timeout or output overflow terminates the child (and its process group on POSIX); inspect actual CloudFormation state before retrying a terminated deployment, since it may still be running server-side. Errors redact supplied credential values, but avoid printing secrets in child output yourself.
+
 ## Failed management stacks (ROLLBACK_COMPLETE etc.)
 
 The bootstrapper refuses to touch failed stacks blindly and prints a `recovery:` pointer. Inspect CloudFormation events in the console, delete or import the failed stack manually, then re-run. Never delete a stack holding `CfnAccount` resources casually — accounts are `RETAIN`ed and survive stack deletion.

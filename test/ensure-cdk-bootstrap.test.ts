@@ -31,7 +31,7 @@ test('bootstraps with member env when absent', async () => {
   expect(run).toHaveBeenCalledWith(
     'npx',
     ['cdk', 'bootstrap', 'aws://222222222222/us-west-2', '--qualifier', 'hnb659fds'],
-    expect.objectContaining({ env: expect.objectContaining({ AWS_ACCESS_KEY_ID: 'MEMBERKEY' }) }),
+    expect.objectContaining({ env: expect.objectContaining({ AWS_ACCESS_KEY_ID: 'MEMBERKEY' }), timeoutMs: 3_600_000 }),
   );
   expect(process.env['AWS_ACCESS_KEY_ID']).not.toBe('MEMBERKEY');
 });
