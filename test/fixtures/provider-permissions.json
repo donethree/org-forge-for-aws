@@ -1,0 +1,34 @@
+{
+  "retrievedAt": "2026-10-19",
+  "references": {
+    "permissionSet": "https://raw.githubusercontent.com/aws-cloudformation/aws-cloudformation-resource-providers-sso/master/aws-sso-permissionset/aws-sso-permissionset.json",
+    "assignment": "https://raw.githubusercontent.com/aws-cloudformation/aws-cloudformation-resource-providers-sso/master/aws-sso-assignment/aws-sso-assignment.json",
+    "managementProvisioning": "https://docs.aws.amazon.com/singlesignon/latest/userguide/iam-auth-access-using-id-policies.html#policyexamplemanageconnecteddirectory",
+    "ssoResourceTypes": "https://servicereference.us-east-1.amazonaws.com/v1/sso/sso.json",
+    "cloudFormationResourceTypes": "https://servicereference.us-east-1.amazonaws.com/v1/cloudformation/cloudformation.json",
+    "budgetResourceTypes": "https://servicereference.us-east-1.amazonaws.com/v1/budgets/budgets.json"
+  },
+  "permissionSet": {
+    "create": ["sso:CreatePermissionSet", "sso:PutInlinePolicyToPermissionSet", "sso:AttachManagedPolicyToPermissionSet", "sso:ListManagedPoliciesInPermissionSet", "sso:TagResource"],
+    "read": ["sso:DescribePermissionSet", "sso:ListTagsForResource", "sso:ListManagedPoliciesInPermissionSet", "sso:GetInlinePolicyForPermissionSet"],
+    "update": ["sso:UpdatePermissionSet", "sso:TagResource", "sso:UntagResource", "sso:ListTagsForResource", "sso:AttachManagedPolicyToPermissionSet", "sso:DetachManagedPolicyFromPermissionSet", "sso:ListManagedPoliciesInPermissionSet", "sso:PutInlinePolicyToPermissionSet", "sso:DeleteInlinePolicyFromPermissionSet", "sso:ProvisionPermissionSet", "sso:DescribePermissionSetProvisioningStatus"],
+    "delete": ["sso:DeletePermissionSet"]
+  },
+  "assignment": {
+    "create": ["sso:CreateAccountAssignment", "sso:DescribeAccountAssignmentCreationStatus", "sso:ListAccountAssignments"],
+    "read": ["sso:ListAccountAssignments"],
+    "delete": ["sso:ListAccountAssignments", "sso:DeleteAccountAssignment", "sso:DescribeAccountAssignmentDeletionStatus"]
+  },
+  "managementProvisioning": {
+    "lists": ["iam:ListRoles", "iam:ListPolicies"],
+    "roles": ["iam:AttachRolePolicy", "iam:CreateRole", "iam:DeleteRole", "iam:DeleteRolePolicy", "iam:DetachRolePolicy", "iam:GetRole", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "iam:PutRolePolicy", "iam:UpdateRole", "iam:UpdateRoleDescription"],
+    "saml": ["iam:GetSAMLProvider", "iam:UpdateSAMLProvider"]
+  },
+  "notes": [
+    "Extracted provider handler permissions, not a copy of production policy constants. Provider update ends with ReadHandler and provisions ALL_PROVISIONED_ACCOUNTS.",
+    "Management IAM SAML Update is documented as conditionally necessary and is scoped to the reserved AWSSSO_*_DO_NOT_DELETE provider, not arbitrary providers.",
+    "Local tests evaluate the action/resource/explicit condition subset only; these are not AWS IAM simulation or live provider acceptance.",
+    "Identity Center instance and permission-set ARNs have no account/region segments. Assignment account resources are separate. ListInstances requires Resource:*.",
+    "CloudFormation ChangeSet actions authorize stack ARNs, not changeSet ARN pseudo-scoping. Budgets uses ViewBudget/ModifyBudget, not the SDK operation names."
+  ]
+}

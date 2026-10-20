@@ -71,7 +71,7 @@ test('management assignments deploy through one role with reserved-SSO provision
   expect(provisioning).toBeTruthy();
   const resources = JSON.stringify(provisioning.Resource);
   expect(resources).toContain('role/aws-reserved/sso.amazonaws.com/');
-  expect(resources).toContain('role/aws-reserved/sso/');
+  expect(resources).toContain('role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_');
   expect(resources).toContain('AWSReservedSSO_');
   for (const action of ['iam:DeleteRole', 'iam:AttachRolePolicy', 'iam:DetachRolePolicy', 'iam:ListAttachedRolePolicies', 'iam:TagRole', 'iam:UntagRole', 'iam:UpdateRole']) {
     expect(provisioning.Action).toContain(action);

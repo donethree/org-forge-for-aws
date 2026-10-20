@@ -1,0 +1,65 @@
+import * as iam from 'aws-cdk-lib/aws-iam';
+import { MGMT_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
+
+const requirements = {
+  'inventory-read': ['cloudformation:DescribeStacks', 'cloudformation:DescribeStackEvents', 'cloudformation:GetTemplate', 'cloudformation:ListStackResources'],
+  'inventory-write': ['cloudformation:CreateChangeSet', 'cloudformation:DescribeChangeSet', 'cloudformation:ExecuteChangeSet', 'cloudformation:DeleteChangeSet'],
+  'inventory-list': ['cloudformation:ListStacks'],
+  'assignment-stack-delete': ['cloudformation:DeleteStack'],
+  'assignment-create': ['sso:CreateAccountAssignment', 'sso:DescribeAccountAssignmentCreationStatus'],
+  'assignment-read': ['sso:ListAccountAssignments'],
+  'assignment-delete': ['sso:DeleteAccountAssignment', 'sso:DescribeAccountAssignmentDeletionStatus'],
+  'permission-set-create': ['sso:CreatePermissionSet', 'sso:PutInlinePolicyToPermissionSet', 'sso:AttachManagedPolicyToPermissionSet', 'sso:TagResource'],
+  'permission-set-read': ['sso:DescribePermissionSet', 'sso:ListManagedPoliciesInPermissionSet', 'sso:GetInlinePolicyForPermissionSet', 'sso:ListTagsForResource'],
+  'permission-set-update': ['sso:UpdatePermissionSet', 'sso:AttachManagedPolicyToPermissionSet', 'sso:DetachManagedPolicyFromPermissionSet', 'sso:PutInlinePolicyToPermissionSet', 'sso:DeleteInlinePolicyFromPermissionSet', 'sso:TagResource', 'sso:UntagResource'],
+  'permission-set-delete': ['sso:DeletePermissionSet'],
+  'permission-set-provision': ['sso:ProvisionPermissionSet', 'sso:DescribePermissionSetProvisioningStatus'],
+  'management-role-provision': ['iam:CreateRole', 'iam:UpdateRole', 'iam:UpdateRoleDescription', 'iam:UpdateAssumeRolePolicy', 'iam:DeleteRole', 'iam:GetRole', 'iam:AttachRolePolicy', 'iam:DetachRolePolicy', 'iam:ListAttachedRolePolicies', 'iam:ListRolePolicies', 'iam:PutRolePolicy', 'iam:DeleteRolePolicy', 'iam:TagRole', 'iam:UntagRole'],
+  'management-iam-list': ['iam:ListRoles', 'iam:ListPolicies'],
+  'management-saml': ['iam:GetSAMLProvider', 'iam:UpdateSAMLProvider'],
+  'budgets': ['budgets:ViewBudget', 'budgets:ModifyBudget', 'budgets:ListTagsForResource', 'budgets:TagResource', 'budgets:UntagResource'],
+  'preflight': ['organizations:DescribeOrganization', 'organizations:ListRoots', 'organizations:ListAccounts', 'organizations:DescribeAccount', 'organizations:ListDelegatedAdministrators'],
+  'identity-discovery': ['sso:ListInstances'],
+  'identitystore-read': ['identitystore:DescribeGroup', 'identitystore:GetGroupId', 'identitystore:ListGroups'],
+  'organization-topology': ['organizations:CreateOrganizationalUnit', 'organizations:DescribeOrganizationalUnit', 'organizations:UpdateOrganizationalUnit', 'organizations:DeleteOrganizationalUnit', 'organizations:ListParents', 'organizations:ListChildren', 'organizations:ListAccountsForParent', 'organizations:ListTagsForResource', 'organizations:TagResource', 'organizations:UntagResource', 'organizations:CreateAccount', 'organizations:DescribeCreateAccountStatus', 'organizations:MoveAccount', 'organizations:ListPolicies', 'organizations:DescribePolicy', 'organizations:CreatePolicy', 'organizations:UpdatePolicy', 'organizations:DeletePolicy', 'organizations:AttachPolicy', 'organizations:DetachPolicy', 'organizations:ListTargetsForPolicy', 'organizations:EnablePolicyType'],
+  'member-assumption': ['sts:AssumeRole'],
+} satisfies Record<string, readonly string[]>;
+
+/** Same operation groups construct the real policy, not a test-only action mirror. */
+export const MANAGEMENT_OPERATION_REQUIREMENTS: Readonly<Record<string, readonly string[]>> = Object.freeze(
+  Object.fromEntries(Object.entries(requirements).map(([name, actions]) => [name, Object.freeze(actions)])),
+);
+
+/** Provider references and retrieval date are recorded in provider-permissions.json. */
+export function managementPermissionStatements(input: { partition: string; accountId: string; region: string }): iam.PolicyStatement[] {
+  const { partition, accountId, region } = input;
+  const actions = (...groups: (keyof typeof requirements)[]) => [...new Set(groups.flatMap((name) => requirements[name]))];
+  const grant = (groups: (keyof typeof requirements)[], resources: string[]) => new iam.PolicyStatement({ actions: actions(...groups), resources });
+  const stack = `arn:${partition}:cloudformation:${region}:${accountId}:stack`;
+  const instanceAndSets = [`arn:${partition}:sso:::instance/*`, `arn:${partition}:sso:::permissionSet/*/*`];
+  const reservedRoles = [
+    `arn:${partition}:iam::${accountId}:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_*`,
+    `arn:${partition}:iam::${accountId}:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_*`,
+  ];
+  return [
+    grant(['preflight', 'organization-topology'], ['*']),
+    // Change-set APIs authorize against the stack ARN, not a changeSet ARN.
+    grant(['inventory-read', 'inventory-write'], [`${stack}/OrgForge*/*`]),
+    grant(['inventory-list'], ['*']),
+    grant(['assignment-stack-delete'], [`${stack}/${MGMT_ASSIGNMENTS_STACK}/*`]),
+    grant(['identity-discovery'], ['*']),
+    grant(['permission-set-create', 'permission-set-read', 'permission-set-update', 'permission-set-delete'], instanceAndSets),
+    grant(['assignment-create', 'assignment-read', 'assignment-delete'], [...instanceAndSets, `arn:${partition}:sso:::account/${accountId}`]),
+    // Owned OrganizationAdmin is also consumed by member assignments. Provider
+    // updates reprovision ALL_PROVISIONED_ACCOUNTS, not just management.
+    grant(['permission-set-provision'], [...instanceAndSets, `arn:${partition}:sso:::account/*`]),
+    grant(['management-role-provision'], reservedRoles),
+    grant(['management-iam-list'], ['*']),
+    grant(['management-saml'], [`arn:${partition}:iam::${accountId}:saml-provider/AWSSSO_*_DO_NOT_DELETE`]),
+    new iam.PolicyStatement({ actions: ['iam:PassRole'], resources: reservedRoles,
+      conditions: { StringEquals: { 'iam:PassedToService': 'sso.amazonaws.com' } } }),
+    grant(['budgets'], [`arn:${partition}:budgets::${accountId}:budget/OrgForge*`]),
+    grant(['identitystore-read'], ['*']),
+    grant(['member-assumption'], [`arn:${partition}:iam::*:role/OrganizationAccountAccessRole`]),
+  ];
+}
