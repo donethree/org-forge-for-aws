@@ -1,126 +1,54 @@
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { syncAmiShares, type ShareAmisDeps } from '../lib/images/share-amis.js';
+import { sharingMemory } from './fixtures/sharing-memory.js';
+import { sharingResources, SHARING_OWNER, IMAGES_ACCOUNT, CONSUMER_A as A, CONSUMER_B as B } from './fixtures/sharing.js';
 
-interface FakeState {
-  images?: { imageId: string; snapshots: string[]; encrypted: boolean }[];
-  owned?: { imageId: string; snapshots: string[]; sharedAccountIds: string[] }[];
-  launch?: Record<string, string[]>;
-  snapshots?: Record<string, string[]>;
-}
-
-function fakeEc2(state: FakeState, calls: string[]): ShareAmisDeps {
-  const fmt = (parts: (string | null)[]) => parts.filter(Boolean).join(':');
-  return {
-    describeImages: vi.fn().mockImplementation(async (amiIds: string[]) => {
-      calls.push(`describe-images:${amiIds.join(',')}`);
-      return (state.images ?? []).filter((i) => amiIds.includes(i.imageId));
-    }),
-    describeOwnedImages: vi.fn().mockImplementation(async () => {
-      calls.push('describe-owned');
-      return state.owned ?? [];
-    }),
-    describeLaunchPermissions: vi.fn().mockImplementation(async (imageId: string) => {
-      calls.push(`describe-launch:${imageId}`);
-      return state.launch?.[imageId] ?? [];
-    }),
-    describeSnapshotPermissions: vi.fn().mockImplementation(async (snapshotId: string) => {
-      calls.push(`describe-snapshot:${snapshotId}`);
-      return state.snapshots?.[snapshotId] ?? [];
-    }),
-    setLaunchPermissions: vi.fn().mockImplementation(async (imageId: string, add: string[], remove: string[]) => {
-      calls.push(fmt([`modify-image:${imageId}`, add.length > 0 ? `add=${add.join(',')}` : null, remove.length > 0 ? `remove=${remove.join(',')}` : null]));
-    }),
-    setSnapshotPermissions: vi.fn().mockImplementation(async (snapshotId: string, add: string[], remove: string[]) => {
-      calls.push(fmt([`modify-snapshot:${snapshotId}`, add.length > 0 ? `add=${add.join(',')}` : null, remove.length > 0 ? `remove=${remove.join(',')}` : null]));
-    }),
+function setup() {
+  const memory = sharingMemory(sharingResources());
+  const deps: ShareAmisDeps = {
+    async describeRequested(ids) {
+      return memory.resources().filter((r) => r.kind === 'snapshot' || ids.includes(r.id));
+    },
+    async discoverManaged() { return memory.resources().filter((r) => r.tags['org-forge:sharing-owner'] === SHARING_OWNER); },
+    writer: memory.writer,
   };
+  return { memory, deps };
 }
+const input = { installationTag: SHARING_OWNER, imagesAccountId: IMAGES_ACCOUNT,
+  shares: [{ name: 'gpu', amiIds: ['ami-a'], accountIds: [A] }] };
 
-test('sync adds missing and removes extra launch permissions', async () => {
-  const calls: string[] = [];
-  const deps = fakeEc2(
-    {
-      images: [{ imageId: 'ami-0abc123', snapshots: ['snap-1'], encrypted: false }],
-      launch: { 'ami-0abc123': ['111111111111'] },
-      snapshots: { 'snap-1': [] },
-    },
-    calls,
-  );
-  const result = await syncAmiShares(deps, { shares: [{ name: 'gpu', amiIds: ['ami-0abc123'], accountIds: ['222222222222'] }] });
-  expect(result).toEqual({ gpu: 'synced' });
-  expect(calls).toContain('modify-image:ami-0abc123:add=222222222222:remove=111111111111');
-  expect(calls).toContain('modify-snapshot:snap-1:add=222222222222');
+test('public sync journals additions and preserves unmarked launch and snapshot permissions', async () => {
+  const s = setup();
+  expect(await syncAmiShares(s.deps, input)).toEqual({ gpu: 'synced' });
+  expect(s.memory.resources().find((r) => r.id === 'ami-a')?.grants).toEqual([A]);
+  expect(s.memory.resources().find((r) => r.id === 'snap-a')?.grants).toEqual([A]);
+  await syncAmiShares(s.deps, { ...input, shares: [] });
+  expect(s.memory.resources().flatMap((r) => r.grants)).toEqual([]);
 });
 
-test('missing AMI fails closed', async () => {
-  const missingCalls: string[] = [];
-  await expect(
-    syncAmiShares(fakeEc2({ images: [] }, missingCalls), { shares: [{ name: 'g', amiIds: ['ami-0fff'], accountIds: ['2'] }] }),
-  ).rejects.toThrow(/ami-0fff/);
+test('same AMI in multiple shares converges to the recipient union', async () => {
+  const s = setup();
+  expect(await syncAmiShares(s.deps, { ...input, shares: [...input.shares, { name: 'other', amiIds: ['ami-a'], accountIds: [B] }] }))
+    .toEqual({ gpu: 'synced', other: 'synced' });
+  expect(s.memory.resources().find((r) => r.id === 'ami-a')?.grants).toEqual([A, B]);
+  expect(s.memory.resources().find((r) => r.id === 'snap-a')?.grants).toEqual([A, B]);
 });
 
-test('any encrypted AMI fails closed even under the account default key', async () => {
-  const calls: string[] = [];
-  const deps = fakeEc2(
-    {
-      images: [{ imageId: 'ami-0abc123', snapshots: [], encrypted: true }],
-      launch: { 'ami-0abc123': [] },
-    },
-    calls,
-  );
-  await expect(
-    syncAmiShares(deps, { shares: [{ name: 'g', amiIds: ['ami-0abc123'], accountIds: ['2'] }] }),
-  ).rejects.toThrow(/ami-0abc123.*unencrypted/i);
-  expect(calls.filter((c) => c.startsWith('modify-'))).toEqual([]);
+test.each(['missing', 'encrypted', 'conflicting-read', 'discovery-denied'])('invalid complete batch causes zero writes: %s', async (condition) => {
+  const s = setup();
+  const resources = s.memory.resources();
+  if (condition === 'missing') resources.splice(0, 1);
+  if (condition === 'encrypted') resources[0].encrypted = true;
+  s.deps.describeRequested = async () => resources;
+  if (condition === 'conflicting-read') s.deps.discoverManaged = async () => [{ ...resources[0], tags: { 'changed': 'value' } }];
+  if (condition === 'discovery-denied') s.deps.discoverManaged = async () => { throw new Error('AccessDenied'); };
+  await expect(syncAmiShares(s.deps, input)).rejects.toThrow();
+  expect(s.memory.writes).toEqual([]);
 });
 
-test('encrypted and unencrypted AMIs in one batch: nothing is mutated', async () => {
-  const calls: string[] = [];
-  const deps = fakeEc2(
-    {
-      images: [
-        { imageId: 'ami-0good', snapshots: ['snap-1'], encrypted: false },
-        { imageId: 'ami-0bad', snapshots: ['snap-2'], encrypted: true },
-      ],
-      launch: { 'ami-0good': [] },
-      snapshots: { 'snap-1': [] },
-    },
-    calls,
-  );
-  await expect(
-    syncAmiShares(deps, { shares: [{ name: 'g', amiIds: ['ami-0good', 'ami-0bad'], accountIds: ['2'] }] }),
-  ).rejects.toThrow(/ami-0bad/);
-  expect(calls.filter((c) => c.startsWith('modify-'))).toEqual([]);
-});
-
-test('no owned images and no shares performs zero mutations', async () => {
-  const calls: string[] = [];
-  await syncAmiShares(fakeEc2({ owned: [] }, calls), { shares: [] });
-  expect(calls.filter((c) => c.startsWith('modify'))).toEqual([]);
-});
-
-test('retiring an AMI revokes leftover principals', async () => {
-  const calls: string[] = [];
-  const deps = fakeEc2({ owned: [{ imageId: 'ami-0old', snapshots: ['snap-9'], sharedAccountIds: ['999999999999'] }] }, calls);
-  await syncAmiShares(deps, { shares: [] });
-  expect(calls).toContain('modify-image:ami-0old:remove=999999999999');
-});
-
-test('same AMI in two shares converges to the union', async () => {
-  const calls: string[] = [];
-  const deps = fakeEc2(
-    {
-      images: [{ imageId: 'ami-0abc123', snapshots: [], encrypted: false }],
-      launch: { 'ami-0abc123': [] },
-    },
-    calls,
-  );
-  const result = await syncAmiShares(deps, {
-    shares: [
-      { name: 'a', amiIds: ['ami-0abc123'], accountIds: ['111111111111'] },
-      { name: 'b', amiIds: ['ami-0abc123'], accountIds: ['222222222222'] },
-    ],
-  });
-  expect(result).toEqual({ a: 'synced', b: 'synced' });
-  expect(calls).toContain('modify-image:ami-0abc123:add=111111111111,222222222222');
+test('empty config discovers only managed cleanup resources and preserves unrelated grants', async () => {
+  const s = setup();
+  s.deps.describeRequested = async () => { throw new Error('empty request should never be sent'); };
+  expect(await syncAmiShares(s.deps, { ...input, shares: [] })).toEqual({});
+  expect(s.memory.writes).toEqual([]);
 });

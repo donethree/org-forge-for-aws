@@ -12,6 +12,12 @@ export interface SharingWriter {
   checkWrite(resource: ShareResource, intents?: readonly GrantIntent[]): Promise<void>;
 }
 
+export interface ManagedSharingDeps {
+  describeRequested(ids: string[]): Promise<ShareResource[]>;
+  discoverManaged(): Promise<ShareResource[]>;
+  writer: SharingWriter;
+}
+
 const keyOf = (resource: Pick<ShareResource, 'kind' | 'id'>) => `${resource.kind}:${resource.id}`;
 
 export async function executeSharingPlan(writer: SharingWriter, plan: SharingPlan): Promise<void> {

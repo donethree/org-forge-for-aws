@@ -4,6 +4,7 @@ import { defaultSynthStacks, expectedTopologyStacks, runPhase2 } from '../lib/pi
 import example from '../config/organization.config.example.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import type { GeneratedConfig } from '../lib/config/generate.js';
+import { sharingMemory } from './fixtures/sharing-memory.js';
 
 const config = validateOrganizationConfig(example);
 const permissionOutputs = Object.fromEntries(
@@ -148,12 +149,7 @@ function memberDeps(overrides: Record<string, unknown> = {}) {
     describePolicy: vi.fn().mockResolvedValue({}),
     attachmentOps: { listTargets: vi.fn().mockResolvedValue([]), attachPolicy: vi.fn().mockResolvedValue(undefined) },
     imagesEc2: vi.fn().mockResolvedValue({
-      describeImages: vi.fn().mockResolvedValue([]),
-      describeOwnedImages: vi.fn().mockResolvedValue([]),
-      describeLaunchPermissions: vi.fn().mockResolvedValue([]),
-      describeSnapshotPermissions: vi.fn().mockResolvedValue([]),
-      setLaunchPermissions: vi.fn().mockResolvedValue(undefined),
-      setSnapshotPermissions: vi.fn().mockResolvedValue(undefined),
+      describeRequested: async () => [], discoverManaged: async () => [], writer: sharingMemory([]).writer,
     }),
     ...overrides,
   };
@@ -183,12 +179,7 @@ test('ownership stage deploys with topology before wave 1; assignments stage fol
       return { ok: true, failures: [] as string[] };
     }),
     imagesEc2: vi.fn().mockResolvedValue({
-      describeImages: vi.fn().mockResolvedValue([]),
-      describeOwnedImages: vi.fn().mockResolvedValue([]),
-      describeLaunchPermissions: vi.fn().mockResolvedValue([]),
-      describeSnapshotPermissions: vi.fn().mockResolvedValue([]),
-      setLaunchPermissions: vi.fn().mockResolvedValue(undefined),
-      setSnapshotPermissions: vi.fn().mockResolvedValue(undefined),
+      describeRequested: async () => [], discoverManaged: async () => [], writer: sharingMemory([]).writer,
     }),
   };
   await runPhase2(d, flaggedInput);
@@ -315,13 +306,11 @@ test('adopted content mismatch aborts before deploy and attach', async () => {
 });
 
 function amiEc2(imageId: string) {
+  const memory = sharingMemory([{ kind: 'image', id: imageId, ownerAccountId: '555555555555', encrypted: false,
+    tags: {}, grants: [], snapshotIds: [] }]);
   return {
-    describeImages: vi.fn().mockResolvedValue([{ imageId, snapshots: [], encrypted: false }]),
-    describeOwnedImages: vi.fn().mockResolvedValue([]),
-    describeLaunchPermissions: vi.fn().mockResolvedValue([]),
-    describeSnapshotPermissions: vi.fn().mockResolvedValue([]),
-    setLaunchPermissions: vi.fn().mockResolvedValue(undefined),
-    setSnapshotPermissions: vi.fn().mockResolvedValue(undefined),
+    describeRequested: vi.fn(async () => memory.resources()),
+    discoverManaged: async () => [], writer: memory.writer, resources: memory.resources,
   };
 }
 
@@ -335,8 +324,8 @@ test('ami shares resolve to env account IDs', async () => {
   const ec2 = amiEc2('ami-0abc123');
   const d = { ...deps(), ...memberDeps(), imagesEc2: vi.fn().mockResolvedValue(ec2) };
   await runPhase2(d, sharedInput());
-  expect(ec2.describeImages).toHaveBeenCalledWith(['ami-0abc123']);
-  expect(ec2.setLaunchPermissions).toHaveBeenCalledWith('ami-0abc123', ['666666666666', '777777777777'], []);
+  expect(ec2.describeRequested).toHaveBeenCalledWith(['ami-0abc123']);
+  expect(ec2.resources()[0].grants).toEqual(['666666666666', '777777777777']);
 });
 
 test('images client factory is invoked once with the discovered images account', async () => {

@@ -31,3 +31,11 @@ Removing config never closes anything. To retire: deactivate the environment, de
 ## Orphaned central zone after DNS downgrade
 
 Central zones are `RETAIN`ed: turning `dns.createHostedZone` back off orphans the zone instead of deleting it. Copy records to the project zone, flip the registrar nameservers, verify resolution, then delete the old zone by hand in the console.
+
+## Interrupted AMI sharing or images disable
+
+Sharing manages only recipient tuples recorded with `org-forge:sharing-owner` and `org-forge:share:<account-id>` EC2 tags. Existing unmarked grants (including public access) are not adopted or removed. Snapshot consumers are the union of all declared AMI consumers. Disabling images reconciles an empty desired set in the historical images account before phase 2 reports success; it does not delete that account.
+
+Serialize executions for each installation. The tag journal detects some changed ownership but is not an atomic lock. Do not edit its tags or permissions while reconciliation runs. After an interruption, rerun phase 2: `pending-add` and `pending-remove` record unfinished work. Keep the markers until the corresponding permissions are repaired. Ensure there is tag capacity (50 user tags), and use unencrypted, self-owned images and snapshots in the configured home region.
+
+Missing, deregistered, or inaccessible resources can prevent automatic completion. Inspect the exact AMI/snapshot and EC2 permissions with management-approved images-account credentials. Remove missing AMIs from desired config; independent snapshot discovery can then clean up surviving, marked snapshots. If a resource or its markers cannot be read, inspect and repair it explicitly rather than deleting tags to force a green run. Authorization, pagination, ownership, or encryption failures abort reconciliation; a retry alone does not guarantee recovery.

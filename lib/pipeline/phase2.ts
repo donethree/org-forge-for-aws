@@ -1,4 +1,5 @@
 import { App, type Stack } from 'aws-cdk-lib';
+import { createHash } from 'node:crypto';
 import { projectStackName } from '../management/org-forge-project-stack.js';
 import { OrgForgeAccessStack, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, permissionSetOutputKey } from '../access/access-stack.js';
 import { MANAGEMENT_PERMISSION_SET, resolveAccessAssignments } from '../access/resolve-access.js';
@@ -294,19 +295,23 @@ async function runMemberPhase(
   const mgmtArtifact = mgmtAssembly.getStackArtifact(mgmtStack.artifactId);
   await deps.deploy([{ stackName: MGMT_ASSIGNMENTS_STACK, templateBody: JSON.stringify((mgmtArtifact as { template: unknown }).template) }]);
 
-  const imagesAccountId = generated.accountIds.images;
+  // Disabled features disappear from the active projection, not from native
+  // ownership. Their managed permissions must still be cleaned before success.
+  const imagesAccountId = generated.inventory?.accounts['foundation/images']?.accountId ?? generated.accountIds.images;
   if (imagesAccountId) {
     if (!deps.imagesEc2) {
       throw new Error('images account discovered but imagesEc2 wiring missing: pass an (imagesAccountId) => Promise<ShareAmisDeps> factory');
     }
     const projectIds = generated.accountIds.projects ?? {};
-    const shares = config.foundation.images.amiShares.map((share) => ({
+    const shares = (config.foundation.images.enabled ? config.foundation.images.amiShares : []).map((share) => ({
       name: share.name,
       amiIds: [...share.amiIds],
       accountIds: share.projects.flatMap((key) => Object.values(projectIds[key] ?? {})),
     }));
     // The factory binds to the DISCOVERED images account, not the recorded one.
-    await syncAmiShares(await deps.imagesEc2(imagesAccountId), { shares });
+    const installationId = generated.inventory?.installation.installationId ?? `org-forge:${generated.managementAccountId}:${generated.organizationId}`;
+    const installationTag = createHash('sha256').update(installationId).digest('hex').slice(0, 16);
+    await syncAmiShares(await deps.imagesEc2(imagesAccountId), { installationTag, imagesAccountId, shares });
   }
 
   if (input.adoptedPolicyId) {
