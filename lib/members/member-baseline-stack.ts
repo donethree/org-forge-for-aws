@@ -2,9 +2,12 @@ import * as cdk from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
 import { projectEcrRepositoryName } from '../config/names.js';
+import { exactRoleAccount } from '../config/iam-role.js';
 
 export interface MemberBaselineStackProps extends cdk.StackProps {
   orgInfraAccountId: string;
+  initializationMode: 'foundation' | 'project';
+  projectKey?: string;
   /** Exact build role ARNs per project; trusted under `-c projectKey=<key>` context. */
   buildRoleArnsByProject?: Record<string, string[]>;
   /** Images account hosting this project's ECR repo; grants skipped when absent. */
@@ -17,20 +20,27 @@ export interface MemberBaselineStackProps extends cdk.StackProps {
 export class MemberBaselineStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: MemberBaselineStackProps) {
     super(scope, id, props);
-    const projectKey = this.node.tryGetContext('projectKey') as string | undefined;
-    if (projectKey !== undefined && !Object.prototype.hasOwnProperty.call(props.buildRoleArnsByProject ?? {}, projectKey)) {
+    if (!['foundation', 'project'].includes(props.initializationMode)) throw new Error('an explicit initialization mode (foundation or project) is required');
+    const contextKey = this.node.tryGetContext('projectKey') as string | undefined;
+    if (contextKey && props.projectKey && contextKey !== props.projectKey) throw new Error('project props/context disagree');
+    const projectKey = props.projectKey ?? contextKey;
+    if (props.initializationMode === 'foundation' && projectKey) throw new Error('foundation initialization cannot authorize a project context');
+    if (props.initializationMode === 'project' && (!projectKey || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(projectKey))) throw new Error('project initialization requires a valid project key');
+    if (props.initializationMode === 'project' && !Object.prototype.hasOwnProperty.call(props.buildRoleArnsByProject ?? {}, projectKey!)) {
       throw new Error(`unknown project context '${projectKey}': refusing account-wide deployment trust`);
     }
     const contextualArns = (projectKey ? (props.buildRoleArnsByProject?.[projectKey] ?? []) : []).filter(Boolean);
+    if (contextualArns.some((arn) => exactRoleAccount(arn) !== props.orgInfraAccountId)) throw new Error('project build trust must use exact org-infra role ARNs');
+    const allowedArns = props.initializationMode === 'foundation' ? [`arn:aws:iam::${props.orgInfraAccountId}:role/OrgForgeDeployBuildRole`] : contextualArns;
     const infraPrincipal = new iam.AccountPrincipal(props.orgInfraAccountId);
     const deploy = new iam.Role(this, 'OrgForgeMemberDeployRole', {
       roleName: 'OrgForgeMemberDeployRole',
       // Account principals exist once accounts are discovered; exact role ARNs
       // gate the trust via conditions (never nonexistent role principals).
       assumedBy:
-        contextualArns.length > 0
+        allowedArns.length > 0
           ? infraPrincipal.withConditions({
-              StringEquals: { 'aws:PrincipalArn': contextualArns },
+              StringEquals: { 'aws:PrincipalArn': allowedArns },
             })
           : infraPrincipal,
       description: 'Assumed by org-infra automation to deploy member workloads',
@@ -82,7 +92,6 @@ export class MemberBaselineStack extends cdk.Stack {
         new iam.PolicyStatement({ actions: ['ec2:DescribeImages', 'ec2:DescribeSnapshots'], resources: ['*'] }),
       );
     }
-    // TODO(plan-05): extend with app-pipeline deployment grants (Route53, service deploys). ECR + DescribeImages done above.
     new cdk.CfnOutput(this, 'OrgForgeMemberDeployRoleArn', {
       value: deploy.roleArn,
       exportName: 'OrgForge-MemberDeployRoleArn',

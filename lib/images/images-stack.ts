@@ -3,31 +3,22 @@ import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
 import { boundedName, projectEcrRepositoryName } from '../config/names.js';
+import { ECR_PUSH_ACTIONS, ECR_PULL_ACTIONS, type ProjectEcrAccess } from './ecr-access.js';
+import { exactRoleAccount } from '../config/iam-role.js';
 
 export interface ImagesStackProps extends cdk.StackProps {
-  projectKeys: string[];
-  /** org-infra account ID whose build roles are condition-gated to push. */
-  orgInfraAccountId: string;
-  /** Project key → member env account IDs holding that project's deploy roles. */
-  memberAccounts: Record<string, string[]>;
-  /** Project key → org-infra build role ARNs allowed to push. */
-  buildRoleArns: Record<string, string[]>;
+  installationId: string;
+  /** Project identity → exact active publisher/runtime role ARNs. */
+  access: Record<string, ProjectEcrAccess>;
 }
-
-const PUSH_ACTIONS = [
-  'ecr:BatchCheckLayerAvailability',
-  'ecr:InitiateLayerUpload',
-  'ecr:UploadLayerPart',
-  'ecr:CompleteLayerUpload',
-  'ecr:PutImage',
-];
-const PULL_ACTIONS = ['ecr:BatchCheckLayerAvailability', 'ecr:BatchGetImage', 'ecr:GetDownloadUrlForLayer'];
 
 /** Central ECR namespaces: one immutable, retained repo per project, with push/pull fenced to that project. */
 export class ImagesStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ImagesStackProps) {
     super(scope, id, props);
-    for (const key of props.projectKeys) {
+    if (!/^org-forge:\d{12}:o-[a-z0-9]+$/.test(props.installationId)) throw new Error('images require an explicit native installation identity');
+    for (const access of Object.values(props.access)) for (const arn of [...access.buildRoleArns, ...access.memberRoleArns, ...access.runtimeRoleArns]) exactRoleAccount(arn);
+    for (const [key, access] of Object.entries(props.access)) {
       const repo = new ecr.Repository(this, boundedName('Repo', [key], 200, 'logical'), {
         repositoryName: projectEcrRepositoryName(key),
         imageTagMutability: ecr.TagMutability.IMMUTABLE,
@@ -35,36 +26,19 @@ export class ImagesStack extends cdk.Stack {
         lifecycleRules: [{ maxImageCount: 30, description: 'Keep the last 30 images' }],
       });
       repo.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
+      cdk.Tags.of(repo).add('org-forge:installation', props.installationId);
+      cdk.Tags.of(repo).add('org-forge:project', key);
       new cdk.CfnOutput(this, boundedName('RepositoryUri', [key], 200, 'logical'), { value: repo.repositoryUri });
-      const buildArns = props.buildRoleArns[key] ?? [];
-      const memberAccounts = props.memberAccounts[key] ?? [];
-      const memberRoleArns = memberAccounts.map(
-        (accountId) => `arn:aws:iam::${accountId}:role/OrgForgeMemberDeployRole`,
-      );
-      if (buildArns.length > 0) {
-        repo.addToResourcePolicy(
-          new iam.PolicyStatement({
-            sid: 'OrgForgePush',
-            actions: PUSH_ACTIONS,
-            principals: [new iam.AccountPrincipal(props.orgInfraAccountId).withConditions({
-              StringEquals: { 'aws:PrincipalArn': buildArns },
-            })],
-          }),
-        );
-      }
-      if (memberAccounts.length > 0) {
-        repo.addToResourcePolicy(
-          new iam.PolicyStatement({
-            sid: 'OrgForgePull',
-            actions: PULL_ACTIONS,
-            principals: memberAccounts.map(
-              (accountId) => new iam.AccountPrincipal(accountId).withConditions({
-                StringEquals: { 'aws:PrincipalArn': memberRoleArns },
-              }),
-            ),
-          }),
-        );
-      }
+      const grant = (sid: string, roleArns: string[], actions: readonly string[]) => {
+        if (!roleArns.length) return;
+        repo.addToResourcePolicy(new iam.PolicyStatement({ sid, actions: [...actions],
+          principals: [...new Set(roleArns.map(exactRoleAccount))].map((account) => new iam.AccountPrincipal(account)),
+          conditions: { StringEquals: { 'aws:PrincipalArn': [...new Set(roleArns)].sort() } },
+        }));
+      };
+      grant('OrgForgeBuildPush', access.buildRoleArns, ECR_PUSH_ACTIONS);
+      grant('OrgForgeMemberPublish', access.memberRoleArns, [...new Set([...ECR_PUSH_ACTIONS, ...ECR_PULL_ACTIONS])]);
+      grant('OrgForgeRuntimePull', access.runtimeRoleArns, ECR_PULL_ACTIONS);
     }
   }
 }

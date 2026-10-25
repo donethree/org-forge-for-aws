@@ -81,9 +81,9 @@ test('removing one source project preserves its retained repo and denies its rea
 });
 
 test('inactive ECR repos remain owned but lose obsolete repository grants', () => {
-  const images = (keys: string[]) => template(new ImagesStack(app(), 'Images', { projectKeys: keys, orgInfraAccountId: '222222222222',
-    memberAccounts: { payments: ['666666666666'], analytics: ['777777777777'] },
-    buildRoleArns: { payments: ['arn:aws:iam::222222222222:role/PaymentsBuild'], analytics: ['arn:aws:iam::222222222222:role/AnalyticsBuild'] } }));
+  const images = (keys: string[]) => template(new ImagesStack(app(), 'Images', { installationId: 'org-forge:111111111111:o-example',
+    access: Object.fromEntries(keys.map((key) => [key, { buildRoleArns: [`arn:aws:iam::222222222222:role/${key}Build`],
+      memberRoleArns: [`arn:aws:iam::${key === 'payments' ? '666666666666' : '777777777777'}:role/OrgForgeMemberDeployRole`], runtimeRoleArns: [] }])) }));
   const old = images(['payments', 'analytics']); const fresh = images(['payments']);
   const t = target('ImagesStack', 'images');
   const next = reconcileTargets({ manifest: manifest(t), previousTemplates: { [t.key]: old }, freshTemplates: { [t.key]: fresh } })[0].template!;

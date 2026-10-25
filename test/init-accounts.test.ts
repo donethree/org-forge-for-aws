@@ -21,7 +21,7 @@ const input = { accounts: [{ name: 'beta', accountId: '666666666666' }], default
 
 test('baseline role trusts org-infra only', () => {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  const stack = new MemberBaselineStack(app, 'B', { orgInfraAccountId: '222222222222', env: { account: '666666666666', region: 'us-west-2' } });
+  const stack = new MemberBaselineStack(app, 'B', { initializationMode: 'foundation', orgInfraAccountId: '222222222222', env: { account: '666666666666', region: 'us-west-2' } });
   const t = Template.fromStack(stack);
   const roles = Object.values(t.findResources('AWS::IAM::Role')) as any[];
   const deploy = roles.find((r) => r.Properties.RoleName === 'OrgForgeMemberDeployRole');

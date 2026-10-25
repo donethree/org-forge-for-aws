@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SUPPORTED_REGIONS } from './supported-regions.js';
+import { isExactRolePath } from './iam-role.js';
 import { appGitReadRoleName, organizationArtifactBucketName, projectArtifactBucketName, projectBuildRoleName, projectPipelineRoleName } from './names.js';
 
 export function canonicalDomain(value: string): string {
@@ -40,6 +41,8 @@ const envSchema = z
     // plus-addressing support varies by mail provider (spec §19.1).
     email: z.string().email(),
     deployRegions: z.array(regionSchema).refine((regions) => new Set(regions).size === regions.length, 'duplicate deploy region').optional(),
+    runtimePullRoleNames: z.array(z.string().refine(isExactRolePath, 'runtime pull role must be an exact IAM role path/name (name <=64, path <=512, no wildcard or ARN)'))
+      .refine((roles) => new Set(roles.map((role) => role.toLowerCase())).size === roles.length, 'duplicate runtime pull role').optional(),
   })
   .strict();
 

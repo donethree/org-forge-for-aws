@@ -2,7 +2,7 @@ import { App, type Stack } from 'aws-cdk-lib';
 import type { OrganizationConfig } from '../config/schema.js';
 import type { GeneratedConfig } from '../config/generate.js';
 import type { LiveContext } from '../config/live-context.js';
-import type { CfnTemplate } from '../inventory/types.js';
+import type { ActiveAccount, CfnTemplate } from '../inventory/types.js';
 import type { DeploymentManifest, DeploymentTarget } from './deployment-manifest.js';
 import { APP_REPOS_STACK, CENTRAL_STACK, IMAGES_STACK, projectPipelineStackName } from './target-selection.js';
 import { composeDelegatedAccess } from '../access/composition.js';
@@ -14,6 +14,7 @@ import { MGMT_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
 import { managementSynthesizer } from '../management/management-synthesizer.js';
 import { CentralDomainStack } from '../dns/central-domain-stack.js';
 import { ImagesStack } from '../images/images-stack.js';
+import { resolveEcrAccess } from '../images/ecr-access.js';
 import { AppReposStack, appGitReadRoleName } from '../source/app-repos-stack.js';
 import { SourceInfrastructureStack } from '../source/source-infrastructure-stack.js';
 import { OrganizationPipelineStack, organizationArtifactBucketName } from '../infrastructure/organization-pipeline-stack.js';
@@ -22,7 +23,7 @@ import { MemberBaselineStack } from '../members/member-baseline-stack.js';
 
 /** Used by the offline CLI and native executor; no application-state reads. */
 export function composeMemberStacks(app: App, input: { config: OrganizationConfig; generated: GeneratedConfig;
-  targets?: DeploymentTarget[]; bootstrapOnly?: boolean }): Stack[] {
+  targets?: DeploymentTarget[]; bootstrapOnly?: boolean; active?: ActiveAccount[]; installationId?: string }): Stack[] {
   const { config, generated, targets } = input;
   const selected = (name: string) => targets ? targets.some((t) => t.kind === 'member' && t.action === 'deploy' && t.stackName === name)
     : ['SourceInfrastructureStack', 'OrganizationPipelineStack'].includes(name);
@@ -52,11 +53,10 @@ export function composeMemberStacks(app: App, input: { config: OrganizationConfi
       .map((p) => [p.repository as string, `arn:aws:iam::${infra}:role/${projectPipelineRoleName(p.key)}`])),
     orgInfraEventBusArn: bus, organizationName: config.organizationName, orgInfraRegion: region,
   }));
-  const imageProjects = config.projects.filter((p) => Object.keys(generated.accountIds.projects?.[p.key] ?? {}).length);
   if (selected(IMAGES_STACK)) stacks.push(new ImagesStack(app, IMAGES_STACK, {
-    projectKeys: imageProjects.map((p) => p.key), orgInfraAccountId: infra,
-    memberAccounts: Object.fromEntries(imageProjects.map((p) => [p.key, Object.values(generated.accountIds.projects?.[p.key] ?? {})])),
-    buildRoleArns: Object.fromEntries(imageProjects.map((p) => [p.key, projectBuildRoleArns(p, infra, region)])),
+    installationId: input.installationId ?? `org-forge:${generated.managementAccountId}:${generated.organizationId}`,
+    access: resolveEcrAccess({ config, orgInfraAccountId: infra, partition: 'aws', active: input.active ?? Object.entries(generated.accountIds.projects ?? {})
+      .flatMap(([projectKey, envs]) => Object.entries(envs).map(([envKey, accountId]) => ({ key: `project/${projectKey}/${envKey}`, projectKey, envKey, accountId, regions: [] }))) }),
   }));
   for (const project of projects) stacks.push(new OrgForgeProjectPipelineStack(app, projectPipelineStackName(project.key), {
     project, homeRegion: region, accountIds: { ...generated.accountIds.projects?.[project.key] }, imagesAccountId: generated.accountIds.images ?? '',
@@ -69,7 +69,8 @@ export function composeMemberStacks(app: App, input: { config: OrganizationConfi
 
 export function synthesizeMemberTemplates(input: { config: OrganizationConfig; context: LiveContext; manifest: DeploymentManifest }): Record<string, CfnTemplate> {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  const stacks = composeMemberStacks(app, { config: input.config, generated: input.context.generated, targets: input.manifest.targets });
+  const stacks = composeMemberStacks(app, { config: input.config, generated: input.context.generated, targets: input.manifest.targets,
+    active: input.context.active, installationId: input.context.inventory.manifest.installation.installationId });
   const assembly = app.synth();
   const result: Record<string, CfnTemplate> = {};
   for (const stack of stacks) {
@@ -80,6 +81,7 @@ export function synthesizeMemberTemplates(input: { config: OrganizationConfig; c
     const baselineApp = new App({ context: { '@aws-cdk/core:versionReporting': false, ...(target.projectKey ? { projectKey: target.projectKey } : {}) } });
     const stack = new MemberBaselineStack(baselineApp, target.stackName, {
       orgInfraAccountId: input.context.generated.accountIds.orgInfra,
+      initializationMode: target.projectKey ? 'project' : 'foundation', projectKey: target.projectKey,
       buildRoleArnsByProject: Object.fromEntries(input.config.projects.map((p) => [p.key, projectBuildRoleArns(p, input.context.generated.accountIds.orgInfra, input.config.homeRegion)])),
       imagesAccountId: input.context.generated.accountIds.images, imagesRegion: input.config.homeRegion,
       env: { account: target.accountId, region: target.region },

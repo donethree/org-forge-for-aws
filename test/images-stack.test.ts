@@ -5,13 +5,13 @@ import { ImagesStack } from '../lib/images/images-stack.js';
 
 function synth(keys: string[], extra: Record<string, unknown> = {}) {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
+  const members = extra.memberAccounts as Record<string, string[]> | undefined;
+  const builds = extra.buildRoleArns as Record<string, string[]> | undefined;
   const stack = new ImagesStack(app, 'I', {
-    projectKeys: keys,
-    memberAccounts: {},
-    buildRoleArns: {},
-    orgInfraAccountId: '222222222222',
+    installationId: 'org-forge:111111111111:o-example',
+    access: Object.fromEntries(keys.map((key) => [key, { buildRoleArns: builds?.[key] ?? [], runtimeRoleArns: [],
+      memberRoleArns: (members?.[key] ?? []).map((account) => `arn:aws:iam::${account}:role/OrgForgeMemberDeployRole`) }])),
     env: { account: '444444444444', region: 'us-west-2' },
-    ...extra,
   });
   return Template.fromStack(stack);
 }
@@ -52,7 +52,7 @@ test('push admission is org-infra account gated by build-role ARNs', () => {
   expect(policy).toContain('OrgForgeProjectBuildRolePaymentsBetaUsWest2');
   expect(policy).toContain('OrgForgeMemberDeployRole');
   // no bare cross-account role principals anywhere in the policy
-  expect(policy).not.toContain('"Principal":{"AWS":"arn:aws:iam::');
+  expect(policy).not.toMatch(/"Principal":\{"AWS":(?:\[)?"arn:aws:iam::\d{12}:role\//);
   expect(policy).not.toContain('OrgForgeProjectPipelineRolePayments');
   expect(policy).not.toContain('analytics');
 });

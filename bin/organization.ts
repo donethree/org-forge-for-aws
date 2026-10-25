@@ -23,8 +23,11 @@ const targets = deployment?.targets ?? (discovered ? desiredMemberTargets({ conf
 
 new OrgForgeBootstrapStack(app, 'OrgForgeBootstrapStack', { config: resolved.input, rootId, terminationProtection: true });
 composeMemberStacks(app, { config: resolved.input, generated: resolved.generated ?? generated, targets,
+  active: liveContext?.active, installationId: liveContext?.inventory.manifest.installation.installationId,
   bootstrapOnly: !!app.node.tryGetContext('orgForgeBootstrap') });
 new MemberBaselineStack(app, 'MemberBaselineStack', {
+  initializationMode: app.node.tryGetContext('initializationMode') ?? (app.node.tryGetContext('projectKey') ? 'project' : 'foundation'),
+  projectKey: app.node.tryGetContext('projectKey'),
   orgInfraAccountId: resolved.generated?.accountIds.orgInfra ?? '',
   buildRoleArnsByProject: discovered ? Object.fromEntries(resolved.input.projects.map((p) => [p.key, projectBuildRoleArns(p, discovered.accountIds.orgInfra, homeRegion)])) : undefined,
   imagesAccountId: resolved.generated?.accountIds.images ?? '', imagesRegion: homeRegion,

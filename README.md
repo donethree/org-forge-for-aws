@@ -58,3 +58,17 @@ from AWS as-is; check spam filters and verify receipt after first deploy).
 ## About this template
 
 Create a repo from this template to start your own organization repo (one repo per AWS organization). This is a community-maintained project built on AWS services. It is not affiliated with AWS, and it is not a replacement for AWS Control Tower — choose Control Tower if you want an AWS-managed landing zone. org-forge is for operators who want a small, native-CloudFormation, Git-driven organization with no always-on control plane.
+## Runtime ECR access
+
+Declare exact per-environment `runtimePullRoleNames` (for example,
+`service-role/AppExecutionRole`) to admit workload image pulls from that
+project's retained ECR repository. Undeclared roles and other projects are not
+admitted. For ECS this is normally the **execution role**, not the application
+task role; for other runtimes declare the role that actually pulls the image.
+
+Your application CDK creates these roles and attaches caller-side
+`ecr:GetAuthorizationToken` on `*`, plus `ecr:BatchCheckLayerAvailability`,
+`ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer` on the repository ARN.
+Org-forge does not create runtime roles or grant them publishing/deployment
+permissions. Repository admission alone is not a substitute for caller IAM
+permissions, and local policy checks are not a live push/pull acceptance test.

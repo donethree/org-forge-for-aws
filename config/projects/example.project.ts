@@ -10,11 +10,14 @@ export const exampleProject = {
       accountName: 'example-beta',
       enabled: true,
       email: 'aws+example-beta@example.com',
+      // Exact role paths/names created by your app CDK, e.g. service-role/AppExecutionRole.
+      runtimePullRoleNames: [],
     },
     prod: {
       accountName: 'example-prod',
       enabled: true,
       email: 'aws+example-prod@example.com',
+      runtimePullRoleNames: [],
     },
   },
   pipeline: { requireProductionApproval: true },

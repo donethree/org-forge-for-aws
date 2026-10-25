@@ -8,6 +8,7 @@ function build(extra: Record<string, unknown>, projectKey?: string) {
   if (projectKey) app.node.setContext('projectKey', projectKey);
   const stack = new MemberBaselineStack(app, 'B', {
     orgInfraAccountId: '222222222222',
+    initializationMode: projectKey ? 'project' : 'foundation',
     env: { account: '666666666666', region: 'us-west-2' },
     ...extra,
   } as never);
@@ -45,11 +46,24 @@ test('contextual project trusts only its own build roles, via account principal'
   expect(trust).not.toContain('OrgForgeProjectBuildRoleBetaBetaUsWest2');
 });
 
-test('without project context the baseline falls back to account trust only', () => {
+test('explicit foundation mode trusts only the organization deployment build role, never an account-wide fallback', () => {
   const { template } = build({ buildRoleArnsByProject: { alpha: [ALPHA] } });
   const trust = trustFor(template);
   expect(trust).toContain('222222222222:root');
   expect(trust).not.toContain('OrgForgeProjectBuildRole');
+  expect(trust).toContain('aws:PrincipalArn');
+  expect(trust).toContain('role/OrgForgeDeployBuildRole');
+});
+
+test('missing mode or a missing project key refuses synthesis instead of selecting foundation trust', () => {
+  expect(() => build({ initializationMode: undefined })).toThrow(/mode/i);
+  expect(() => build({ initializationMode: 'project', buildRoleArnsByProject: { alpha: [ALPHA] } })).toThrow(/project/i);
+});
+
+test('foundation/project mixing, conflicting context and foreign build principals refuse before role creation', () => {
+  expect(() => build({ initializationMode: 'foundation', buildRoleArnsByProject: { alpha: [ALPHA] } }, 'alpha')).toThrow(/foundation/);
+  expect(() => build({ projectKey: 'beta', buildRoleArnsByProject: { alpha: [ALPHA] } }, 'alpha')).toThrow(/disagree/);
+  expect(() => build({ buildRoleArnsByProject: { alpha: ['arn:aws:iam::999999999999:role/Foreign'] } }, 'alpha')).toThrow(/org-infra/);
 });
 
 test('unknown project context refuses synthesis rather than widening to account trust', () => {
@@ -59,7 +73,7 @@ test('unknown project context refuses synthesis rather than widening to account 
 test('baseline grants scoped ECR + describe with project context', () => {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
   app.node.setContext('projectKey', 'payments');
-  const stack = new MemberBaselineStack(app, 'B', { orgInfraAccountId: '222222222222', imagesAccountId: '555555555555', imagesRegion: 'us-west-2',
+  const stack = new MemberBaselineStack(app, 'B', { initializationMode: 'project', orgInfraAccountId: '222222222222', imagesAccountId: '555555555555', imagesRegion: 'us-west-2',
     buildRoleArnsByProject: { payments: ['arn:aws:iam::222222222222:role/OrgForgeProjectBuildRolePaymentsBetaUsWest2'] },
     env: { account: '666666666666', region: 'us-west-2' } });
   const text = JSON.stringify(Template.fromStack(stack).toJSON());
@@ -74,6 +88,6 @@ test('baseline grants scoped ECR + describe with project context', () => {
 });
 
 test('baseline grants absent without context or props', () => {
-  const plain = Template.fromStack(new MemberBaselineStack(new App({ context: { '@aws-cdk/core:versionReporting': false } }), 'B', { orgInfraAccountId: '222222222222', env: { account: '666666666666', region: 'us-west-2' } }));
+  const plain = Template.fromStack(new MemberBaselineStack(new App({ context: { '@aws-cdk/core:versionReporting': false } }), 'B', { initializationMode: 'foundation', orgInfraAccountId: '222222222222', env: { account: '666666666666', region: 'us-west-2' } }));
   expect(JSON.stringify(plain.toJSON())).not.toContain('ecr:');
 });
