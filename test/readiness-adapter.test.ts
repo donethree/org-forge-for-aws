@@ -1,0 +1,73 @@
+import { expect, test } from 'vitest';
+import { createReadinessAdapter } from '../lib/pipeline/readiness-adapter.js';
+import type { DeploymentTarget } from '../lib/pipeline/deployment-manifest.js';
+
+const installationId = 'org-forge:111111111111:o-example';
+const t: DeploymentTarget = { key: 'member/222222222222/us-west-2/OrganizationPipelineStack', kind: 'member', accountId: '222222222222', region: 'us-west-2', stackName: 'OrganizationPipelineStack', purpose: 'pipeline', action: 'deploy' };
+const key = 'arn:aws:kms:us-west-2:222222222222:key/12345678-1234-1234-1234-123456789012';
+const role = 'arn:aws:iam::222222222222:role/PipelineRole';
+const buildRole = 'arn:aws:iam::222222222222:role/BuildRole';
+const pipelineArn = 'arn:aws:codepipeline:us-west-2:222222222222:OrgPipeline';
+const stages = [{ Name: 'Source', Actions: [{ Name: 'Source', ActionTypeId: { Category: 'Source', Owner: 'AWS', Provider: 'CodeCommit', Version: '1' }, Configuration: { RepositoryName: 'organization', BranchName: 'main', PollForSourceChanges: 'false' }, RoleArn: 'arn:aws:iam::333333333333:role/OrgForgeGitReadRole', OutputArtifacts: [{ Name: 'SourceOutput' }], RunOrder: 1 }] },
+  { Name: 'Deploy', Actions: [{ Name: 'Deploy', ActionTypeId: { Category: 'Build', Owner: 'AWS', Provider: 'CodeBuild', Version: '1' }, Configuration: { ProjectName: 'OrgBuild' }, InputArtifacts: [{ Name: 'SourceOutput' }], RunOrder: 1 }] }];
+function fixture(damage = '') {
+  const calls: { account: string; region: string; name: string; input: any }[] = []; const assumed: string[] = [];
+  const template = { Resources: {
+    Pipeline: { Type: 'AWS::CodePipeline::Pipeline', Properties: { Name: 'OrgPipeline', RoleArn: role, PipelineType: 'V2', ExecutionMode: 'QUEUED', ArtifactStore: { Type: 'S3', Location: 'artifacts-fixture', EncryptionKey: { Id: key, Type: 'KMS' } }, Stages: stages } },
+    Build: { Type: 'AWS::CodeBuild::Project', Properties: { Name: 'OrgBuild', ServiceRole: buildRole, Source: { Type: 'CODEPIPELINE' }, Artifacts: { Type: 'CODEPIPELINE' } } },
+    Key: { Type: 'AWS::KMS::Key', Properties: { EnableKeyRotation: true } }, Alias: { Type: 'AWS::KMS::Alias', Properties: { AliasName: 'alias/artifacts-fixture', TargetKeyId: key } },
+    Rule: { Type: 'AWS::Events::Rule', Properties: { Name: 'ForwardedPush', EventBusName: 'org-forge-org-bus', State: 'ENABLED', EventPattern: { source: ['aws.codecommit'] }, Targets: [{ Id: 'Pipeline', Arn: pipelineArn, RoleArn: role }] } },
+    Bus: { Type: 'AWS::Events::EventBus', Properties: { Name: 'org-forge-org-bus' } },
+    BusPolicy: { Type: 'AWS::Events::EventBusPolicy', Properties: { EventBusName: 'org-forge-org-bus', StatementId: 'SourceAccount', Statement: { Effect: 'Allow', Principal: { AWS: 'arn:aws:iam::333333333333:root' }, Action: 'events:PutEvents', Resource: 'arn:aws:events:us-west-2:222222222222:event-bus/org-forge-org-bus' } } },
+    Repository: { Type: 'AWS::CodeCommit::Repository', Properties: { RepositoryName: 'organization' } },
+    Ecr: { Type: 'AWS::ECR::Repository', Properties: { RepositoryName: 'org-forge/payments-test', ImageTagMutability: 'IMMUTABLE', EncryptionConfiguration: { EncryptionType: 'AES256' } } },
+  } };
+  const physicalIds = { Pipeline: 'OrgPipeline', Build: 'OrgBuild', Key: key.split('/').pop(), Alias: 'alias/artifacts-fixture', Rule: 'ForwardedPush', Bus: 'org-forge-org-bus', Repository: 'organization', Ecr: 'org-forge/payments-test' };
+  const clients = (account: string, region: string) => {
+    const client = { async send(command: any) {
+      const name = command.constructor.name; const input = command.input; calls.push({ account, region, name, input });
+      if (damage === 'denied' && name === 'GetPipelineCommand') throw new Error('AccessDenied');
+      if (name === 'DescribeStacksCommand') return { Stacks: [{ StackName: input.StackName, StackId: `arn:aws:cloudformation:${region}:${account}:stack/${input.StackName}/native`, StackStatus: 'UPDATE_COMPLETE', Tags: [{ Key: 'org-forge:installation', Value: installationId }] }] };
+      if (name === 'GetTemplateCommand') return { TemplateBody: JSON.stringify(template) };
+      if (name === 'ListStackResourcesCommand') return { StackResourceSummaries: Object.entries(physicalIds).map(([LogicalResourceId, PhysicalResourceId]) => ({ LogicalResourceId, PhysicalResourceId })) };
+      if (name === 'GetPipelineCommand') return { pipeline: { name: 'OrgPipeline', roleArn: role, pipelineType: 'V2', executionMode: 'QUEUED', artifactStore: { type: 'S3', location: 'artifacts-fixture', encryptionKey: { id: damage === 'kms' ? 'arn:aws:kms:us-west-2:222222222222:alias/not-a-key' : key, type: 'KMS' } },
+        stages: stages.map((s) => ({ name: s.Name, actions: s.Actions.map((a: any) => ({ name: a.Name, actionTypeId: { category: a.ActionTypeId.Category, owner: 'AWS', provider: a.ActionTypeId.Provider, version: '1' }, configuration: a.Configuration,
+          roleArn: damage === 'sourceRole' && a.RoleArn ? 'arn:aws:iam::999999999999:role/Foreign' : a.RoleArn, runOrder: 1,
+          inputArtifacts: a.InputArtifacts?.map((v: any) => ({ name: damage === 'artifact' ? 'WrongOutput' : v.Name })), outputArtifacts: a.OutputArtifacts?.map((v: any) => ({ name: v.Name })) })) })) } };
+      if (name === 'GetPipelineStateCommand') return { stageStates: [{ stageName: 'Source' }, { stageName: 'Deploy', inboundTransitionState: { enabled: damage !== 'transition' } }] };
+      if (name === 'BatchGetProjectsCommand') return { projects: [{ name: 'OrgBuild', serviceRole: buildRole, source: { type: damage === 'build' ? 'CODECOMMIT' : 'CODEPIPELINE' }, artifacts: { type: 'CODEPIPELINE' } }] };
+      if (name === 'DescribeRuleCommand') return { Name: 'ForwardedPush', State: 'ENABLED', EventPattern: JSON.stringify({ source: ['aws.codecommit'] }) };
+      if (name === 'DescribeEventBusCommand') return { Name: 'org-forge-org-bus', Arn: 'arn:aws:events:us-west-2:222222222222:event-bus/org-forge-org-bus', Policy: JSON.stringify({ Version: '2012-10-17', Statement: [{ Sid: 'SourceAccount', ...template.Resources.BusPolicy.Properties.Statement, ...(damage === 'bus' ? { Principal: '*' } : {}) }] }) };
+      if (name === 'ListTargetsByRuleCommand') return input.NextToken ? { Targets: [{ Id: 'Pipeline', Arn: damage === 'event' ? 'arn:aws:events:us-west-2:999999999999:event-bus/Foreign' : pipelineArn, RoleArn: role }] } : { Targets: [], NextToken: 'page2' };
+      if (name === 'DescribeKeyCommand') return { KeyMetadata: { KeyId: key.split('/').pop(), Arn: key, Enabled: true, KeyState: 'Enabled', KeyManager: 'CUSTOMER' } };
+      if (name === 'ListAliasesCommand') return input.Marker ? { Aliases: [{ AliasName: damage === 'alias' ? 'alias/wrong' : 'alias/artifacts-fixture', TargetKeyId: key.split('/').pop() }] } : { Aliases: [], Truncated: true, NextMarker: 'page2' };
+      if (name === 'GetRepositoryCommand') return { repositoryMetadata: { repositoryName: damage === 'repository' ? 'foreign' : 'organization', Arn: `arn:aws:codecommit:${region}:${account}:organization` } };
+      if (name === 'DescribeRepositoriesCommand') return { repositories: [{ repositoryName: 'org-forge/payments-test', repositoryArn: `arn:aws:ecr:${region}:${account}:repository/org-forge/payments-test`, imageTagMutability: 'IMMUTABLE', encryptionConfiguration: { encryptionType: 'AES256' } }] };
+      if (name === 'GetRepositoryPolicyCommand') {
+        if (damage === 'ecr') return { policyText: JSON.stringify({ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Principal: '*', Action: 'ecr:*' }] }) };
+        throw Object.assign(new Error('no policy'), { name: 'RepositoryPolicyNotFoundException' });
+      }
+      throw new Error(`unexpected API ${name}`);
+    } };
+    return { cfn: client, codepipeline: client, events: client, codebuild: client, codecommit: client, kms: client, ecr: client };
+  };
+  const adapter = createReadinessAdapter({ managementClient: clients('111111111111', 'us-west-2').cfn as never,
+    async assumeAccount(account, region) { assumed.push(`${account}/${region}`); return clients(account, region) as never; } });
+  return { adapter, calls, assumed };
+}
+test('SDK readiness reads exact target coordinates and exhausts rule/alias pages using no mutation API', async () => {
+  const f = fixture();
+  const other = { ...t, key: 'member/666666666666/eu-west-1/OrganizationPipelineStack', accountId: '666666666666', region: 'eu-west-1' };
+  await f.adapter.readStack(t); await f.adapter.readStack(other);
+  expect(f.assumed).toEqual(['222222222222/us-west-2', '666666666666/eu-west-1']);
+  const result = await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] });
+  expect(result).toEqual([{ key: t.key, ok: true, detail: expect.any(String) }]);
+  expect(f.calls.filter((c) => c.name === 'ListTargetsByRuleCommand')).toHaveLength(2);
+  expect(f.calls.filter((c) => c.name === 'ListAliasesCommand')).toHaveLength(2);
+  expect(f.calls.every((c) => /^(Get|Describe|List|BatchGet)/.test(c.name))).toBe(true);
+});
+test.each(['kms', 'sourceRole', 'artifact', 'build', 'event', 'bus', 'transition', 'alias', 'repository', 'ecr', 'denied'])('live %s drift/read failure cannot be reported as verified', async (damage) => {
+  const f = fixture(damage);
+  const result = await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] });
+  expect(result).toHaveLength(1); expect(result[0].ok).toBe(false);
+});

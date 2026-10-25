@@ -19,6 +19,7 @@ import { applyInventoryTopology, type InventoryTopologyDeps } from '../inventory
 import { buildDeploymentManifest, type DeploymentManifest } from './deployment-manifest.js';
 import { applyDeploymentManifest, type DeploymentApplyDeps } from './apply-deployment.js';
 import { synthesizeMemberTemplates, synthesizeManagementAssignments } from './member-composition.js';
+import type { ReadinessResult } from './readiness.js';
 export { applyDeploymentManifest, type DeploymentApplyDeps } from './apply-deployment.js';
 
 export interface Phase2TopologyStack { stackName: string; templateBody: string }
@@ -30,7 +31,7 @@ export interface Phase2Deps {
   discover(): Promise<{ organizationId: string; rootId: string; instances: { instanceArn: string; identityStoreId: string }[] }>;
   persist(context: LiveContext): Promise<void>;
   deployment: Omit<DeploymentApplyDeps, 'loadInventory' | 'persistInventory' | 'reconcileImages'>;
-  verifyOrg(manifest: DeploymentManifest, context: LiveContext): Promise<{ ok: boolean; failures: string[] }>;
+  verifyOrg(manifest: DeploymentManifest, context: LiveContext): Promise<ReadinessResult>;
   imagesEc2?: (imagesAccountId: string) => Promise<ShareAmisDeps>;
   describePolicy?: (policyId: string) => Promise<unknown>;
   attachmentOps?: { listTargets(policyId: string): Promise<string[]>; attachPolicy(policyId: string, targetId: string): Promise<void> };
@@ -144,6 +145,7 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   }
   await deps.persist(context);
   const verdict = await deps.verifyOrg(effective, context);
-  if (!verdict.ok) throw new Error(`native stack verification failed: ${verdict.failures.join('; ')}`);
+  if (verdict.layer !== 'deployed-structure' || !verdict.unverified.length) throw new Error('readiness must explicitly separate deployed structure from unverified live acceptance');
+  if (!verdict.ok) throw new Error(`control-plane structural verification failed: ${verdict.checks.filter((c) => c.status === 'failed').map((c) => `${c.targetKey}: ${c.detail}`).join('; ')}`);
   return context.generated;
 }

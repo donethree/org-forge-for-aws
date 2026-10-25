@@ -34,7 +34,9 @@ export class SourceInfrastructureStack extends cdk.Stack {
 
     const gitRead = new iam.Role(this, 'OrgForgeGitReadRole', {
       roleName: 'OrgForgeGitReadRole',
-      assumedBy: new iam.AccountPrincipal(props.orgInfraAccountId),
+      assumedBy: new iam.AccountPrincipal(props.orgInfraAccountId).withConditions({
+        StringEquals: { 'aws:PrincipalArn': `arn:aws:iam::${props.orgInfraAccountId}:role/OrgForgePipelineRole` },
+      }),
       description: 'Cross-account Git read for the org-infra pipeline (pull only)',
     });
     gitRead.addToPolicy(

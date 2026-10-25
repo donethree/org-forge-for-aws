@@ -8,6 +8,8 @@ import type { DeploymentTarget } from '../../lib/pipeline/deployment-manifest.js
 import { OrgForgeBillingStack } from '../../lib/management/org-forge-billing-stack.js';
 import { OrgForgePoliciesStack } from '../../lib/management/org-forge-policies-stack.js';
 import { nativeContext } from './native-context.js';
+import { verifyDeployment } from '../../lib/pipeline/readiness.js';
+import type { DeploymentManifest } from '../../lib/pipeline/deployment-manifest.js';
 
 export function nativePhase2Fixture(identity = false) {
   const f = nativeContext(identity); const installation = f.context.inventory.manifest.installation;
@@ -23,9 +25,10 @@ export function nativePhase2Fixture(identity = false) {
     const old = native.get(t.key); const physicalIds = { ...old?.physicalIds };
     for (const [id, resource] of Object.entries(template.Resources)) if (!physicalIds[id]) {
       const hash = createHash('sha256').update(`${t.key}/${id}`).digest('hex');
+      const name = ['RoleName', 'BucketName', 'RepositoryName', 'Name'].map((key) => resource.Properties?.[key]).find((value) => typeof value === 'string');
       physicalIds[id] = resource.Type === 'AWS::Organizations::Account' ? String(accountNumber++)
         : resource.Type === 'AWS::SSO::PermissionSet' ? `arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-${hash.slice(0, 16)}`
-          : resource.Type === 'AWS::IdentityStore::Group' ? `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}` : `${id}-physical`;
+          : resource.Type === 'AWS::IdentityStore::Group' ? `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}` : typeof name === 'string' ? name : `${id}-physical`;
     }
     const resolve = (value: any): string => {
       if (typeof value === 'string') return value;
@@ -63,7 +66,8 @@ export function nativePhase2Fixture(identity = false) {
       async bootstrapTarget(t: DeploymentTarget) { await deploy(t, { Resources: { Version: { Type: 'AWS::SSM::Parameter', Properties: { Type: 'String', Value: '1' } } } }); },
       async runningExecutions() { return [] as string[]; },
     },
-    async verifyOrg() { writes.push('verify'); return { ok: true, failures: [] as string[] }; },
+    async verifyOrg(manifest: DeploymentManifest) { writes.push('verify'); return verifyDeployment({ readStack: readTarget,
+      async inspectControlPlane(input) { return input.targets.filter((t) => t.kind === 'member' && t.action !== 'delete').map((t) => ({ key: t.key, ok: true, detail: 'read-only SDK boundary fixture' })); } }, manifest); },
   };
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
   const billing = new OrgForgeBillingStack(app, 'OrgForgeBillingStack', { alertEmails: f.config.billing.alertEmails, thresholdsUsd: f.config.billing.monthlyThresholdsUsd });

@@ -33,6 +33,8 @@ test('repo retained, read role scoped, trigger wired', () => {
   const trust = JSON.stringify(gitRead.Properties.AssumeRolePolicyDocument);
   expect(trust).toContain('222222222222');
   expect(trust).not.toContain('333333333333');
+  expect(trust).toContain('aws:PrincipalArn');
+  expect(trust).toContain('arn:aws:iam::222222222222:role/OrgForgePipelineRole');
   const policies = Object.values(t.findResources('AWS::IAM::Policy')) as any[];
   const gitPull = policies.find((p) =>
     JSON.stringify(p.Properties?.PolicyDocument).includes('codecommit:GitPull'),

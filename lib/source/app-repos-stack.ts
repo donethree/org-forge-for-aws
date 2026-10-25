@@ -4,14 +4,14 @@ import * as events from 'aws-cdk-lib/aws-events';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
 import { projectArtifactBucketName } from '../infrastructure/project-pipeline-stack.js';
-import { appGitReadRoleName, boundedName } from '../config/names.js';
+import { appGitReadRoleName, boundedName, projectPipelineRoleName } from '../config/names.js';
 export { appGitReadRoleName } from '../config/names.js';
 
 export interface AppReposStackProps extends cdk.StackProps {
   projects: { key: string; repository: string | false }[];
   /** Pipeline account trusted to assume the per-repo read roles. */
   orgInfraAccountId: string;
-  /** Exact pipeline role ARNs keyed by repo name; falls back to account trust when absent. */
+  /** Exact pipeline role ARNs keyed by repo name; defaults to the canonical project pipeline role. */
   pipelineRoleArns?: Record<string, string>;
   /** Org-infra event bus ARN receiving repo push events. */
   orgInfraEventBusArn: string;
@@ -42,7 +42,7 @@ export class AppReposStack extends cdk.Stack {
         description: `Application source for ${project.key}`,
       });
       (repo.node.defaultChild as codecommit.CfnRepository).applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
-      const exactArn = props.pipelineRoleArns?.[project.repository];
+      const exactArn = props.pipelineRoleArns?.[project.repository] ?? `arn:aws:iam::${props.orgInfraAccountId}:role/${projectPipelineRoleName(project.key)}`;
       const infraPrincipal = new iam.AccountPrincipal(props.orgInfraAccountId);
       const role = new iam.Role(this, boundedName('AppGitReadRole', [project.key], 200, 'logical'), {
         roleName: appGitReadRoleName(project.key),
@@ -50,12 +50,7 @@ export class AppReposStack extends cdk.Stack {
         // gate the trust via conditions. Wave 1 deploys this stack before the
         // pipeline roles exist, so a role-ARN principal would be an
         // assumption target that does not resolve on first deploy.
-        assumedBy:
-          exactArn
-            ? infraPrincipal.withConditions({
-                StringEquals: { 'aws:PrincipalArn': [exactArn] },
-              })
-            : infraPrincipal,
+        assumedBy: infraPrincipal.withConditions({ StringEquals: { 'aws:PrincipalArn': [exactArn] } }),
         description: `Pipeline Git read for ${project.repository} (pull only)`,
       });
       role.addToPolicy(

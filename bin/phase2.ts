@@ -5,6 +5,11 @@ import { createHash } from 'node:crypto';
 import { App } from 'aws-cdk-lib';
 import { CloudFormationClient, CreateChangeSetCommand, DescribeStacksCommand, ExecuteChangeSetCommand } from '@aws-sdk/client-cloudformation';
 import { CodePipelineClient } from '@aws-sdk/client-codepipeline';
+import { EventBridgeClient } from '@aws-sdk/client-eventbridge';
+import { CodeBuildClient } from '@aws-sdk/client-codebuild';
+import { CodeCommitClient } from '@aws-sdk/client-codecommit';
+import { KMSClient } from '@aws-sdk/client-kms';
+import { ECRClient } from '@aws-sdk/client-ecr';
 import { AttachPolicyCommand, DescribeOrganizationCommand, DescribePolicyCommand, ListRootsCommand, OrganizationsClient } from '@aws-sdk/client-organizations';
 import { ListInstancesCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
 import { EC2Client } from '@aws-sdk/client-ec2';
@@ -22,7 +27,8 @@ import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { deployTemplate } from '../lib/pipeline/deploy-topology.js';
 import { waitForCloudFormation } from '../lib/bootstrap/change-sets.js';
 import { createDeploymentAdapter } from '../lib/pipeline/deployment-adapter.js';
-import { verifyManifestStacks } from '../lib/pipeline/verify.js';
+import { verifyDeployment } from '../lib/pipeline/readiness.js';
+import { createReadinessAdapter } from '../lib/pipeline/readiness-adapter.js';
 import { listPolicyTargets } from '../lib/access/deploy-access.js';
 import { deploymentRoleArn, pipelineCredentials } from '../lib/pipeline/deploy-auth.js';
 import { resolveScpBaseline, listOrganizationPolicies } from '../lib/policies/scp-baseline.js';
@@ -81,14 +87,17 @@ async function main() {
     })());
     return envs.get(key)!;
   };
-  const deployment = createDeploymentAdapter({ managementClient: cfn, managementAccountId: initial.manifest.installation.managementAccountId,
-    homeRegion: region, installationId: initial.manifest.installation.installationId, run: runCommand,
-    async assumeAccount(accountId, targetRegion) {
+  const assumeAccount = async (accountId: string, targetRegion: string) => {
       const env = await memberEnv(accountId, targetRegion);
       const credentials = { accessKeyId: env.AWS_ACCESS_KEY_ID!, secretAccessKey: env.AWS_SECRET_ACCESS_KEY!, sessionToken: env.AWS_SESSION_TOKEN };
-      return { cfn: new CloudFormationClient({ region: targetRegion, credentials }), codepipeline: new CodePipelineClient({ region: targetRegion, credentials }), env };
-    },
+      const options = { region: targetRegion, credentials };
+      return { cfn: new CloudFormationClient(options), codepipeline: new CodePipelineClient(options), events: new EventBridgeClient(options),
+        codebuild: new CodeBuildClient(options), codecommit: new CodeCommitClient(options), kms: new KMSClient(options), ecr: new ECRClient(options), env };
+  };
+  const deployment = createDeploymentAdapter({ managementClient: cfn, managementAccountId: initial.manifest.installation.managementAccountId,
+    homeRegion: region, installationId: initial.manifest.installation.installationId, run: runCommand, assumeAccount,
   });
+  const readiness = createReadinessAdapter({ managementClient: cfn, assumeAccount });
   const listed = await listOrganizationPolicies(orgs); const { strategy, policyId: adoptedId } = resolveScpBaseline(listed, initial);
   const warning = tieredScpWarning(strategy, config.security.scpGuardrails); if (warning) console.warn(`warning: ${warning}`);
   if (strategy === 'adopt' && !adoptedId) throw new Error('adopt strategy has no policy ID: inspect organization policies');
@@ -130,12 +139,12 @@ async function main() {
       return createSharingAdapter(new EC2Client({ region, credentials: { accessKeyId: env.AWS_ACCESS_KEY_ID!, secretAccessKey: env.AWS_SECRET_ACCESS_KEY!, sessionToken: env.AWS_SESSION_TOKEN } }),
         { imagesAccountId: accountId, installationTag: createHash('sha256').update(initial.manifest.installation.installationId).digest('hex').slice(0, 16) });
     },
-    verifyOrg: (manifest) => verifyManifestStacks(deployment, manifest),
+    async verifyOrg(manifest) { const result = await verifyDeployment(readiness, manifest); console.log(JSON.stringify(result)); return result; },
     async describePolicy(policyId) { return JSON.parse((await orgs.send(new DescribePolicyCommand({ PolicyId: policyId }))).Policy?.Content ?? '{}'); },
     attachmentOps: { listTargets: (policyId) => listPolicyTargets(orgs, policyId),
       async attachPolicy(policyId, targetId) { await orgs.send(new AttachPolicyCommand({ PolicyId: policyId, TargetId: targetId })); } },
   }, { config, previous, extraManagementStacks: [policies, billing].map((s) => ({ stackName: s.stackName,
     templateBody: JSON.stringify(assembly.getStackArtifact(s.artifactId).template) })), adoptedPolicyId: strategy === 'adopt' ? adoptedId : undefined });
-  console.log(`phase-2 applied: ${Object.keys(final.accountIds.projects ?? {}).length} active projects; native stack definitions checked, live acceptance unverified`);
+  console.log(`control-plane structure verified: ${Object.keys(final.accountIds.projects ?? {}).length} active projects; live acceptance unverified (see JSON unverified list)`);
 }
 main().catch((error) => { console.error(toCredentialError(error, profile ?? 'ambient', 'phase-2').message); process.exitCode = 1; });

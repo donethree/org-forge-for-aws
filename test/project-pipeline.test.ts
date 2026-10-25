@@ -114,10 +114,11 @@ test('repo read role trusts the org-infra account conditioned on known pipeline 
   expect(trust).not.toContain('"Principal": {"AWS": "arn:aws:iam::222222222222:role/');
 });
 
-test('repo read role falls back to bare account trust without role context', () => {
+test('repo read role derives exact project pipeline trust even without optional role context', () => {
   const trust = repoReadRoleTrust(synthRepos([{ key: 'payments', repository: 'payments' }]));
   expect(trust).toContain('222222222222:root');
-  expect(trust).not.toContain('aws:PrincipalArn');
+  expect(trust).toContain('aws:PrincipalArn');
+  expect(trust).toContain('arn:aws:iam::222222222222:role/OrgForgeProjectPipelineRolePayments9d46cbfcbba3');
 });
 
 test('pipeline stages beta, approval, prod with regions', () => {

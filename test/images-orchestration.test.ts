@@ -29,7 +29,7 @@ function setup(denied = false) {
   const memory = sharingMemory(resources);
   const factory = vi.fn(async () => ({ describeRequested: async () => [],
     discoverManaged: async () => { if (denied) throw new Error('AccessDenied'); return memory.resources(); }, writer: memory.writer }));
-  const verify = vi.fn(async () => ({ ok: true, failures: [] as string[] }));
+  const verify = vi.fn(f.deps.verifyOrg);
   const deps = { ...f.deps, imagesEc2: factory, verifyOrg: verify };
   return { config, deps, memory, factory, verify, extraManagementStacks: f.extraManagementStacks };
 }
