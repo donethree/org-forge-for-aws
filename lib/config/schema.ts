@@ -101,7 +101,7 @@ export const OrganizationConfig = z
         enabled: z.boolean(),
         identitySource: z.enum(['identity-center-directory']),
         groups: z.array(z.string().min(1)),
-        permissionSets: z.record(
+        permissionSets: z.record(z.string(),
           z.object({ sessionHours: z.number().int().min(1).max(12), policies: z.array(z.string().min(1)) }).strict(),
         ),
         delegatedAdminAccount: z.string().min(1),

@@ -1,24 +1,18 @@
 import { expect, test, vi } from 'vitest';
 import { ensureDelegatedAdmin } from '../lib/bootstrap/delegated-admin.js';
 
-interface OrgFakes {
-  listDelegatedAdministrators: ReturnType<typeof vi.fn>;
-  enableAWSServiceAccess: ReturnType<typeof vi.fn>;
-  registerDelegatedAdministrator: ReturnType<typeof vi.fn>;
-}
-
-function orgs(delegated: string[]): OrgFakes & { calls: string[] } {
+function orgs(delegated: string[]) {
   const calls: string[] = [];
   return {
     calls,
-    listDelegatedAdministrators: vi.fn().mockImplementation(async () => {
+    listDelegatedAdministrators: vi.fn(async () => {
       calls.push('ListDelegatedAdministrators');
       return delegated;
     }),
-    enableAWSServiceAccess: vi.fn().mockImplementation(async () => {
+    enableAWSServiceAccess: vi.fn(async () => {
       calls.push('EnableAWSServiceAccess');
     }),
-    registerDelegatedAdministrator: vi.fn().mockImplementation(async (accountId: string) => {
+    registerDelegatedAdministrator: vi.fn(async (accountId: string) => {
       calls.push(`RegisterDelegatedAdministrator:${accountId}`);
     }),
   };

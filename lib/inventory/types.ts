@@ -91,9 +91,9 @@ const installationSchema = z.object({
 });
 
 const templateSchema = z.object({
-  Resources: z.record(z.object({ Type: nonempty, Properties: z.record(z.unknown()).optional() }).passthrough()),
-  Outputs: z.record(z.unknown()).optional(),
-  Metadata: z.record(z.unknown()).optional(),
+  Resources: z.record(z.string(), z.object({ Type: nonempty, Properties: z.record(z.string(), z.unknown()).optional() }).passthrough()),
+  Outputs: z.record(z.string(), z.unknown()).optional(),
+  Metadata: z.record(z.string(), z.unknown()).optional(),
 }).passthrough();
 
 const identitySchema = z.object({
@@ -117,12 +117,12 @@ const identitySchema = z.object({
 const manifestSchema = z.object({
   version: z.literal(1),
   installation: installationSchema,
-  stacks: z.record(z.object({
+  stacks: z.record(z.string(), z.object({
     state: z.enum(['pending', 'owned', 'deleting']), template: templateSchema.optional(), accountKeys: z.array(nonempty),
   }).strict()),
-  accounts: z.record(identitySchema),
+  accounts: z.record(z.string(), identitySchema),
   targets: z.array(deploymentTargetSchema).optional(),
-  targetStates: z.record(z.object({ state: z.enum(['pending', 'owned', 'deleting']), template: templateSchema.optional(),
+  targetStates: z.record(z.string(), z.object({ state: z.enum(['pending', 'owned', 'deleting']), template: templateSchema.optional(),
     previousFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict()).optional(),
 }).strict().superRefine((manifest, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: 'custom', message });

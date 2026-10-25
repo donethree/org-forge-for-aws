@@ -19,7 +19,7 @@ export const GeneratedConfig = z
         source: idString,
         dns: idString.optional(),
         images: idString.optional(),
-        projects: z.record(z.record(idString)).optional(),
+        projects: z.record(z.string(), z.record(z.string(), idString)).optional(),
       })
       .strict(),
     identityCenter: z
@@ -27,7 +27,7 @@ export const GeneratedConfig = z
         instanceArn: idString,
         identityStoreId: idString,
         /** Management-owned permission-set ARNs from the ownership stage. */
-        permissionSetArns: z.record(idString).optional(),
+        permissionSetArns: z.record(z.string(), idString).optional(),
       })
       .strict(),
     /** Disposable historical projection. Live deployment reloads native authority. */

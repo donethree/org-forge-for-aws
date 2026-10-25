@@ -53,11 +53,11 @@ export function generatedFromInventory(input: {
 const schema = z.object({
   version: z.literal(1),
   inventory: z.object({
-    manifest: z.unknown().transform(parseInventoryManifest), accounts: z.record(z.unknown()),
-    stacks: z.record(z.object({
-      stackName: z.string(), stackId: z.string(), status: z.string(), template: z.object({ Resources: z.record(z.unknown()) }).passthrough(),
-      outputs: z.record(z.string()), physicalIds: z.record(z.string()), tags: z.record(z.string()),
-    }).strict()), accountStates: z.record(z.string()).optional(),
+    manifest: z.unknown().transform(parseInventoryManifest), accounts: z.record(z.string(), z.unknown()),
+    stacks: z.record(z.string(), z.object({
+      stackName: z.string(), stackId: z.string(), status: z.string(), template: z.object({ Resources: z.record(z.string(), z.unknown()) }).passthrough(),
+      outputs: z.record(z.string(), z.string()), physicalIds: z.record(z.string(), z.string()), tags: z.record(z.string(), z.string()),
+    }).strict()), accountStates: z.record(z.string(), z.string()).optional(),
   }).strict(),
   active: z.array(z.object({ key: z.string(), accountId: z.string().regex(/^\d{12}$/),
     regions: z.array(z.string()).min(1), projectKey: z.string().optional(), envKey: z.string().optional() }).strict()),
