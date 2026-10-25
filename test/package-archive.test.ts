@@ -9,7 +9,7 @@ import { packageTemplate, selectTemplateFiles } from '../lib/packaging/template-
 const forbidden = ['.git/config', '.superpowers/private.md', 'docs/superpowers/plan.md', 'docs/SUPERPOWERS/private.md', 'cdk.out/private.json', 'node_modules/private.json', '.env', '.DS_Store', '__MACOSX/private.txt',
   'config/organization.config.ts', 'config/organization.generated.ts', 'config/projects/private.project.ts', 'docs/.aws/credentials', 'docs/private.key'];
 test('selection excludes state, local configuration, credentials, dependencies and platform metadata even if tracked', () => {
-  const safe = ['README.md', 'LICENSE', 'package.json', 'pnpm-lock.yaml', 'lib/index.ts', 'config/organization.config.example.ts', 'config/projects/example.project.ts'];
+  const safe = ['README.md', 'LICENSE', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'lib/index.ts', 'config/organization.config.example.ts', 'config/projects/example.project.ts'];
   expect(selectTemplateFiles([...safe, ...forbidden]).sort()).toEqual(safe.sort());
   expect(() => selectTemplateFiles(['docs/../../private.ts'])).toThrow(/path/i);
 });
@@ -19,7 +19,7 @@ function fixture() {
   git('init', '-b', 'main'); git('config', 'user.name', 'Archive Fixture'); git('config', 'user.email', 'fixture@example.com');
   const put = (path: string, body: string) => { mkdirSync(dirname(join(repository, path)), { recursive: true }); writeFileSync(join(repository, path), body); };
   put('package.json', JSON.stringify({ name: 'template-fixture', private: true, type: 'module', license: 'Apache-2.0' })); put('pnpm-lock.yaml', 'lockfileVersion: "9.0"\n');
-  for (const path of ['README.md', 'LICENSE', 'config/organization.config.example.ts', 'config/projects/example.project.ts']) { mkdirSync(dirname(join(repository, path)), { recursive: true }); copyFileSync(path, join(repository, path)); }
+  for (const path of ['README.md', 'LICENSE', 'pnpm-workspace.yaml', 'config/organization.config.example.ts', 'config/projects/example.project.ts']) { mkdirSync(dirname(join(repository, path)), { recursive: true }); copyFileSync(path, join(repository, path)); }
   put('lib/index.ts', 'export const safe = true;\n');
   for (const path of forbidden.filter((p) => !p.startsWith('.git/'))) put(path, '987654321098 PRIVATE-ACCOUNT@private.example\n');
   git('add', '-f', '.'); git('commit', '-qm', 'fixture with private local state');
@@ -33,7 +33,7 @@ test('a real archive contains committed safe blobs and replacement config, never
     for (const path of forbidden) if (!path.startsWith('config/organization.')) expect(entries).not.toContain(path);
     expect(entries.sort()).toEqual(result.files.sort());
     const extracted = join(f.root, 'extracted'); mkdirSync(extracted); execFileSync('unzip', ['-q', result.path, '-d', extracted]);
-    for (const path of ['LICENSE', 'README.md', 'package.json', 'pnpm-lock.yaml', 'config/organization.config.ts', 'config/organization.generated.ts', 'config/organization.config.example.ts', 'config/projects/example.project.ts']) expect(existsSync(join(extracted, path))).toBe(true);
+    for (const path of ['LICENSE', 'README.md', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'config/organization.config.ts', 'config/organization.generated.ts', 'config/organization.config.example.ts', 'config/projects/example.project.ts']) expect(existsSync(join(extracted, path))).toBe(true);
     expect(readFileSync(join(extracted, 'LICENSE'), 'utf8')).toContain('Apache License');
     for (const path of result.files) {
       const body = readFileSync(join(extracted, path), 'utf8'); expect(body).not.toContain('987654321098'); expect(body).not.toContain('PRIVATE-ACCOUNT@private.example');

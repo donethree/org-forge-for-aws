@@ -3,7 +3,7 @@ import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync,
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-const roots = new Set(['README.md', 'LICENSE', 'NOTICE', 'package.json', 'pnpm-lock.yaml', 'tsconfig.json', 'cdk.json', '.gitignore']);
+const roots = new Set(['README.md', 'LICENSE', 'NOTICE', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'cdk.json', '.gitignore']);
 const config = new Set(['config/organization.config.example.ts', 'config/projects/example.project.ts']);
 const extensions = /\.(?:[cm]?[jt]sx?|json|ya?ml|md|txt|sh|svg|png|jpe?g)$/i;
 
@@ -53,7 +53,7 @@ export async function packageTemplate(input: { repository: string; revision: str
     if (entry.mode === '120000') throw new Error(`selected symlink is unsupported: ${path}`);
     if (entry.type !== 'blob' || !['100644', '100755'].includes(entry.mode)) throw new Error(`unsupported archive entry mode: ${path}`);
   }
-  for (const path of ['README.md', 'LICENSE', 'package.json', 'pnpm-lock.yaml', ...config]) if (!selected.includes(path)) throw new Error(`template is missing required safe source: ${path}`);
+  for (const path of ['README.md', 'LICENSE', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', ...config]) if (!selected.includes(path)) throw new Error(`template is missing required safe source: ${path}`);
   const temporary = mkdtempSync(join(tmpdir(), 'org-forge-template-'));
   try {
     const staging = join(temporary, 'source'); mkdirSync(staging, { mode: 0o700 });
