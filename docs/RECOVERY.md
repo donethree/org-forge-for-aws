@@ -2,7 +2,7 @@
 
 ## Interrupted bootstrap
 
-Re-run `pnpm org-forge:bootstrap -- --profile management`. Every step reads live AWS state first (stack status, repo history, pipeline definition, generated IDs) and resumes without duplicating accounts, repos, or pipelines.
+Inspect native CloudFormation state, then re-run `pnpm org-forge:bootstrap -- --profile management` when ownership and status are healthy. CloudFormation is the durable ownership authority, including inactive resources; generated IDs/Git HEAD are not. The per-target pending/owned/deleting journal recovers completed native work, but missing owned stacks, conflicting fingerprints, unreadable resources and failed/nonterminal stacks require inspection rather than blind retry. There is no separate application-state backend to reset. Normal pipeline artifact S3/KMS use is unrelated to ownership state.
 
 Bootstrap needs a real Git checkout, configured commit author, Git and AWS CLI on PATH, and no unrelated staged files. It checks prerequisites before management mutation and checks staging again before committing only `config/organization.generated.ts`. Pipeline phase 2 never commits generated files. A feature-branch checkout seeds its current HEAD to remote `refs/heads/main`; a stale or missing local main is not used. Unexpected remote history or a changed HEAD/ref aborts without force-pushing. Resolve it explicitly before rerunning. Seeding uses temporary source-account session credentials and per-command AWS credential-helper settings, with ambient profile/role selectors disabled. No AWS seed push is part of local tests (tests use temporary local bare repositories).
 
@@ -10,7 +10,7 @@ Subprocesses are bounded: Git commands have two-minute limits, CDK bootstrap/dep
 
 ## Failed management stacks (ROLLBACK_COMPLETE etc.)
 
-The bootstrapper refuses to touch failed stacks blindly and prints a `recovery:` pointer. Inspect CloudFormation events in the console, delete or import the failed stack manually, then re-run. Never delete a stack holding `CfnAccount` resources casually — accounts are `RETAIN`ed and survive stack deletion.
+The bootstrapper refuses failed stacks and prints a `recovery:` pointer. Inspect CloudFormation events, original templates, physical IDs and installation tags. Preserve evidence and use authorized management recovery/import procedures; do not delete inventory or retained-resource stacks to force recreation. Account RETAIN alone does not preserve ownership after deleting a stack. Lost root/child inventory is a recovery failure, never permission to create replacement accounts from checked-in source IDs.
 
 ## Deployment trust after an interrupted bootstrap
 
@@ -28,13 +28,17 @@ If synth warns about a placeholder root ID, discovery has not run: run preflight
 
 ## Wrong account / caller mismatch (wrong account guard)
 
-Commands abort when the STS caller is not the recorded management account (the wrong account case).
-
-Commands abort when the STS caller is not the recorded management account. Verify with `aws sts get-caller-identity --profile management` and check `organization.generated.ts` (`managementAccountId`). Regenerate from AWS rather than hand-editing IDs.
+Commands abort when the STS caller/organization disagrees with native installation identity (the wrong account case). Verify with `aws sts get-caller-identity --profile management` and inspect the native root. organization.generated.ts is only a disposable discovery hint; editing it cannot adopt foreign ownership.
 
 ## Renames rejected
 
-Project keys and account names/emails are immutable after first deploy. In Git-checkout builds the rename gate reads commit history and fails a rename attempt with a migration error — remove-then-add as separate reviewed commits instead. CODE_ZIP source artifacts carry no Git history, so those builds warn and skip the gate; it is not a durable last-applied-state guard. Until a durable state core exists, treat any account identity change as a manual migration you review and execute yourself.
+Original account names/emails and project/environment identity bindings are immutable. CODE_ZIP source artifacts need no Git history: checks use live CloudFormation resources, outputs and the native manifest. Disable/remove preserves the original account/OU identity for reenable; changing a name or reusing a historical email under a new key is refused. Retained physical-name changes require explicit migration rather than orphan/recreate. Never bypass the guard by deleting a generated file, changing Git HEAD or removing the native registry.
+
+## Disable/remove/reenable and interrupted assignment cleanup
+
+Inactive accounts and retained repositories, keys, buckets, pipelines and zones keep native ownership. Removing config never authorizes account closure. Dormant automation loses role trust/grants, rules are disabled, and every non-source pipeline stage has an inbound transition fence. Relevant app executions must finish first; wait and retry rather than removing credentials under running work. Reenable uses original owned resources and IDs.
+
+Identity disable deletes/waits only assignment-only stacks and preserves reusable groups/sets. An interrupted DELETE_IN_PROGRESS resumes its waiter; reenable finishes the recorded deletion before recreating assignments. No empty-resource template or inventory DeleteStack is used for cleanup. The V2 QUEUED pipeline serializes its own runs only: exclude concurrent bootstrap, phase-2, retirement, app transitions and manual permission/tag edits.
 
 ## Closing an account (90-day window)
 
@@ -42,9 +46,9 @@ Retirement reads live CloudFormation account inventory, checks the management ca
 
 Removing config never closes anything. To retire: deactivate the environment, decommission workloads/DNS/assignments, then run `pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --decommissioned --profile management`. An accepted API request reports `closure-requested`, not immediate closure; PENDING_CLOSURE reports `already-requested`, CLOSED reports `already-closed`, and SUSPENDED/unknown states are refused for inspection. Closed accounts remain in the 90-day post-closure window (reopenable via AWS Support, residual bills possible) before permanent removal. Their original inventory identity remains reserved. Management and foundation accounts are protected and always refused.
 
-## Orphaned central zone after DNS downgrade
+## Inactive central zones after DNS opt-out
 
-Central zones are `RETAIN`ed: turning `dns.createHostedZone` back off orphans the zone instead of deleting it. Copy records to the project zone, flip the registrar nameservers, verify resolution, then delete the old zone by hand in the console.
+Turning dns.createHostedZone off preserves the owned zone template/resources; it does not orphan them. ParentZoneNameservers outputs join the actual NameServers list; ParentZoneId outputs are API IDs, not nameservers. Plan record migration and registrar changes explicitly, verify DNS, and do not manually delete still-owned zones without a reviewed ownership migration.
 
 ## Interrupted AMI sharing or images disable
 
@@ -53,3 +57,14 @@ Sharing manages only recipient tuples recorded with `org-forge:sharing-owner` an
 Serialize executions for each installation. The tag journal detects some changed ownership but is not an atomic lock. Do not edit its tags or permissions while reconciliation runs. After an interruption, rerun phase 2: `pending-add` and `pending-remove` record unfinished work. Keep the markers until the corresponding permissions are repaired. Ensure there is tag capacity (50 user tags), and use unencrypted, self-owned images and snapshots in the configured home region.
 
 Missing, deregistered, or inaccessible resources can prevent automatic completion. Inspect the exact AMI/snapshot and EC2 permissions with management-approved images-account credentials. Remove missing AMIs from desired config; independent snapshot discovery can then clean up surviving, marked snapshots. If a resource or its markers cannot be read, inspect and repair it explicitly rather than deleting tags to force a green run. Authorization, pagination, ownership, or encryption failures abort reconciliation; a retry alone does not guarantee recovery.
+
+## Structural verification versus live acceptance
+
+Local contract tests and read-only native/Get/Describe service checks are separate
+evidence layers. A failed earlier phase never reports readiness success. The label
+control-plane structure verified includes an explicit unverified list: real source
+events, cross-account KMS artifacts, project deployment, runtime ECR use and AMI
+launch/use need separately authorized disposable-organization acceptance. Runtime
+pull declarations admit exact execution-role paths, but app CDK still owns caller
+IAM policies and role creation. Do not infer effective live authorization from a
+repository policy or a green local suite alone.

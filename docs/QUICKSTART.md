@@ -1,32 +1,47 @@
 # F[ORG]E — Quickstart — first install and first project
 
-Placeholders below (`example.com`, `example-org`) must all be replaced with your own values.
+Replace all example names, deliverable email addresses and domains before any
+deployment. These commands are operator instructions, not live acceptance results.
 
 ## 1. Instantiate and configure
 
+Use this template (one repository per AWS organization) or extract an archive made
+with `pnpm org-forge:package -- --output <new-path.zip>`. Packaging needs Git/zip,
+refuses dirty tracked trees and selected symlinks, and replaces local config with
+examples/placeholders; it is not a secrets scan. Initialize a Git checkout before
+bootstrap if starting from an archive.
+
 ```bash
-# Use this template on GitHub (one repo per AWS organization), clone, enter it.
-pnpm install
+pnpm install --frozen-lockfile
 cp config/organization.config.example.ts config/organization.config.ts
 ```
 
-Edit `config/organization.config.ts`: `organizationName`, `homeRegion` (single org-infra region), `accountEmail` (domain + prefix your mail provider delivers to), `billing.alertEmails` (required — budget alerts go here), foundation names, identity groups, `dns.parentDomains` (domains held for registration; `createHostedZone` stays false unless you want a bare parent zone in the `dns` account), `security`, and `projects: []` for now.
+Use Node >=22 and pinned pnpm 11.10.0. Edit organization.config.ts: organization
+slug, supported home region, deliverable accountEmail strategy, required billing
+alertEmails, foundation names, feature flags, domains and projects. For a small
+initial control plane, use `projects: []`. Enabled identity supports the built-in
+directory with exactly the example's three groups and six permission sets;
+externalIdp and unknown mappings are rejected. Disabled identity accepts unused
+empty mappings. Decimal budgets must be positive finite integer cents, sorted
+and unique. Slugs, repository names, duplicate emails/domains and region catalog
+membership validate before mutation.
 
-## 2. Static check
+## 2. Static check and manual prerequisites
 
 ```bash
 pnpm config:check
+pnpm test
+pnpm synth
 ```
 
-Fix whatever it reports (duplicate names/emails, prod without approval).
+A placeholder-root synth is an offline preview, never a deployable discovery
+result. Complete README manual steps: root MFA, Organizations ALL features,
+deliverable emails, and the Identity Center organization instance when enabled.
+Install Git and AWS CLI (CodeCommit helper), configure Git author/committer, and
+leave no unrelated staged files. Prepare management credentials and registrar
+access separately; nothing here promises anonymous CLI access.
 
-## 3. Manual console prerequisites
-
-Complete every item in `README.md` under "Manual steps": root MFA, Organizations with ALL features, deliverable emails, Identity Center organization instance, registrar steps.
-
-## 4. Dry run, then bootstrap
-
-When identity management is enabled, an IAM Identity Center organization instance must exist in the home region; absence is a preflight failure. Approval actions are assigned on org-infra: the ReleaseApprovers group carries `AWSCodePipelineApproverAccess` in the org-infra account, where the organization pipeline lives, so approve the first organization pipeline execution with those credentials — pipeline inspection and handoff use credentials for that account, not management credentials. Preflight always reads the configured home region (clients are pinned to it), regardless of your shell's `AWS_REGION`.
+## 3. Read-only preflight, then bootstrap
 
 ```bash
 aws sts get-caller-identity --profile management
@@ -34,17 +49,52 @@ pnpm org-forge:preflight -- --profile management
 pnpm org-forge:bootstrap -- --profile management
 ```
 
-Preflight is read-only. Bootstrap is resumable — re-run it after any interruption; it discovers completed phases instead of duplicating accounts, repos, or pipelines. It prints account IDs, the repo URL, the pipeline name, and remaining manual items.
+Approval actions are assigned on org-infra, where the organization pipeline lives.
+Use those authorized human credentials for approval (or separately provisioned
+operator access when identity is disabled). Preflight pins clients to homeRegion.
+Bootstrap can repair missing SSO delegation, but refuses foreign SSO delegation.
+Git seeding uses short-lived source-account credentials and a command-local AWS
+credential helper: exact current HEAD goes to remote refs/heads/main without force.
+Only the generated projection is committed; unrelated staged changes are refused.
+Serialize bootstrap with pipeline/manual mutations. Inspect failed/nonterminal
+stacks or native conflicts before retry; resumability is not unconditional recovery.
 
-## 5. First project
-
-Project build contract: a pnpm-compatible CDK application with `cdk.json`, a local `aws-cdk` v2 dev dependency, and preferably a committed `pnpm-lock.yaml`. CodeBuild uses Node 22 and pnpm 11.10.0, installs with a frozen lockfile when present, then runs local `cdk synth` and `cdk deploy`. A broken existing lockfile is an error, not grounds for an unlocked reinstall. Without a lockfile the install is not reproducible; commit one before production use. The modern CDK bootstrap execution role controls deployment permissions (the default bootstrap policy is administrative within the target account).
-
-CODE_ZIP source artifacts have no Git history. The rename gate warns and skips in those builds; it is not a durable last-applied-state guard. Treat account identity changes as manual migrations until that limitation is addressed.
+## 4. First project
 
 ```bash
 cp config/projects/example.project.ts config/projects/payments.project.ts
-# edit key, repository, environments (beta/prod/sandbox), approvals
+# edit key, repository, explicit environment emails, regions and approvals
 ```
 
-Import it in `organization.config.ts` (`projects: [payments]`), then `pnpm config:check` and push to the `organization` repo's tracking branch. The pipeline creates the OU and accounts, bootstraps them, then provisions repo access, ECR namespace, assignments, and the project pipeline. Manage the project's DNS in project CDK (zones live in the project accounts); after the project zone exists, point the registrar nameservers at it. Publish containers with `docker push` to `org-forge/<key>` in the images account (works from pipeline builds and member deploys; pulls are fenced to the same project's accounts). Consume shared AMIs by launching them in member accounts; publish a new AMI version by adding its ID to `images.amiShares` and pushing config. The sync is declarative over the whole images account: launch or snapshot grants made outside config are revoked on the next run, and retrying a failed sync converges (re-run to finish partial application). Watch the pipeline; verify with the readiness output.
+Import the project in organization.config.ts, validate and push the reviewed
+configuration. The pipeline reconciles OUs/accounts, regional toolkits, baselines,
+repositories, ECR, assignments and project pipelines from native CloudFormation
+ownership. CODE_ZIP does not skip identity safety: Git history is never authority.
+Account-only projects use `repository:false`; sandbox names cannot be beta/prod.
+
+Project apps declare local aws-cdk v2/tsx tooling as needed and should commit a
+pnpm lockfile. CodeBuild uses Node 22/pnpm 11.10.0 and frozen install when a lock
+exists; a broken lock is an error, not permission for an unlocked reinstall.
+The modern CDK bootstrap execution policy defines member deployment power (default
+bootstrap is administrative within that account).
+
+Use repository URI outputs/exported naming helpers, not a reconstructed readable
+name: configurable service names carry stable hashes. Declare per-env
+`runtimePullRoleNames: ['service-role/AppExecutionRole']` for exact runtime pulls.
+Application CDK creates that role (ECS execution role, not normally the task role)
+and grants GetAuthorizationToken on `*` plus repository-scoped pull actions.
+Build/member publishers are project-scoped; undeclared runtime roles get no grants.
+
+AMI sharing accepts only configured self-owned unencrypted images in homeRegion.
+Sharing journals managed tuples with EC2 tags; unmarked grants are preserved.
+Snapshots use the union of consumers; images disable cleans only recorded grants
+in the historical images account. Missing/unreadable resources require inspection,
+not a promise that retry always converges. See RECOVERY before editing tags.
+
+Project CDK owns project DNS. Optional central parent zones remain owned when
+inactive; use ParentZoneNameservers outputs for actual registrar nameservers,
+not zone IDs. Registrar and DNS migration steps remain manual.
+
+The final JSON distinguishes native/service structure from unverified live
+acceptance. `control-plane structure verified` does not prove real events, KMS
+artifact transfer, application deployment, runtime ECR access or AMI launch/use.

@@ -3,9 +3,8 @@ import { validateOrganizationConfig } from '../lib/config/schema.js';
 
 try {
   validateOrganizationConfig(config);
-  // TODO(plan-02): diff toStableProjects(input) against the git-HEAD config
-  // and run assertStableKeys before any deploy. Do not merge a deploy path
-  // that skips this gate: renames must fail, never synthesize replacements.
+  // Static validation only. Deployment separately checks immutable identities
+  // against native CloudFormation inventory; Git HEAD is never ownership authority.
   console.log('organization config OK');
 } catch (error) {
   console.error('organization config INVALID');

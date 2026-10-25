@@ -9,15 +9,15 @@ F[ORG]E — bootstraps a small AWS organization from config: foundation and proj
 1. Create a repo from this template (one repo per AWS organization).
 2. Fill in `config/organization.config.ts` (accounts, email, region, domains, access, projects).
 3. Do the one-time manual steps below + run `pnpm org-forge:bootstrap`.
-4. From then on, every change — new accounts, DNS, access, policies — is a config commit handled by the organization pipeline in `org-infra`. No manual account creation, ever.
+4. Normal supported changes are config commits handled by the organization pipeline in `org-infra`. Inspect partial failures and ownership conflicts before recovery; do not create replacement accounts to bypass them.
 
 ## Manual steps (console/human — cannot be automated)
 
 - **Secure the management/root account**: root MFA, recovery email, payment and contact data. Verify in the console; automation cannot do this for you.
 - **Enable AWS Organizations with ALL features** (not consolidated billing only). The bootstrap validates the feature set and refuses otherwise.
 - **Prepare unique, deliverable member-account email addresses** (e.g. `aws+org-infra@example.com` — plus-addressing only if your mail provider supports it). Do not point these at DNS this project will later own.
-- **Enable the IAM Identity Center organization instance** from the management console (AWS account access mode, not applications-only). Pick the built-in directory for solo setups or connect your identity provider. The tooling discovers the instance afterwards — it never tries to create one via API. Delegated administration of Identity Center to the org-infra account is automated by the bootstrap run (managed via code, registrar unchanged — no console delegation step), and approval actions for the organization pipeline are assigned on org-infra by config, not by hand.
-- **Domains/registrar**: register or transfer domains in the `dns` account and approve any registrar contact verification. Hosted zones live in project accounts under project CDK — after a project zone exists, update the registrar nameservers once to point at it (a nameserver change is manual by design). Set `dns.createHostedZone: true` only if you want a bare parent zone in the `dns` account instead. Read the zone nameservers from the project stack outputs (or the CentralDomainStack `ParentZone*Id` outputs when flagged). DNS migration is never automatic.
+- **Identity Center, when enabled**: enable its organization instance in the home region from the management console (AWS account access mode, built-in directory). The tooling discovers it; it does not create the instance. External IdP configuration is currently rejected. Delegated administration to org-infra is automated by bootstrap; the supported groups and permission sets must keep their documented mappings. Identity-disabled fresh installs skip identity/delegation work; approval still needs separately authorized human credentials.
+- **Domains/registrar**: approve registration/contact changes and update nameservers manually. Project zones belong to project CDK. Set `dns.createHostedZone: true` only for bare parent zones in the dns account. Use the actual project nameserver outputs or CentralDomainStack `ParentZoneNameservers*` outputs, not `ParentZoneId*` zone IDs. DNS migration is never automatic; opting out preserves native zone ownership.
 - **Run the bootstrap** from a Git checkout with Node >=22, pinned pnpm dependencies, Git, AWS CLI (including its built-in CodeCommit credential helper), and management-account CLI credentials. Configure a Git author and leave no unrelated staged changes. Bootstrap checks these prerequisites before management mutation, commits only the generated projection, and seeds the current HEAD to remote `refs/heads/main` without force-pushing. Git network calls use short-lived source-account credentials and command-local helper configuration, not the operator's management profile; no credentials are written to remote URLs or Git config.
 
 ## Quick commands
@@ -30,6 +30,7 @@ aws sts get-caller-identity --profile management
 pnpm org-forge:preflight -- --profile management   # read-only dry run, zero changes
 pnpm org-forge:bootstrap -- --profile management   # one-time control-plane bootstrap
 pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --decommissioned --profile management
+pnpm org-forge:package -- --output dist/org-forge-template.zip
 pnpm test && pnpm synth
 ```
 
@@ -58,6 +59,34 @@ from AWS as-is; check spam filters and verify receipt after first deploy).
 ## About this template
 
 Create a repo from this template to start your own organization repo (one repo per AWS organization). This is a community-maintained project built on AWS services. It is not affiliated with AWS, and it is not a replacement for AWS Control Tower — choose Control Tower if you want an AWS-managed landing zone. org-forge is for operators who want a small, native-CloudFormation, Git-driven organization with no always-on control plane.
+
+## Native ownership and verification boundaries
+
+CloudFormation is the durable ownership authority, including inactive accounts
+and retained resources. Generated files and temporary live context are disposable
+projections, never Git-HEAD ownership authority. There is no separate application-state
+backend or state bucket; normal pipeline artifact S3/KMS storage still exists.
+
+Disable/remove is not retirement. Identity disable removes managed assignments
+but preserves original groups/permission sets. Repository disable or project removal
+fences old automation while retaining repositories, artifacts and ownership for
+reenablement. Account closure requires the explicit retirement command above;
+`--decommissioned` acknowledges operator work, not an automated workload scan.
+
+The V2 QUEUED organization pipeline serializes its own runs, not manual commands.
+Exclude concurrent bootstrap, phase-2 and retirement writers. Local tests check
+contracts; `control-plane structure verified` means native definitions and
+read-only service configuration matched. Real event delivery, KMS artifact
+transfer, application deployment, runtime ECR use and AMI launch remain separate,
+explicitly authorized live acceptance tests.
+
+Packaging requires Git and `zip`, a clean tracked tree, and a new output path.
+It archives approved committed blobs, excludes local config/generated IDs,
+custom projects, dependency/state trees and hidden credentials, and inserts safe
+example/default/placeholder configuration. Selected symlinks are rejected. This
+path sanitation is **not a secrets/security certification of arbitrary source
+text**; review anything you publish.
+
 ## Runtime ECR access
 
 Declare exact per-environment `runtimePullRoleNames` (for example,

@@ -1,31 +1,86 @@
 # F[ORG]E — Architecture
 
-## Account map
+## Account map and native authority
 
-- **Management** (your original account): CloudFormation state only — OUs, accounts, SCPs, two deployment roles, the Identity Center instance. No pipelines, repos, buckets, or workloads. No CDK toolkit.
-- **org-infra**: the automation account. Organization CodePipeline/CodeBuild, artifact S3/KMS, delegated Identity Center administration, project pipelines, account initialization.
-- **source**: all CodeCommit repos (`organization` + apps) and Git access roles.
-- **dns**: domain registration holder. No hosted zones by default; opt-in bare parent zones via `dns.createHostedZone`. Project zones live in project accounts under project CDK.
-- **images**: per-project ECR namespaces (`org-forge/<project>`, immutable tags) with push fenced to that project's pipeline/member roles and pull fenced to its env accounts, plus AMI shares (`images.amiShares`) granting launch rights to project env accounts.
-- **Project accounts** (`<project>-beta/prod/sandbox`): app stacks; DNS zones owned by project CDK.
+- **Management**: toolkit/asset-free CloudFormation-owned OUs, accounts, policies,
+  budgets and management-owned permission set resources. No workload buckets,
+  Lambdas, pipelines or CDKToolkit.
+- **org-infra**: organization/project pipelines, CodeBuild, artifact S3/KMS,
+  delegated Identity Center resources and member initialization.
+- **source**: organization/application CodeCommit repositories and exact-role-fenced
+  Git read roles; EventBridge forwards pushes to org-infra.
+- **dns**: optional retained bare parent zones (`createHostedZone`); project CDK
+  owns project zones and registrar changes remain manual.
+- **images**: retained immutable ECR repositories plus ownership-tagged AMI sharing.
+- **Project accounts**: beta/prod/named sandbox application stacks. Home-region
+  member baselines and CDKToolkit in every enabled region support deployment.
 
-## GitOps loop
+CloudFormation is the durable ownership authority, including inactive resources.
+The implicit root OrgForgeBootstrapStack records original account identities,
+child/target coordinates and pending/owned/deleting execution intent. Every
+checkpoint changes an actual Applications OU revision tag; metadata-only updates
+are not assumed durable. Native resources, physical IDs, outputs, installation
+tags and stack health must agree. There is no separate application-state backend,
+state bucket, DynamoDB table or aggregate last-success checkpoint. Pipeline
+artifact buckets/keys are ordinary artifact storage, not an application-state API.
 
-Every commit to the `organization` repo's tracking branch runs: Source → Validate (checks + synth) → Approval → Deploy (`bin/phase2.ts`: stable gate → management topology → rediscover IDs → init accounts → member deploys → readiness verify). The management account is deployed via short-lived assumed roles; member accounts via `cdk deploy` with assumed envs. `organization.generated.ts` is rewritten from live AWS outputs on every run — never hand-edited.
+Generated config and temporary live context are disposable discovery projections.
+CODE_ZIP has no Git history and needs none for ownership. Missing/foreign owned
+stacks and conflicting writers fail closed; source IDs never authorize adoption.
 
-## Trust model
+## GitOps and lifecycle
 
-Human access (Identity Center groups/permission sets) and machine roles (pipeline/deploy roles) are strictly separate; prod deploys only via approved pipelines. Identity Center permission sets are management-owned permission set resources: the `OrganizationAdmin` set is created and owned by the management account (deployed as the ownership stage of the topology) and delegated org-infra consumes the owned ARNs for its assignments — delegated administration never re-materializes member-side set resources. Management deployment roles start trusting the management account and are narrowed to the exact org-infra build role after the pipeline exists. Project DNS is managed entirely by project CDK in project accounts. The images account trusts exactly the pipeline/member roles of each project for its ECR repos and shares AMIs with project env accounts per `images.amiShares` (unencrypted AMIs only — encrypted snapshots cannot cross accounts without KMS grants). Account initialization CDK-bootstraps every enabled region (the home region plus each project env's `deployRegions`); the baseline stack itself deploys once, in the home region. The baseline SCP denies member self-leave/self-close; `FullAWSAccess` stays attached. When the baseline is adopted from an AWS-managed policy, tiered S3/GPU denies are skipped with a warning (adopt mode owns the baseline only), and the adopted content is verified to deny leave/self-close before any topology change.
+Source → Validate → Approval → Deploy consumes one SourceOutput revision.
+Validate checks config and a bootstrap/control-plane synth. Deploy reloads native
+ownership, reconciles management topology, decodes owned identity ARNs, then
+applies dependency-ordered target actions with per-stack checkpoints. CodeBuild
+source/artifacts are explicitly CODEPIPELINE. Service readers check actual target
+account and region, not output counts. Bootstrap journals toolkits and source,
+seeds exact HEAD to remote main, then deploys the organization pipeline and narrows
+management trust. Pipeline runs never commit generated files.
 
-## Deployment selection and concurrency
+Identity-disabled fresh installs create no identity resources. Disabling after
+use deletes/waits only the two assignment-only stacks; original reusable groups
+and permission sets remain owned for reenable. OrganizationAdmin is the
+management-owned permission set; delegated org-infra consumes the owned ARNs and
+owns only member-only sets. Assignment IDs derive from stable tuples.
 
-The deployment manifest separates active targets from retained native inventory and records account, region, stack and explicit lifecycle action. Account-only projects (`repository:false`) and projects with no enabled/discovered environments receive no application source/read-role/pipeline targets. Identity-disabled fresh installs receive no identity targets. Billing and regional toolkit initialization are explicit targets, not inferred from output counts.
+`repository:false` and projects without enabled/discovered environments get no app
+source/read role/pipeline. Removing or disabling a used target fences automation:
+rules disabled, all inbound non-source stages disabled, automation trust/policies
+denied, old ECR grants removed. Retained repositories/buckets/keys/zones and
+original account inventory remain owned, not orphaned. Relevant running app
+executions block these transitions. Reenable restores owned resources rather
+than recreating retained physical names. Closure is explicit retirement only.
 
-The organization pipeline is V2 with QUEUED execution, so its own mutation executions run in order. Validate and Deploy consume the same SourceOutput revision with a separate manual approval stage; their CodeBuild projects explicitly use CodePipeline source/artifacts. This is not a distributed lock: operators must exclude concurrent bootstrap, phase-2, retirement or other manual mutations. CloudFormation still serializes only one stack at a time, and failed multi-stack work is partially applied rather than one organization-wide transaction.
+## Trust, concurrency and evidence
+
+Initial management trust is canonical bootstrap trust. Existing narrowed trust
+is preserved on reruns; final handoff uses org-infra account principal plus exact
+OrgForgeDeployBuildRole PrincipalArn. Project baselines require explicit project
+identity and exact build roles; foundation mode uses only the organization deploy
+build role. Human Identity Center access and machine trust are separate.
+
+Source and artifact policies use existing-account principals and exact role ARN
+conditions. Artifact stores use full key ARNs; source identity policies use exact
+kms:ResourceAliases, never RequestAlias. ECR admits exact project build/member
+publishers and declared runtime pull role paths. Application CDK creates runtime
+roles and caller-side ECR policies; repository admission is only the other side.
+
+The organization pipeline is V2/QUEUED. This is not a distributed lock: exclude
+concurrent manual bootstrap, phase-2, retirement and permission/tag writers.
+Fingerprint checks catch some conflicts; multi-stack changes can be partially
+applied and must recover from the native journal, not an assumed transaction.
+
+Evidence layers are local contract tests, deployed read-only structural checks,
+and separately authorized live acceptance. The CLI label
+`control-plane structure verified` does not certify event delivery, KMS artifact transfer, project deploys,
+runtime ECR push/pull or AMI launch/use. Its JSON always lists unverified acceptance.
+
 ## Cost discipline
 
-Pipeline execution trusts exact CodeBuild roles, not CodePipeline service roles: the organization deploy build assumes `OrgForgeDeploymentRole` directly; project builds assume their member deploy role, which uses only that account's CDK bootstrap roles for deployment. Cross-account source actions need artifact bucket policies and KMS key permissions on both sides. The management account still has no CDKToolkit.
-
-`deny-unencrypted-s3-uploads` is explicitly opt-in via `security.extraScps`, not a default encryption control. The GPU deny remains independently opt-in. Do not enable the S3 header deny until canary tests establish compatibility with AWS service writers.
-
-Small by default: no NAT gateways, VPC endpoints, databases, compute, Config, GuardDuty, Security Hub, or CloudTrail unless you opt in. This repo creates no Route 53 zones unless `dns.createHostedZone` is set; project zones live and bill in project accounts.
+No NAT, databases, compute, Config, GuardDuty, Security Hub or CloudTrail is
+enabled here by default. Budgets email subscribers directly. Route 53, pipeline
+execution, artifacts, KMS and ECR incur normal service charges. The optional S3
+encryption-header deny is default-off: bucket-default encryption alone does not
+satisfy it. Canary-test CDK assets and AWS service writers before enabling it.

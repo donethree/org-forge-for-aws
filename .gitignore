@@ -4,3 +4,4 @@ dist/
 .env*
 .superpowers/
 .DS_Store
+/org-forge-template*.zip

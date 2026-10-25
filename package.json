@@ -22,6 +22,7 @@
     "org-forge:retire-account": "tsx bin/retire-account.ts",
     "config:check": "tsx scripts/check-config.ts",
     "org-forge:preflight": "tsx bin/preflight.ts",
+    "org-forge:package": "tsx scripts/package-template.ts",
     "synth": "cdk synth",
     "test": "vitest run"
   },

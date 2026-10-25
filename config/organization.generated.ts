@@ -1,8 +1,8 @@
 import type { GeneratedConfig } from '../lib/config/generate.js';
 
-// GENERATED FILE — machine-written by bootstrap/discovery. Committed for now
-// (spec decision); regenerate from AWS, never hand-edit. Empty strings mean
-// undiscovered; downstream synth requires a complete file.
+// Disposable discovery projection, never ownership authority. Bootstrap may seed
+// these hints; CODE_ZIP runs reconstruct ownership from native CloudFormation.
+// Empty strings mean undiscovered. Never hand-edit physical account IDs.
 const generated = {
   managementAccountId: '',
   organizationId: '',
