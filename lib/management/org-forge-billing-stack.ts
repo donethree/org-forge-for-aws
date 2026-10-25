@@ -2,6 +2,13 @@ import * as cdk from 'aws-cdk-lib';
 import * as budgets from 'aws-cdk-lib/aws-budgets';
 import { Construct } from 'constructs';
 import { managementSynthesizer } from './management-synthesizer.js';
+import { budgetCents } from '../config/schema.js';
+import { boundedName } from '../config/names.js';
+import { z } from 'zod';
+
+export function budgetLogicalId(amount: number): string {
+  return boundedName('MonthlyBudget', [String(budgetCents(amount))], 200, 'logical');
+}
 
 export interface OrgForgeBillingStackProps extends cdk.StackProps {
   alertEmails: string[];
@@ -21,10 +28,13 @@ export class OrgForgeBillingStack extends cdk.Stack {
     if (props.alertEmails.length === 0) {
       throw new Error('at least one billing alert email is required: budgets without subscribers notify no one');
     }
-    props.thresholdsUsd.forEach((limit, index) => {
-      new budgets.CfnBudget(this, `MonthlyBudget${index}`, {
+    const cents = props.thresholdsUsd.map(budgetCents);
+    if (new Set(cents).size !== cents.length) throw new Error('duplicate billing threshold');
+    z.array(z.string().email()).parse(props.alertEmails);
+    props.thresholdsUsd.forEach((limit) => {
+      new budgets.CfnBudget(this, budgetLogicalId(limit), {
         budget: {
-          budgetName: `OrgForgeMonthly${limit}Usd`,
+          budgetName: boundedName('OrgForgeMonthly', [String(budgetCents(limit)), 'Cents'], 100, 'stage'),
           budgetType: 'COST',
           timeUnit: 'MONTHLY',
           budgetLimit: { amount: limit, unit: 'USD' },

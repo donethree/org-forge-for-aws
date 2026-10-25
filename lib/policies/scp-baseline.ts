@@ -1,4 +1,24 @@
 import { ListPoliciesCommand, type OrganizationsClient } from '@aws-sdk/client-organizations';
+import type { InventorySnapshot } from '../inventory/types.js';
+
+export function resolveScpBaseline(policies: { Name?: string; Id?: string }[], inventory: InventorySnapshot): { strategy: 'adopt' | 'create'; policyId?: string } {
+  const own = policies.filter((p) => p.Name === OUR_BASELINE_POLICY_NAME);
+  const stack = inventory.stacks.OrgForgePoliciesStack;
+  const resources = Object.entries(stack?.template.Resources ?? {}).filter(([, r]) => r.Type === 'AWS::Organizations::Policy' && r.Properties?.Name === OUR_BASELINE_POLICY_NAME);
+  if (own.length || resources.length) {
+    const installation = inventory.manifest.installation;
+    const arn = stack?.stackId.split(':');
+    if (own.length !== 1 || !own[0].Id || resources.length !== 1 || !stack || !inventory.manifest.stacks.OrgForgePoliciesStack ||
+        stack.stackName !== 'OrgForgePoliciesStack' || arn?.[3] !== installation.homeRegion || arn?.[4] !== installation.managementAccountId ||
+        stack.tags['org-forge:installation'] !== installation.installationId || !['CREATE_COMPLETE', 'UPDATE_COMPLETE', 'IMPORT_COMPLETE'].includes(stack.status) ||
+        stack.physicalIds[resources[0][0]] !== own[0].Id) throw new Error('ambiguous or missing SCP native ownership: inspect the same-name baseline policy before any mutation');
+    return { strategy: 'create' };
+  }
+  const strategy = decideScpStrategy(policies.map((p) => p.Name ?? ''));
+  const policyId = findAdoptedPolicyId(policies);
+  if (strategy === 'adopt' && !policyId) throw new Error('external baseline is missing its policy ID');
+  return { strategy, ...(strategy === 'adopt' ? { policyId } : {}) };
+}
 
 /** Baseline root SCP: member accounts cannot leave the org or close themselves. */
 export const BASELINE_LEAVE_CLOSE_SCP = {

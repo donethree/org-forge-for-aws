@@ -1,6 +1,8 @@
 import * as cdk from 'aws-cdk-lib';
 import * as route53 from 'aws-cdk-lib/aws-route53';
 import { Construct } from 'constructs';
+import { boundedName } from '../config/names.js';
+import { canonicalDomain } from '../config/schema.js';
 
 export interface CentralDomainStackProps extends cdk.StackProps {
   parentDomains: string[];
@@ -8,16 +10,12 @@ export interface CentralDomainStackProps extends cdk.StackProps {
 
 export const CENTRAL_DOMAIN_STACK = 'CentralDomainStack';
 
-const stableId = (value: string) =>
-  value
-    .split(/[^a-zA-Z0-9]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
-
-/** Output key for a parent zone ID (lets operators wire registrar NS by hand). */
+/** Zone ID is for API references, not registrar nameserver configuration. */
 export function parentZoneOutputKey(domain: string): string {
-  return `ParentZone${stableId(domain)}Id`;
+  return boundedName('ParentZoneId', [canonicalDomain(domain)], 255, 'logical');
+}
+export function parentZoneNameserversOutputKey(domain: string): string {
+  return boundedName('ParentZoneNameservers', [canonicalDomain(domain)], 255, 'logical');
 }
 
 /**
@@ -28,10 +26,13 @@ export function parentZoneOutputKey(domain: string): string {
 export class CentralDomainStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: CentralDomainStackProps) {
     super(scope, id, props);
-    for (const domain of props.parentDomains) {
-      const zone = new route53.PublicHostedZone(this, `ParentZone${stableId(domain)}`, { zoneName: domain });
+    const domains = props.parentDomains.map(canonicalDomain);
+    if (new Set(domains).size !== domains.length) throw new Error('duplicate canonical DNS domain');
+    for (const domain of domains) {
+      const zone = new route53.PublicHostedZone(this, boundedName('ParentZone', [domain], 200, 'logical'), { zoneName: domain });
       (zone.node.defaultChild as route53.CfnHostedZone).applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
       new cdk.CfnOutput(this, parentZoneOutputKey(domain), { value: zone.hostedZoneId });
+      new cdk.CfnOutput(this, parentZoneNameserversOutputKey(domain), { value: cdk.Fn.join(',', zone.hostedZoneNameServers!) });
     }
   }
 }

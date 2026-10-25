@@ -3,6 +3,9 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { expect, test } from 'vitest';
 import { OrgForgePoliciesStack } from '../lib/management/org-forge-policies-stack.js';
 import { tieredScpWarning } from '../lib/policies/scp-content.js';
+import { resolveScpBaseline } from '../lib/policies/scp-baseline.js';
+import { nativeContext } from './fixtures/native-context.js';
+import type { CfnTemplate } from '../lib/inventory/types.js';
 
 function synth(props: Record<string, unknown>) {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
@@ -74,4 +77,17 @@ test('adopt mode creates no policy', () => {
 
 test('adopt without policy ID fails', () => {
   expect(() => synth({ baselineStrategy: 'adopt' })).toThrow(/baselinePolicyId/i);
+});
+
+test('a same-name SCP is never adopted or recreated without its matching native physical ownership', () => {
+  const { context } = nativeContext();
+  const policies = [{ Id: 'p-own', Name: 'OrgForgeBaselineLeaveClose' }, { Id: 'p-external', Name: 'ExternalBaseline' }];
+  expect(() => resolveScpBaseline(policies, context.inventory)).toThrow(/ownership|ambiguous/i);
+  context.inventory.stacks.OrgForgePoliciesStack = { ...structuredClone(context.inventory.stacks.OrgForgeBootstrapStack), stackName: 'OrgForgePoliciesStack',
+    stackId: 'arn:aws:cloudformation:us-west-2:111111111111:stack/OrgForgePoliciesStack/native', template: synth({}).toJSON() as CfnTemplate, physicalIds: { BaselineLeaveClose: 'p-other' } };
+  context.inventory.manifest.stacks.OrgForgePoliciesStack = { state: 'owned', accountKeys: [] };
+  expect(() => resolveScpBaseline(policies, context.inventory)).toThrow(/ownership|ambiguous/i);
+  context.inventory.stacks.OrgForgePoliciesStack.physicalIds.BaselineLeaveClose = 'p-own';
+  expect(resolveScpBaseline(policies, context.inventory)).toEqual({ strategy: 'create' });
+  expect(() => resolveScpBaseline([policies[1]], context.inventory)).toThrow(/ownership|missing/i);
 });

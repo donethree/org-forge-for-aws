@@ -1,7 +1,7 @@
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { expect, test } from 'vitest';
-import { CentralDomainStack } from '../lib/dns/central-domain-stack.js';
+import { CentralDomainStack, parentZoneOutputKey } from '../lib/dns/central-domain-stack.js';
 
 function synth(props: Record<string, unknown>) {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
@@ -19,7 +19,7 @@ test('bare parent zones retained with ID outputs', () => {
   expect(zones).toHaveLength(1);
   expect(zones[0].DeletionPolicy).toBe('Retain');
   expect(zones[0].Properties.Name).toBe('example.com.');
-  t.hasOutput('ParentZoneExampleComId', {});
+  t.hasOutput(parentZoneOutputKey('example.com'), {});
 });
 
 test('no roles, policies, or records', () => {
@@ -28,8 +28,8 @@ test('no roles, policies, or records', () => {
   expect(Object.keys(t.findResources('AWS::IAM::Policy'))).toHaveLength(0);
   expect(Object.keys(t.findResources('AWS::Route53::RecordSet'))).toHaveLength(0);
   expect(Object.values(t.findResources('AWS::Route53::HostedZone'))).toHaveLength(2);
-  t.hasOutput('ParentZoneExampleComId', {});
-  t.hasOutput('ParentZoneExampleNetId', {});
+  t.hasOutput(parentZoneOutputKey('example.com'), {});
+  t.hasOutput(parentZoneOutputKey('example.net'), {});
 });
 
 test('delegation capability removed', () => {

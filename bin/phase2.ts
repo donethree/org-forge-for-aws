@@ -25,7 +25,7 @@ import { createDeploymentAdapter } from '../lib/pipeline/deployment-adapter.js';
 import { verifyManifestStacks } from '../lib/pipeline/verify.js';
 import { listPolicyTargets } from '../lib/access/deploy-access.js';
 import { deploymentRoleArn, pipelineCredentials } from '../lib/pipeline/deploy-auth.js';
-import { decideScpStrategy, findAdoptedPolicyId, listOrganizationPolicies } from '../lib/policies/scp-baseline.js';
+import { resolveScpBaseline, listOrganizationPolicies } from '../lib/policies/scp-baseline.js';
 import { OrgForgePoliciesStack } from '../lib/management/org-forge-policies-stack.js';
 import { tieredScpWarning } from '../lib/policies/scp-content.js';
 import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
@@ -89,9 +89,8 @@ async function main() {
       return { cfn: new CloudFormationClient({ region: targetRegion, credentials }), codepipeline: new CodePipelineClient({ region: targetRegion, credentials }), env };
     },
   });
-  const listed = await listOrganizationPolicies(orgs); const strategy = decideScpStrategy(listed.map((p) => p.Name ?? ''));
+  const listed = await listOrganizationPolicies(orgs); const { strategy, policyId: adoptedId } = resolveScpBaseline(listed, initial);
   const warning = tieredScpWarning(strategy, config.security.scpGuardrails); if (warning) console.warn(`warning: ${warning}`);
-  const adoptedId = findAdoptedPolicyId(listed);
   if (strategy === 'adopt' && !adoptedId) throw new Error('adopt strategy has no policy ID: inspect organization policies');
   const app = new App({ outdir: join(dir, 'management'), context: { '@aws-cdk/core:versionReporting': false } });
   const policies = new OrgForgePoliciesStack(app, 'OrgForgePoliciesStack', { rootId: previous.rootId, baselineStrategy: strategy,
