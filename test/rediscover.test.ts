@@ -45,7 +45,7 @@ function baseInput(): {
     topologyOutputs: {
       OrgForgeBootstrapStack: BOOTSTRAP_OUTPUTS,
       OrgForgeFoundationStack: FOUNDATION_OUTPUTS,
-      OrgForgeProjectExampleStack: projectOutputs(),
+      OrgForgeProjectExampleStackd22fb40b7faf: projectOutputs(),
     },
     organizationId: 'o-x',
     rootId: 'r-x',
@@ -85,7 +85,7 @@ test('falls back to previous bootstrap values when undeployed stacks omit them',
   const input = baseInput();
   input.topologyOutputs = {
     OrgForgeFoundationStack: FOUNDATION_OUTPUTS,
-    OrgForgeProjectExampleStack: projectOutputs(),
+    OrgForgeProjectExampleStackd22fb40b7faf: projectOutputs(),
   };
   const g = rediscoverGenerated(input);
   expect(g.ouIds).toEqual({ infrastructure: 'ou-old-infra', applications: 'ou-old-apps' });

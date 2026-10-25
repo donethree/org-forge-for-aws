@@ -52,7 +52,7 @@ test('dormant app pipeline retains all stages/artifacts but disables every non-s
   const t = target('OrgForgeProjectPipelinePayments', 'pipeline', 'deactivate');
   const next = reconcileTargets({ manifest: manifest(t), previousTemplates: { [t.key]: previous }, freshTemplates: {} })[0].template!;
   const pipeline = Object.values(next.Resources).find((r) => r.Type === 'AWS::CodePipeline::Pipeline')!;
-  expect((pipeline.Properties!.DisableInboundStageTransitions as any[]).map((s) => s.StageName)).toEqual(['Beta', 'Approval', 'ProdUsWest2', 'ProdEuWest1']);
+  expect((pipeline.Properties!.DisableInboundStageTransitions as any[]).map((s) => s.StageName)).toEqual(['deploy-beta-us-west-2-5159b603a8fc', 'Approval', 'deploy-prod-us-west-2-fc7591785720', 'deploy-prod-eu-west-1-07d2ea3631aa']);
   expect(pipeline.Properties!.Stages).toEqual(Object.values(previous.Resources).find((r) => r.Type === 'AWS::CodePipeline::Pipeline')!.Properties!.Stages);
   for (const [id, resource] of Object.entries(previous.Resources)) if (['AWS::KMS::Key', 'AWS::S3::Bucket'].includes(resource.Type)) expect(next.Resources[id]).toEqual(resource);
   for (const resource of Object.values(next.Resources)) {
@@ -73,10 +73,10 @@ test('removing one source project preserves its retained repo and denies its rea
   const next = reconcileTargets({ manifest: manifest(t), previousTemplates: { [t.key]: old }, freshTemplates: { [t.key]: fresh } })[0].template!;
   const retained = Object.values(next.Resources).filter((r) => r.Type === 'AWS::CodeCommit::Repository');
   expect(retained).toHaveLength(2);
-  const dormantRole = Object.values(next.Resources).find((r) => r.Properties?.RoleName === 'AppGitReadRoleAnalytics')!;
+  const dormantRole = Object.values(next.Resources).find((r) => r.Properties?.RoleName === 'AppGitReadRoleAnalytics39dd7b9352f9')!;
   expect(JSON.stringify(dormantRole.Properties!.AssumeRolePolicyDocument)).toContain('Deny');
-  expect(next.Resources.PushRuleAnalytics.Properties!.State).toBe('DISABLED');
-  const activeId = Object.keys(fresh.Resources).find((id) => fresh.Resources[id].Properties?.RoleName === 'AppGitReadRolePayments')!;
+  expect(next.Resources.PushRuleAnalytics84506bd0039b.Properties!.State).toBe('DISABLED');
+  const activeId = Object.keys(fresh.Resources).find((id) => fresh.Resources[id].Properties?.RoleName === 'AppGitReadRolePayments794376618c84')!;
   expect(next.Resources[activeId]).toEqual(fresh.Resources[activeId]);
 });
 
@@ -88,7 +88,7 @@ test('inactive ECR repos remain owned but lose obsolete repository grants', () =
   const t = target('ImagesStack', 'images');
   const next = reconcileTargets({ manifest: manifest(t), previousTemplates: { [t.key]: old }, freshTemplates: { [t.key]: fresh } })[0].template!;
   expect(Object.values(next.Resources).filter((r) => r.Type === 'AWS::ECR::Repository')).toHaveLength(2);
-  const dormant = Object.values(next.Resources).find((r) => r.Properties?.RepositoryName === 'org-forge/analytics')!;
+  const dormant = Object.values(next.Resources).find((r) => r.Properties?.RepositoryName === 'org-forge/analytics-beb4ea28786d')!;
   expect(dormant.Properties!.RepositoryPolicyText).toBeUndefined();
 });
 

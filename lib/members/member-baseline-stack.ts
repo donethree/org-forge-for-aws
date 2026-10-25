@@ -1,6 +1,7 @@
 import * as cdk from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
+import { projectEcrRepositoryName } from '../config/names.js';
 
 export interface MemberBaselineStackProps extends cdk.StackProps {
   orgInfraAccountId: string;
@@ -59,7 +60,7 @@ export class MemberBaselineStack extends cdk.Stack {
     // `-c projectKey=<key>` (per-project `cdk deploy`) alongside images props.
     // Offline synth and foundation accounts get no ECR grants.
     if (projectKey && props.imagesAccountId && props.imagesRegion) {
-      const repoArn = `arn:aws:ecr:${props.imagesRegion}:${props.imagesAccountId}:repository/org-forge/${projectKey}`;
+      const repoArn = `arn:aws:ecr:${props.imagesRegion}:${props.imagesAccountId}:repository/${projectEcrRepositoryName(projectKey)}`;
       deploy.addToPolicy(
         new iam.PolicyStatement({
           actions: [

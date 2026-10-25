@@ -54,7 +54,7 @@ export function buildDeploymentManifest(input: { config: OrganizationConfig; con
   const installation = inventory.manifest.installation;
   const targets: DeploymentTarget[] = [];
   const inventoryStacks = new Set([ROOT_INVENTORY_STACK, ...Object.values(inventory.accounts).map((a) => a.stackName),
-    ...config.projects.map((p) => projectStackName(p.key)),
+    ...config.projects.map((p) => Object.values(inventory.accounts).find((a) => a.projectKey === p.key)?.stackName ?? projectStackName(p.key)),
     ...(config.foundation.dns.enabled || config.foundation.images.enabled ? ['OrgForgeFoundationStack'] : [])]);
   for (const stack of inventoryStacks) targets.push(target('management', installation.managementAccountId, config.homeRegion, stack, 'inventory'));
   targets.push(target('management', installation.managementAccountId, config.homeRegion, 'OrgForgePoliciesStack', 'policy'),

@@ -1,4 +1,26 @@
 import { z } from 'zod';
+import { SUPPORTED_REGIONS } from './supported-regions.js';
+import { appGitReadRoleName, organizationArtifactBucketName, projectArtifactBucketName, projectBuildRoleName, projectPipelineRoleName } from './names.js';
+
+export function canonicalDomain(value: string): string {
+  const domain = value.toLowerCase().replace(/\.$/, '');
+  const labels = domain.split('.');
+  if (domain.length > 253 || labels.length < 2 || labels.some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) throw new Error('invalid DNS domain');
+  return domain;
+}
+const domainSchema = z.string().transform((value, ctx) => {
+  try { return canonicalDomain(value); } catch { ctx.addIssue({ code: 'custom', message: 'invalid DNS domain' }); return z.NEVER; }
+});
+const regionSchema = z.string().refine((region) => SUPPORTED_REGIONS.has(region), 'unsupported commercial region: update the committed supported-region catalog after validating service support');
+const slug = z.string().max(40).regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/, 'expected a letter-led single-hyphen-separated lowercase slug');
+const repositorySchema = z.string().min(1).max(100).regex(/^[A-Za-z0-9_.-]+$/).refine((name) =>
+  name.toLowerCase() !== 'organization' && !/\.git$/i.test(name) && !/^\.{1,2}$/.test(name), 'reserved or unsupported CodeCommit repository name');
+export function budgetCents(amount: number): number {
+  const cents = Math.round(amount * 100);
+  if (!Number.isFinite(amount) || amount <= 0 || !/^\d+(?:\.\d{1,2})?$/.test(String(amount)) || !Number.isSafeInteger(cents)) throw new Error('budget must be positive, finite, safely representable integer cents with at most two decimal places');
+  return cents;
+}
+const budgetSchema = z.number().refine((value) => { try { budgetCents(value); return true; } catch { return false; } }, 'budget must be finite positive integer cents (at most two decimals, safely representable)');
 
 /**
  * Foundation account emails are derived from the declared strategy — the
@@ -10,19 +32,6 @@ export function foundationEmail(accountEmail: { domain: string; localPartPrefix:
   return `${accountEmail.localPartPrefix}+${accountName}@${accountEmail.domain}`;
 }
 
-/**
- * Stack-naming pascal shape for a project key — the same transform stack
- * names use (`OrgForgeProjectPipelineMyApp`), so two keys that normalize to
- * one name would collide on a single stack and must be rejected up front.
- */
-export function pascalProjectKey(key: string): string {
-  return key
-    .split(/[^a-zA-Z0-9]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
-}
-
 const envSchema = z
   .object({
     accountName: z.string().min(1).max(50),
@@ -30,16 +39,16 @@ const envSchema = z
     // Explicit literal per env. The forge never auto-generates addresses:
     // plus-addressing support varies by mail provider (spec §19.1).
     email: z.string().email(),
-    deployRegions: z.array(z.string().min(1)).optional(),
+    deployRegions: z.array(regionSchema).refine((regions) => new Set(regions).size === regions.length, 'duplicate deploy region').optional(),
   })
   .strict();
 
-const sandboxEnvSchema = envSchema.extend({ name: z.string().min(1) }).strict();
+const sandboxEnvSchema = envSchema.extend({ name: slug.refine((name) => !['beta', 'prod'].includes(name), 'sandbox name beta/prod is reserved') }).strict();
 
 export const ProjectConfig = z
   .object({
-    key: z.string().regex(/^[a-z0-9-]+$/),
-    repository: z.union([z.string().min(1).max(100), z.literal(false)]),
+    key: slug,
+    repository: z.union([repositorySchema, z.literal(false)]),
     environments: z
       .object({
         beta: envSchema.optional(),
@@ -49,7 +58,10 @@ export const ProjectConfig = z
       .strict(),
     pipeline: z.object({ requireProductionApproval: z.boolean() }).strict(),
   })
-  .strict();
+  .strict().superRefine((project, ctx) => {
+    const keys = (project.environments.sandbox ?? []).map((s) => s.name);
+    if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', message: 'duplicate sandbox name' });
+  });
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 
 export const AmiShare = z
@@ -68,9 +80,9 @@ export const OrganizationConfig = z
     // or separator-heavy values are rejected at the door, not mid-deploy.
     organizationName: z
       .string()
-      .regex(/^[a-z][a-z0-9-]{1,40}$/, 'organizationName must be 2-41 chars: lowercase letters, digits and hyphens, starting with a letter'),
-    homeRegion: z.string().min(1),
-    accountEmail: z.object({ domain: z.string().min(1), localPartPrefix: z.string().min(1) }).strict(),
+      .min(2).max(41).regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/, 'organizationName must be a 2-41 character letter-led single-hyphen-separated lowercase slug'),
+    homeRegion: regionSchema,
+    accountEmail: z.object({ domain: domainSchema, localPartPrefix: z.string().min(1) }).strict(),
     foundation: z
       .object({
         orgInfra: z.object({ accountName: z.string().min(1).max(50) }).strict(),
@@ -87,15 +99,15 @@ export const OrganizationConfig = z
         identitySource: z.enum(['identity-center-directory']),
         groups: z.array(z.string().min(1)),
         permissionSets: z.record(
-          z.object({ sessionHours: z.number().positive(), policies: z.array(z.string().min(1)) }).strict(),
+          z.object({ sessionHours: z.number().int().min(1).max(12), policies: z.array(z.string().min(1)) }).strict(),
         ),
         delegatedAdminAccount: z.string().min(1),
-        externalIdp: z.unknown().optional(),
+        externalIdp: z.never().optional(),
       })
       .strict(),
     dns: z
       .object({
-        parentDomains: z.array(z.string().min(1)),
+        parentDomains: z.array(domainSchema).refine((domains) => new Set(domains).size === domains.length, 'duplicate canonical DNS domain'),
         /** Opt-in bare parent zones in the dns account; default off (project CDK owns DNS). */
         createHostedZone: z.boolean().default(false),
       })
@@ -112,7 +124,7 @@ export const OrganizationConfig = z
       .object({
         alertEmails: z.array(z.string().email()).min(1),
         monthlyThresholdsUsd: z
-          .array(z.number().positive())
+          .array(budgetSchema).min(1)
           .default([1, 10, 25])
           .refine((thresholds) => thresholds.every((value, index) => index === 0 || thresholds[index - 1] < value), {
             message: 'monthlyThresholdsUsd must arrive sorted ascending',
@@ -127,22 +139,13 @@ export const OrganizationConfig = z
     if (new Set(keys).size !== keys.length) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'duplicate project key' });
     }
-    // Pipeline stack names derive from the pascal shape of the key; two keys
-    // sharing one shape would deploy over the same stack. Reject the pair.
-    const shapeOwners = new Map<string, string[]>();
-    for (const key of keys) {
-      const shape = pascalProjectKey(key);
-      shapeOwners.set(shape, [...(shapeOwners.get(shape) ?? []), key]);
+    if (cfg.identity.enabled) {
+      const requiredGroups = ['OrgAdmins', 'Developers', 'ReleaseApprovers'];
+      const requiredSets = ['OrganizationAdmin', 'PlatformOperator', 'CodeCommitDeveloper', 'SandboxDeveloper', 'EnvironmentReadOnly', 'ReleaseApprover'];
+      if (cfg.identity.groups.length !== requiredGroups.length || requiredGroups.some((g) => !cfg.identity.groups.includes(g))) ctx.addIssue({ code: 'custom', message: 'enabled identity requires exactly OrgAdmins, Developers and ReleaseApprovers groups' });
+      if (Object.keys(cfg.identity.permissionSets).length !== requiredSets.length || requiredSets.some((set) => !cfg.identity.permissionSets[set])) ctx.addIssue({ code: 'custom', message: 'enabled identity requires exactly the six supported permission sets' });
     }
-    for (const [shape, owners] of shapeOwners) {
-      if (owners.length > 1) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: `project keys ${owners.map((k) => `'${k}'`).join(' and ')} collide in stack naming (both normalize to '${shape}'): choose keys with different alphanumeric shapes`,
-        });
-      }
-    }
-    if (cfg.identity.delegatedAdminAccount !== cfg.foundation.orgInfra.accountName) {
+    if (cfg.identity.enabled && cfg.identity.delegatedAdminAccount !== cfg.foundation.orgInfra.accountName) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: `delegatedAdminAccount must be the org-infra account ('${cfg.foundation.orgInfra.accountName}'): other delegated admins are unsupported`,
@@ -187,7 +190,7 @@ export const OrganizationConfig = z
     if (new Set(names).size !== names.length) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'duplicate account name' });
     }
-    if (new Set(emails).size !== emails.length) {
+    if (new Set(emails.map((email) => email.toLowerCase())).size !== emails.length) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'duplicate email' });
     }
     if (new Set(repos).size !== repos.length) {
@@ -198,12 +201,26 @@ export const OrganizationConfig = z
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'duplicate ami share name' });
     }
     for (const share of cfg.foundation.images.amiShares) {
+      if (!cfg.foundation.images.enabled) ctx.addIssue({ code: 'custom', message: 'AMI shares require enabled images' });
       for (const key of share.projects) {
         if (!keys.includes(key)) {
           ctx.addIssue({ code: z.ZodIssueCode.custom, message: `ami share '${share.name}' references unknown project '${key}'` });
         }
+        const recipient = cfg.projects.find((p) => p.key === key);
+        if (recipient && ![recipient.environments.beta, recipient.environments.prod, ...(recipient.environments.sandbox ?? [])].some((env) => env?.enabled)) ctx.addIssue({ code: 'custom', message: `ami share '${share.name}' has no enabled recipient account for '${key}'` });
       }
     }
+    // Check complete generated names before any topology mutation, not just raw
+    // project length; environment and region are part of the identity.
+    for (const project of cfg.projects) {
+      const envs = [ ...(project.environments.beta ? [{ label: 'Beta', ...project.environments.beta }] : []),
+        ...(project.environments.prod ? [{ label: 'Prod', ...project.environments.prod }] : []),
+        ...(project.environments.sandbox ?? []).map((s) => ({ label: `Sandbox${s.name}`, ...s })) ];
+      const roles = [projectPipelineRoleName(project.key), appGitReadRoleName(project.key),
+        ...envs.flatMap((env) => (env.deployRegions?.length ? env.deployRegions : [cfg.homeRegion]).map((region) => projectBuildRoleName(project.key, env.label, region)))];
+      if (roles.some((name) => !/^[A-Za-z0-9+=,.@_-]{1,64}$/.test(name)) || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(projectArtifactBucketName(cfg.organizationName, project.key))) ctx.addIssue({ code: 'custom', message: 'derived IAM/S3 name exceeds its service contract' });
+    }
+    if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(organizationArtifactBucketName(cfg.organizationName))) ctx.addIssue({ code: 'custom', message: 'derived organization bucket violates S3 naming' });
   });
 export type OrganizationConfig = z.infer<typeof OrganizationConfig>;
 export type OrganizationConfigInput = z.input<typeof OrganizationConfig>;

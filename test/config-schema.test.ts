@@ -13,13 +13,7 @@ function betaProdConfig(overrides: Record<string, unknown> = {}) {
       dns: { accountName: 'dns', enabled: true },
       images: { accountName: 'images', enabled: true },
     },
-    identity: {
-      enabled: true,
-      identitySource: 'identity-center-directory',
-      groups: ['OrgAdmins'],
-      permissionSets: { PlatformOperator: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/ReadOnlyAccess'] } },
-      delegatedAdminAccount: 'org-infra',
-    },
+    identity: structuredClone(example.identity),
     dns: { parentDomains: ['example.com'] },
     security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', extraScps: [] },
     billing: { alertEmails: ['aws-billing@example.com'] },
@@ -113,7 +107,7 @@ test('invalid foundation accountName fails via derived email', () => {
   expect(() => validateOrganizationConfig(cfg)).toThrow(/email/i);
 });
 
-test('pascal-colliding project keys fail together', () => {
+test('separator-heavy project keys are rejected rather than normalized into another identity', () => {
   const cfg = betaProdConfig() as any;
   const proj = (key: string, email: string, accountName: string) => ({
     key,
@@ -126,7 +120,7 @@ test('pascal-colliding project keys fail together', () => {
     proj('my-app', 'aws+my-app-beta@example.com', 'my-app-beta'),
     proj('my--app', 'aws+my-app-beta2@example.com', 'my--app-beta'),
   ];
-  expect(() => validateOrganizationConfig(cfg)).toThrow(/collide/i);
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/slug/i);
 });
 
 test('organizationName must be a lowercase slug', () => {

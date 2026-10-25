@@ -9,7 +9,7 @@ test('native member composition uses the shared manifest, with account/region-sp
   const templates = synthesizeMemberTemplates({ ...f, manifest });
   const baseline = templates['member/666666666666/us-west-2/MemberBaselineStack'];
   expect(JSON.stringify(baseline)).toContain('OrgForgeProjectBuildRolePaymentsBetaEuWest1');
-  expect(templates['member/222222222222/us-west-2/OrgForgeProjectPipelinePayments']).toBeTruthy();
+  expect(templates['member/222222222222/us-west-2/OrgForgeProjectPipelinePayments119c1dcba898']).toBeTruthy();
   expect(Object.values(templates).every((t) => Object.keys(t.Resources).length > 0)).toBe(true);
   const accountOnly = nativeContext(false, false);
   const accountManifest = buildDeploymentManifest({ ...accountOnly, previous: [] });

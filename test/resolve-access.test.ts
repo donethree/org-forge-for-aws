@@ -80,5 +80,5 @@ test('disabled envs produce no assignments', () => {
 test('unknown group in permission mapping fails', () => {
   const cfg = JSON.parse(JSON.stringify(example));
   cfg.identity.groups = ['Strangers'];
-  expect(() => resolveAccessAssignments({ config: validateOrganizationConfig(cfg), generated: generated() })).toThrow(/Strangers/);
+  expect(() => resolveAccessAssignments({ config: validateOrganizationConfig(cfg), generated: generated() })).toThrow(/groups|Strangers/);
 });

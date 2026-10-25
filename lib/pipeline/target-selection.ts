@@ -1,11 +1,10 @@
 import type { GeneratedConfig } from '../config/generate.js';
-import { pascalProjectKey, type OrganizationConfig, type ProjectConfig } from '../config/schema.js';
+import type { OrganizationConfig, ProjectConfig } from '../config/schema.js';
+export { projectPipelineStackName } from '../config/names.js';
 
 export const CENTRAL_STACK = 'CentralDomainStack';
 export const APP_REPOS_STACK = 'AppReposStack';
 export const IMAGES_STACK = 'ImagesStack';
-
-export function projectPipelineStackName(projectKey: string): string { return `OrgForgeProjectPipeline${pascalProjectKey(projectKey)}`; }
 
 export function projectHasPipeline(project: ProjectConfig, accountIds?: Record<string, string>): boolean {
   if (project.repository === false) return false;

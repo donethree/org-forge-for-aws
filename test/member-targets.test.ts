@@ -38,7 +38,7 @@ function flaggedConfig(dns: unknown) {
 }
 
 test('stack names are deterministic', () => {
-  expect(projectPipelineStackName('my-app')).toBe('OrgForgeProjectPipelineMyApp');
+  expect(projectPipelineStackName('my-app')).toBe('OrgForgeProjectPipelineMyApp5f2f0abb253d');
   expect([ACCESS_STACK, CENTRAL_STACK, APP_REPOS_STACK, IMAGES_STACK]).toEqual([
     'OrgForgeAccessStack',
     'CentralDomainStack',
@@ -53,7 +53,7 @@ test('wave1 covers access, repos, images, pipelines in order', () => {
     'OrgForgeAccessStack',
     'AppReposStack',
     'ImagesStack',
-    'OrgForgeProjectPipelineExample',
+    projectPipelineStackName('example'),
   ]);
   expect(wave1[0]).toMatchObject({ accountId: '222222222222', region: 'us-west-2' });
 });

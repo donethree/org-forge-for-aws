@@ -6,6 +6,7 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as kms from 'aws-cdk-lib/aws-kms';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
+export { organizationArtifactBucketName } from '../config/names.js';
 
 export interface OrganizationPipelineStackProps extends cdk.StackProps {
   /** Cross-account CodeCommit read role ARN (source account). */
@@ -24,10 +25,6 @@ export interface OrganizationPipelineStackProps extends cdk.StackProps {
   organizationName: string;
   /** Deterministic artifact bucket name (cross-account policies need it upfront). */
   artifactBucketName: string;
-}
-
-export function organizationArtifactBucketName(organizationName: string): string {
-  return `org-forge-artifacts-${organizationName}`;
 }
 
 /** Org pipeline in org-infra: cross-account source, validate build, trigger bus, deploy role. */

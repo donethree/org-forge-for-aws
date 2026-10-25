@@ -9,7 +9,7 @@ test('native-only phase2 ignores source IDs, persists disposable context and app
   expect(result.accountIds.orgInfra).toBe('222222222222');
   expect(result.accountIds.projects).toEqual({ payments: { beta: '666666666666' } });
   expect(f.writes).toContain('deploy:OrgForgeBillingStack');
-  expect(f.writes).toContain('deploy:OrgForgeProjectPipelinePayments');
+  expect(f.writes).toContain('deploy:OrgForgeProjectPipelinePayments119c1dcba898');
   expect(f.writes).toContain('deploy:MemberBaselineStack');
   expect([...f.native.keys()]).toContain('bootstrap/666666666666/eu-west-1/CDKToolkit');
   expect(parseLiveContext(f.persisted.at(-1)).generated.managementAccountId).toBe('111111111111');

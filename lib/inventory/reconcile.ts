@@ -152,6 +152,19 @@ export function reconcileTopology(input: {
   assertImmutableIdentities(config, inventory);
   const templates = structuredClone(input.freshTemplates);
   const identities = structuredClone(inventory.accounts);
+  const ownerNames = new Map<string, string>();
+  for (const project of config.projects) {
+    const owners = [...new Set(Object.values(identities).filter((a) => a.projectKey === project.key).map((a) => a.stackName))];
+    if (owners.length > 1) throw new Error(`ambiguous native project stack ownership: ${project.key}`);
+    const desiredName = projectStackName(project.key); const owner = owners[0];
+    if (owner && owner !== desiredName) {
+      ownerNames.set(desiredName, owner);
+      if (templates[desiredName]) {
+        if (templates[owner]) throw new Error(`duplicate native project templates: ${project.key}`);
+        templates[owner] = templates[desiredName]; delete templates[desiredName];
+      }
+    }
+  }
   for (const identity of Object.values(identities)) {
     if (identity.stackName === ROOT_INVENTORY_STACK) continue;
     const original = inventory.stacks[identity.stackName]?.template;
@@ -165,7 +178,8 @@ export function reconcileTopology(input: {
     templates[identity.stackName] ??= { Resources: {} };
     preserveAccount(templates[identity.stackName], original, identity);
   }
-  for (const declaration of declarations(config)) {
+  for (const raw of declarations(config)) {
+    const declaration = { ...raw, stackName: ownerNames.get(raw.stackName) ?? raw.stackName };
     if (!declaration.enabled) continue;
     let identity = identities[declaration.key];
     if (!identity) {

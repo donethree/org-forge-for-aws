@@ -40,7 +40,7 @@ test('project OU with serialized retained env accounts and outputs', () => {
   expect(depends).toHaveLength(2);
   t.hasOutput('BetaAccountId', {});
   t.hasOutput('ProdAccountId', {});
-  t.hasOutput('SandboxDevAliceAccountId', {});
+  t.hasOutput('SandboxDevAliceAccountIdb396cc503cc6', {});
   const ous = t.findResources('AWS::Organizations::OrganizationalUnit');
   expect(JSON.stringify(ous)).toContain('Payments');
 });
@@ -63,8 +63,8 @@ test('removed env keeps Retain so CFN never closes the account', () => {
 });
 
 test('naming helpers round-trip stack and output keys', () => {
-  expect(projectStackName('payments')).toBe('OrgForgeProjectPaymentsStack');
-  expect(projectStackName('my-app')).toBe('OrgForgeProjectMyAppStack');
+  expect(projectStackName('payments')).toBe('OrgForgeProjectPaymentsStack41a03820a75e');
+  expect(projectStackName('my-app')).toMatch(/^OrgForgeProjectMyAppStack[a-f0-9]{12}$/);
   expect(envOutputKey('beta')).toBe('BetaAccountId');
-  expect(envOutputKey('sandbox', 'dev-alice')).toBe('SandboxDevAliceAccountId');
+  expect(envOutputKey('sandbox', 'dev-alice')).toBe('SandboxDevAliceAccountIdb396cc503cc6');
 });

@@ -50,7 +50,7 @@ function synthRepos(projects: { key: string; repository: string | false }[], ext
 
 function repoReadRoleTrust(t: ReturnType<typeof Template.fromStack>): string {
   const role = Object.values(t.findResources('AWS::IAM::Role')).find(
-    (r: any) => r.Properties.RoleName === 'AppGitReadRolePayments',
+    (r: any) => r.Properties.RoleName === 'AppGitReadRolePayments794376618c84',
   ) as any;
   expect(role).toBeTruthy();
   return JSON.stringify(role.Properties.AssumeRolePolicyDocument);
@@ -90,7 +90,7 @@ function evalToken(token: unknown): string {
 }
 
 test('app repos retained, organization name rejected', () => {
-  expect(appGitReadRoleName('my-app')).toBe('AppGitReadRoleMyApp');  const t = synthRepos([
+  expect(appGitReadRoleName('my-app')).toBe('AppGitReadRoleMyApp681788d2c5dd');  const t = synthRepos([
     { key: 'payments', repository: 'payments' },
     { key: 'analytics', repository: false },
   ]);
@@ -125,14 +125,14 @@ test('pipeline stages beta, approval, prod with regions', () => {
   const pipelines = Object.values(t.findResources('AWS::CodePipeline::Pipeline')) as any[];
   expect(pipelines).toHaveLength(1);
   const stages = pipelines[0].Properties.Stages.map((s: any) => s.Name);
-  expect(stages).toEqual(['Source', 'Beta', 'Approval', 'ProdUsWest2', 'ProdEuWest1']);
+  expect(stages).toEqual(['Source', 'deploy-beta-us-west-2-5159b603a8fc', 'Approval', 'deploy-prod-us-west-2-fc7591785720', 'deploy-prod-eu-west-1-07d2ea3631aa']);
   const projects = Object.values(t.findResources('AWS::CodeBuild::Project')) as any[];
   const prodProjects = projects.filter((p) => JSON.stringify(p).includes('777777777777'));
   expect(prodProjects.length).toBeGreaterThanOrEqual(2);
 
   const noApproval = { ...project(), pipeline: { requireProductionApproval: false } };
   const stages2 = (Object.values(synthPipeline(noApproval).findResources('AWS::CodePipeline::Pipeline')) as any[])[0].Properties.Stages.map((s: any) => s.Name);
-  expect(stages2).toEqual(['Source', 'Beta', 'ProdUsWest2', 'ProdEuWest1']);
+  expect(stages2).toEqual(['Source', 'deploy-beta-us-west-2-5159b603a8fc', 'deploy-prod-us-west-2-fc7591785720', 'deploy-prod-eu-west-1-07d2ea3631aa']);
 });
 
 test('deploy actions assume member roles only', () => {
@@ -169,14 +169,14 @@ test('approval gates prod even without beta', () => {
   const t = synthPipeline(p);
   const stages = (Object.values(t.findResources('AWS::CodePipeline::Pipeline')) as any[])[0].Properties.Stages.map((s: any) => s.Name);
   expect(stages).toContain('Approval');
-  expect(stages.indexOf('Approval') < stages.findIndex((s: string) => s.startsWith('Prod'))).toBe(true);
+  expect(stages.indexOf('Approval') < stages.findIndex((s: string) => s.startsWith('deploy-prod-'))).toBe(true);
 });
 
 test('pipeline roles have fixed names', () => {
   const t = synthPipeline(project());
   const roles = Object.values(t.findResources('AWS::IAM::Role')) as any[];
   const names = roles.map((r) => r.Properties.RoleName).filter(Boolean);
-  expect(names).toContain('OrgForgeProjectPipelineRolePayments');
+  expect(names).toContain('OrgForgeProjectPipelineRolePayments9d46cbfcbba3');
 });
 
 test('pipeline source uses the app read role', () => {
@@ -298,7 +298,7 @@ test('each project adds a receiving rule on the org bus', () => {
   expect(rule.EventPattern.detail.referenceType).toEqual(['branch']);
   expect(rule.EventPattern.detail.referenceName).toEqual(['main']);
   const target = rule.Targets[0];
-  expect(evalToken(target.Arn)).toBe('arn:aws:codepipeline:us-west-2:222222222222:OrgForgePaymentsPipeline');
+  expect(evalToken(target.Arn)).toBe('arn:aws:codepipeline:us-west-2:222222222222:orgforge-payments-pipeline-b8db6472e40a');
   const roles = Object.values(t.findResources('AWS::IAM::Role')) as any[];
   const trigger = roles.find((r: any) => JSON.stringify(r.Properties.AssumeRolePolicyDocument).includes('events.amazonaws.com'));
   expect(trigger).toBeTruthy();
@@ -307,20 +307,20 @@ test('each project adds a receiving rule on the org bus', () => {
   const start = policies.flatMap((p: any) => p.Properties.PolicyDocument.Statement).find((s: any) =>
     JSON.stringify(s.Action).includes('codepipeline:StartPipelineExecution'),
   );
-  expect(JSON.stringify(start.Resource)).toContain('OrgForgePaymentsPipeline');
+  expect(JSON.stringify(start.Resource)).toContain('orgforge-payments-pipeline-b8db6472e40a');
 });
 
 test('deploy build role name is deterministic', () => {
-  expect(projectBuildRoleName('payments', 'Beta', 'us-west-2')).toBe('OrgForgeProjectBuildRolePaymentsBetaUsWest2');
+  expect(projectBuildRoleName('payments', 'Beta', 'us-west-2')).toBe('OrgForgeProjectBuildRolePaymentsBetaUsWest2a517ded3ea04');
 });
 
 test('deploy builds carry deterministic role names', () => {
   const t = synthPipeline(project());
   const roles = Object.values(t.findResources('AWS::IAM::Role')) as any[];
   const names = roles.map((r) => r.Properties.RoleName).filter(Boolean);
-  expect(names).toContain('OrgForgeProjectBuildRolePaymentsBetaUsWest2');
-  expect(names).toContain('OrgForgeProjectBuildRolePaymentsProdUsWest2');
-  expect(names).toContain('OrgForgeProjectBuildRolePaymentsProdEuWest1');
+  expect(names).toContain('OrgForgeProjectBuildRolePaymentsBetaUsWest2a517ded3ea04');
+  expect(names).toContain('OrgForgeProjectBuildRolePaymentsProdUsWest213f8b6bb78fa');
+  expect(names).toContain('OrgForgeProjectBuildRolePaymentsProdEuWest134aa2c45814f');
 });
 
 test('build contract installs before deployment and enforces local CDK v2', () => {

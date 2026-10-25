@@ -2,6 +2,7 @@ import * as cdk from 'aws-cdk-lib';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
+import { boundedName, projectEcrRepositoryName } from '../config/names.js';
 
 export interface ImagesStackProps extends cdk.StackProps {
   projectKeys: string[];
@@ -12,13 +13,6 @@ export interface ImagesStackProps extends cdk.StackProps {
   /** Project key → org-infra build role ARNs allowed to push. */
   buildRoleArns: Record<string, string[]>;
 }
-
-const titleCase = (key: string) =>
-  key
-    .split(/[^a-zA-Z0-9]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
 
 const PUSH_ACTIONS = [
   'ecr:BatchCheckLayerAvailability',
@@ -34,14 +28,14 @@ export class ImagesStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ImagesStackProps) {
     super(scope, id, props);
     for (const key of props.projectKeys) {
-      const repo = new ecr.Repository(this, `Repo${titleCase(key)}`, {
-        repositoryName: `org-forge/${key}`,
+      const repo = new ecr.Repository(this, boundedName('Repo', [key], 200, 'logical'), {
+        repositoryName: projectEcrRepositoryName(key),
         imageTagMutability: ecr.TagMutability.IMMUTABLE,
         encryption: ecr.RepositoryEncryption.AES_256,
         lifecycleRules: [{ maxImageCount: 30, description: 'Keep the last 30 images' }],
       });
       repo.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
-      new cdk.CfnOutput(this, `${titleCase(key)}RepositoryUri`, { value: repo.repositoryUri });
+      new cdk.CfnOutput(this, boundedName('RepositoryUri', [key], 200, 'logical'), { value: repo.repositoryUri });
       const buildArns = props.buildRoleArns[key] ?? [];
       const memberAccounts = props.memberAccounts[key] ?? [];
       const memberRoleArns = memberAccounts.map(

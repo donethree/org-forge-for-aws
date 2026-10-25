@@ -4,6 +4,8 @@ import * as events from 'aws-cdk-lib/aws-events';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
 import { projectArtifactBucketName } from '../infrastructure/project-pipeline-stack.js';
+import { appGitReadRoleName, boundedName } from '../config/names.js';
+export { appGitReadRoleName } from '../config/names.js';
 
 export interface AppReposStackProps extends cdk.StackProps {
   projects: { key: string; repository: string | false }[];
@@ -18,18 +20,6 @@ export interface AppReposStackProps extends cdk.StackProps {
   /** Organization name slug; derives per-project artifact bucket ARNs. */
   organizationName: string;
   trackingBranch?: string;
-}
-
-const titleCase = (key: string) =>
-  key
-    .split(/[^a-zA-Z0-9]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
-
-/** Deterministic per-repo pipeline read-role name (mirrored by the composer). */
-export function appGitReadRoleName(projectKey: string): string {
-  return `AppGitReadRole${titleCase(projectKey)}`;
 }
 
 /** One retained CodeCommit repo (+ scoped pull-only role) per project that wants one. */
@@ -47,14 +37,14 @@ export class AppReposStack extends cdk.Stack {
       if (project.repository === 'organization') {
         throw new Error(`project ${project.key}: repository name 'organization' is reserved for the GitOps repo`);
       }
-      const repo = new codecommit.Repository(this, `AppRepo${titleCase(project.key)}`, {
+      const repo = new codecommit.Repository(this, boundedName('AppRepo', [project.key], 200, 'logical'), {
         repositoryName: project.repository,
         description: `Application source for ${project.key}`,
       });
       (repo.node.defaultChild as codecommit.CfnRepository).applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
       const exactArn = props.pipelineRoleArns?.[project.repository];
       const infraPrincipal = new iam.AccountPrincipal(props.orgInfraAccountId);
-      const role = new iam.Role(this, `AppGitReadRole${titleCase(project.key)}`, {
+      const role = new iam.Role(this, boundedName('AppGitReadRole', [project.key], 200, 'logical'), {
         roleName: appGitReadRoleName(project.key),
         // Account principals exist once org-infra is created; exact role ARNs
         // gate the trust via conditions. Wave 1 deploys this stack before the
@@ -100,7 +90,7 @@ export class AppReposStack extends cdk.Stack {
           },
         }),
       );
-      new events.CfnRule(this, `PushRule${titleCase(project.key)}`, {
+      new events.CfnRule(this, boundedName('PushRule', [project.key], 200, 'logical'), {
         description: `Forward ${project.repository} pushes to the org-infra pipeline bus`,
         eventPattern: {
           source: ['aws.codecommit'],

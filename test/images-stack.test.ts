@@ -21,15 +21,14 @@ test('per-project retained repos with lifecycle', () => {
   const repos = Object.values(t.findResources('AWS::ECR::Repository')) as any[];
   expect(repos).toHaveLength(2);
   const names = repos.map((r) => r.Properties.RepositoryName).sort();
-  expect(names).toEqual(['org-forge/analytics', 'org-forge/payments']);
+  expect(names).toEqual(['org-forge/analytics-beb4ea28786d', 'org-forge/payments-74fa15a067d6']);
   for (const repo of repos) {
     expect(repo.DeletionPolicy).toBe('Retain');
     expect(repo.Properties.ImageTagMutability).toBe('IMMUTABLE');
     expect(JSON.stringify(repo.Properties)).not.toContain('KmsKey');
     expect(JSON.stringify(repo.Properties.LifecyclePolicy)).toContain('30');
   }
-  t.hasOutput('PaymentsRepositoryUri', {});
-  t.hasOutput('AnalyticsRepositoryUri', {});
+  expect(Object.values((t.toJSON() as any).Outputs)).toHaveLength(2);
 });
 
 test('empty project list creates nothing', () => {

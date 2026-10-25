@@ -106,7 +106,7 @@ test('new native account binding is recorded but not activated before physical d
   const { config, inventory } = setup();
   config.projects.push({ key: 'new', repository: false, pipeline: { requireProductionApproval: false },
     environments: { beta: { accountName: 'new-beta', email: 'aws+new-beta@example.com', enabled: true } } });
-  const result = reconcileTopology({ config, inventory, freshTemplates: { OrgForgeProjectNewStack: {
+  const result = reconcileTopology({ config, inventory, freshTemplates: { OrgForgeProjectNewStack588af071acab: {
     Resources: { BetaAccount: { Type: 'AWS::Organizations::Account', Properties: { AccountName: 'new-beta', Email: 'aws+new-beta@example.com' }, DeletionPolicy: 'Retain' } },
     Outputs: { BetaAccountId: { Value: { 'Fn::GetAtt': ['BetaAccount', 'AccountId'] } } },
   } } });

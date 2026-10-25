@@ -8,6 +8,8 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
 import { projectHasPipeline } from '../pipeline/target-selection.js';
 import type { ProjectConfig } from '../config/schema.js';
+import { boundedName, projectBuildRoleName, projectPipelineRoleName, projectEcrRepositoryName } from '../config/names.js';
+export { projectArtifactBucketName, projectBuildRoleName, projectPipelineRoleName } from '../config/names.js';
 
 export interface OrgForgeProjectPipelineStackProps extends cdk.StackProps {
   project: ProjectConfig;
@@ -28,41 +30,8 @@ export interface OrgForgeProjectPipelineStackProps extends cdk.StackProps {
   busName?: string;
 }
 
-/** Deterministic per-project artifact bucket (shared naming with app read roles). */
-export function projectArtifactBucketName(organizationName: string, projectKey: string): string {
-  return `org-forge-artifacts-${organizationName}-${projectKey}`;
-}
-
 /** Fixed deploy-role name in every member account (overridable per stack). */
 const DEFAULT_DEPLOY_ROLE = 'OrgForgeMemberDeployRole';
-
-const regionSuffix = (region: string) =>
-  region
-    .split(/[^a-zA-Z0-9]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
-
-/** Fixed pipeline role name per project (lets source trust exact ARNs). */
-export function projectPipelineRoleName(projectKey: string): string {
-  const pascal = projectKey
-    .split(/[^a-zA-Z0-9]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
-  return `OrgForgeProjectPipelineRole${pascal}`;
-}
-
-/** Deterministic CodeBuild role name for one project env in one region. */
-export function projectBuildRoleName(projectKey: string, envLabel: string, region: string): string {
-  const pascal = (value: string) =>
-    value
-      .split(/[^a-zA-Z0-9]+/)
-      .filter(Boolean)
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-      .join('');
-  return `OrgForgeProjectBuildRole${pascal(projectKey)}${pascal(envLabel)}${regionSuffix(region)}`;
-}
 
 /** All build role ARNs for a project (every enabled env × region). */
 export function projectBuildRoleArns(project: ProjectConfig, orgInfraAccountId: string, homeRegion: string): string[] {
@@ -185,14 +154,13 @@ export class OrgForgeProjectPipelineStack extends cdk.Stack {
         });
       }
       for (const region of regions) {
-        const suffix = regionSuffix(region);
-        const stageName = regions.length > 1 ? `${env.label}${suffix}` : env.label;
-        const buildRole = new iam.Role(this, `DeployRole${env.label}${suffix}`, {
+        const stageName = boundedName('Deploy', [env.key, region], 100, 'stage');
+        const buildRole = new iam.Role(this, boundedName('DeployRole', [env.key, region], 200, 'logical'), {
           roleName: projectBuildRoleName(props.project.key, env.label, region),
           assumedBy: new iam.ServicePrincipal('codebuild.amazonaws.com'),
           description: `Deploy ${props.project.key} ${env.key} in ${region}`,
         });
-        const build = new codebuild.PipelineProject(this, `Deploy${env.label}${suffix}`, {
+        const build = new codebuild.PipelineProject(this, boundedName('Deploy', [env.key, region], 200, 'logical'), {
           description: `Deploy ${props.project.key} ${env.key} in ${region}`,
           role: buildRole,
           environment: {
@@ -233,7 +201,7 @@ export class OrgForgeProjectPipelineStack extends cdk.Stack {
         );
         artifacts.grantReadWrite(build.role!);
         if (props.imagesAccountId) {
-          const repoArn = `arn:aws:ecr:${props.homeRegion}:${props.imagesAccountId}:repository/org-forge/${props.project.key}`;
+          const repoArn = `arn:aws:ecr:${props.homeRegion}:${props.imagesAccountId}:repository/${projectEcrRepositoryName(props.project.key)}`;
           build.addToRolePolicy(
             new iam.PolicyStatement({
               actions: [
@@ -253,7 +221,7 @@ export class OrgForgeProjectPipelineStack extends cdk.Stack {
           name: stageName,
           actions: [
             {
-              name: `Deploy${stageName}`,
+              name: boundedName('DeployAction', [env.key, region], 100, 'stage'),
               actionTypeId: { category: 'Build', owner: 'AWS', provider: 'CodeBuild', version: '1' },
               configuration: { ProjectName: build.projectName },
               inputArtifacts: [{ name: 'SourceOutput' }],
@@ -275,7 +243,7 @@ export class OrgForgeProjectPipelineStack extends cdk.Stack {
     );
     pipelineRole.addToPolicy(new iam.PolicyStatement({ actions: ['sts:AssumeRole'], resources: [props.appGitReadRoleArn] }));
 
-    const pipelineName = `OrgForge${props.project.key.charAt(0).toUpperCase() + props.project.key.slice(1)}Pipeline`;
+    const pipelineName = boundedName('OrgForge', [props.project.key, 'Pipeline'], 100, 'stage');
     const pipeline = new codepipeline.CfnPipeline(this, 'ProjectPipeline', {
       name: pipelineName,
       roleArn: pipelineRole.roleArn,

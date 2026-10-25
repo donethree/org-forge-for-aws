@@ -10,7 +10,7 @@ import type { ProjectConfig } from '../lib/config/schema.js';
 const INFRA = '222222222222';
 const SOURCE = '333333333333';
 const region = 'us-west-2';
-const orgBucket = 'org-forge-artifacts-example-org';
+const orgBucket = 'org-forge-artifacts-example-org-49f9d5d5a85b';
 const orgRole = `arn:aws:iam::${SOURCE}:role/OrgForgeGitReadRole`;
 function resolve(value: any): any {
   if (Array.isArray(value)) return value.map(resolve);
@@ -65,10 +65,10 @@ test('full-key-ARN requests with no RequestAlias use only the exact resource ali
   expect(identityAllows(orgGrant, keyArn.replace(region, 'eu-west-1'), [`alias/${orgBucket}`])).toBe(false);
   expect(identityAllows(orgGrant, keyArn.replace(INFRA, SOURCE), [`alias/${orgBucket}`])).toBe(false);
   const roles = f.repos.Resources;
-  const paymentsId = Object.keys(roles).find((id) => roles[id].Properties?.RoleName === 'AppGitReadRolePayments')!;
+  const paymentsId = Object.keys(roles).find((id) => roles[id].Properties?.RoleName === 'AppGitReadRolePayments794376618c84')!;
   const policies = Object.values(roles).filter((r: any) => r.Type === 'AWS::IAM::Policy' && r.Properties.Roles.some((ref: any) => ref.Ref === paymentsId)) as any[];
   const projectGrant = policies.flatMap((p) => p.Properties.PolicyDocument.Statement).find((s: any) => list(s.Action).includes('kms:Decrypt'));
-  expect(identityAllows(projectGrant, keyArn, ['alias/org-forge-artifacts-example-org-payments'])).toBe(true);
+  expect(identityAllows(projectGrant, keyArn, ['alias/org-forge-artifacts-example-org-payments-b0df734569ce'])).toBe(true);
   expect(identityAllows(projectGrant, keyArn, ['alias/org-forge-artifacts-example-org-analytics'])).toBe(false);
   expect(JSON.stringify([orgGrant, projectGrant])).not.toContain('kms:RequestAlias');
 });
@@ -77,7 +77,7 @@ test('key-side admission uses an existing source account with exact role conditi
   const f = fixture();
   for (const [template, role, sid, alias] of [
     [f.org, orgRole, 'AllowSourceAccountReadRole', `alias/${orgBucket}`],
-    [f.project, `arn:aws:iam::${SOURCE}:role/AppGitReadRolePayments`, 'AllowAppReadRole', 'alias/org-forge-artifacts-example-org-payments'],
+    [f.project, `arn:aws:iam::${SOURCE}:role/AppGitReadRolePayments`, 'AllowAppReadRole', 'alias/org-forge-artifacts-example-org-payments-b0df734569ce'],
   ] as const) {
     const [keyId, key] = Object.entries(template.Resources).find(([, r]: any) => r.Type === 'AWS::KMS::Key')! as [string, any];
     const admission = key.Properties.KeyPolicy.Statement.find((s: any) => s.Sid === sid);
