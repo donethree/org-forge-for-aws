@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { deployTemplate, deployTopology } from '../lib/pipeline/deploy-topology.js';
+const BODY = JSON.stringify({ Resources: { Topic: { Type: 'AWS::SNS::Topic' } } });
 
 function outputsStack(status = 'CREATE_COMPLETE') {
   return {
@@ -23,7 +24,7 @@ test('creates absent stack and returns outputs', async () => {
   cfn.describeStacks
     .mockResolvedValueOnce({ Stacks: [] })
     .mockResolvedValueOnce({ Stacks: [outputsStack()] });
-  const outputs = await deployTemplate(cfn, { stackName: 'S', templateBody: '{}' });
+  const outputs = await deployTemplate(cfn, { stackName: 'S', templateBody: BODY });
   expect(outputs).toEqual({ A: '1' });
   expect(cfn.createChangeSet).toHaveBeenCalledWith(expect.objectContaining({ ChangeSetType: 'CREATE' }));
 });
@@ -31,7 +32,7 @@ test('creates absent stack and returns outputs', async () => {
 test('native child deployment carries explicit installation ownership tags', async () => {
   const cfn = cfnFake({ describe: null });
   cfn.describeStacks.mockResolvedValueOnce({ Stacks: [] }).mockResolvedValueOnce({ Stacks: [outputsStack()] });
-  await deployTemplate(cfn, { stackName: 'S', templateBody: '{}', tags: { 'org-forge:installation': 'org-forge:111111111111:o-example' } });
+  await deployTemplate(cfn, { stackName: 'S', templateBody: BODY, tags: { 'org-forge:installation': 'org-forge:111111111111:o-example' } });
   expect(cfn.createChangeSet).toHaveBeenCalledWith(expect.objectContaining({
     Tags: [{ Key: 'org-forge:installation', Value: 'org-forge:111111111111:o-example' }],
   }));
@@ -41,16 +42,28 @@ test('update no-op on empty changes', async () => {
   const empty = Object.assign(new Error('No updates are to be performed'), { name: 'ValidationError' });
   const cfn = cfnFake({ describe: outputsStack() });
   cfn.waitFor.mockRejectedValueOnce(empty);
-  const outputs = await deployTemplate(cfn, { stackName: 'S', templateBody: '{}' });
+  const outputs = await deployTemplate(cfn, { stackName: 'S', templateBody: BODY });
   expect(outputs).toEqual({ A: '1' });
   expect(cfn.executeChangeSet).not.toHaveBeenCalled();
 });
 
 test('failed stack aborts with recovery pointer', async () => {
   const cfn = cfnFake({ describe: outputsStack('ROLLBACK_COMPLETE') });
-  await expect(deployTemplate(cfn, { stackName: 'S', templateBody: '{}' })).rejects.toThrow(/recovery/i);
+  await expect(deployTemplate(cfn, { stackName: 'S', templateBody: BODY })).rejects.toThrow(/recovery/i);
   expect(cfn.createChangeSet).not.toHaveBeenCalled();
   expect(cfn.executeChangeSet).not.toHaveBeenCalled();
+});
+
+test('no-resource native templates are rejected before even reading a stack', async () => {
+  const cfn = cfnFake({ describe: null });
+  await expect(deployTemplate(cfn, { stackName: 'S', templateBody: '{"Resources":{}}' })).rejects.toThrow(/empty|resources/i);
+  expect(cfn.describeStacks).not.toHaveBeenCalled();
+});
+
+test('an in-progress native stack refuses another change set even if its template is readable', async () => {
+  const cfn = cfnFake({ describe: outputsStack('UPDATE_IN_PROGRESS') });
+  await expect(deployTemplate(cfn, { stackName: 'S', templateBody: BODY })).rejects.toThrow(/recovery|progress/i);
+  expect(cfn.createChangeSet).not.toHaveBeenCalled();
 });
 
 test('topology deploys strictly sequentially', async () => {

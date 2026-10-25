@@ -59,3 +59,19 @@ test('pending stack requires its planned template and preserves native intrinsic
   expect(parseInventoryManifest(f).stacks.OrgForgeProjectPaymentsStack.template?.Resources.BetaAccountC789)
     .toEqual(f.stacks.OrgForgeProjectPaymentsStack.template.Resources.BetaAccountC789);
 });
+
+const assignment = { key: 'management/111111111111/us-west-2/OrgForgeAccessAssignmentsStack', kind: 'management' as const,
+  accountId: '111111111111', region: 'us-west-2', stackName: 'OrgForgeAccessAssignmentsStack', purpose: 'assignments' as const, action: 'delete' as const };
+test.each([
+  ['unpaired management deletion', (f: any) => { delete f.targetStates; }],
+  ['deletion with stale creation template', (f: any) => { f.targetStates[assignment.key].template = { Resources: { Assignment: { Type: 'AWS::SSO::Assignment' } } }; }],
+  ['deletion with update fingerprint', (f: any) => { f.targetStates[assignment.key].previousFingerprint = 'a'.repeat(64); }],
+  ['empty pending creation', (f: any) => { delete f.stacks[assignment.stackName]; f.targets[0].action = 'deploy'; f.targetStates[assignment.key] = { state: 'pending', template: { Resources: {} } }; }],
+])('refuses malformed native lifecycle journal: %s', (_, corrupt) => {
+  const f: any = inventoryFixture();
+  f.targets = [structuredClone(assignment)]; f.targetStates = { [assignment.key]: { state: 'deleting' } };
+  f.stacks[assignment.stackName] = { state: 'deleting', accountKeys: [] };
+  expect(() => parseInventoryManifest(f)).not.toThrow();
+  corrupt(f);
+  expect(() => parseInventoryManifest(f)).toThrow();
+});

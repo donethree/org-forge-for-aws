@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { CloudFormationClient, DescribeChangeSetCommand, waitUntilChangeSetCreateComplete, waitUntilStackCreateComplete, waitUntilStackUpdateComplete } from '@aws-sdk/client-cloudformation';
+import { CloudFormationClient, DescribeChangeSetCommand, waitUntilChangeSetCreateComplete, waitUntilStackCreateComplete, waitUntilStackUpdateComplete, waitUntilStackDeleteComplete } from '@aws-sdk/client-cloudformation';
 import type { CfnClient } from './ensure-management-stack.js';
 
 export function isEmptyChangeSetMessage(message: string): boolean {
@@ -18,7 +18,8 @@ export async function waitForCloudFormation(client: CloudFormationClient, state:
     }
     return;
   }
-  const waiter = state === 'StackCreateComplete' ? waitUntilStackCreateComplete : waitUntilStackUpdateComplete;
+  if (!['StackCreateComplete', 'StackUpdateComplete', 'StackDeleteComplete'].includes(state)) throw new Error(`unknown native CloudFormation waiter state ${state}`);
+  const waiter = state === 'StackCreateComplete' ? waitUntilStackCreateComplete : state === 'StackDeleteComplete' ? waitUntilStackDeleteComplete : waitUntilStackUpdateComplete;
   await waiter({ client, maxWaitTime: 1800 }, stack);
 }
 

@@ -24,6 +24,13 @@ function trustFor(template: string): string {
 }
 
 const ALPHA = 'arn:aws:iam::222222222222:role/OrgForgeProjectBuildRoleAlphaBetaUsWest2';
+
+test('an account-only project with no build principals never falls back to account-wide deployment trust', () => {
+  const { template } = build({ buildRoleArnsByProject: { alpha: [] } }, 'alpha');
+  const trust = trustFor(template);
+  expect(trust).toContain('Deny');
+  expect(trust).not.toContain('222222222222:root');
+});
 const BETA = 'arn:aws:iam::222222222222:role/OrgForgeProjectBuildRoleBetaBetaUsWest2';
 
 test('contextual project trusts only its own build roles, via account principal', () => {

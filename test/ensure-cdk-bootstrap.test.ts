@@ -36,6 +36,13 @@ test('bootstraps with member env when absent', async () => {
   expect(process.env['AWS_ACCESS_KEY_ID']).not.toBe('MEMBERKEY');
 });
 
+test('native bootstrap installs the toolkit with durable installation ownership tags', async () => {
+  const { cfn, run } = depsWithStacks([]);
+  await ensureMemberCdkBootstrap({ cfn, run }, { accountId: '222222222222', region: 'eu-west-1', memberEnv, installationId: 'org-forge:111111111111:o-example' });
+  expect(run).toHaveBeenCalledWith('npx', ['cdk', 'bootstrap', 'aws://222222222222/eu-west-1', '--qualifier', 'hnb659fds', '--tags', 'org-forge:installation=org-forge:111111111111:o-example'],
+    expect.objectContaining({ env: memberEnv, timeoutMs: 3_600_000 }));
+});
+
 test('bootstrap failure surfaces redacted error', async () => {
   const { cfn, run } = depsWithStacks([]);
   run.mockRejectedValue(new Error('cdk exited with exit code 1\nAWS_SECRET_ACCESS_KEY=LEAKME'));

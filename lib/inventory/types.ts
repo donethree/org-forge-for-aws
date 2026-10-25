@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { deploymentTargetSchema, type DeploymentTarget } from '../pipeline/deployment-target.js';
+import { MGMT_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
 
 export const ROOT_INVENTORY_STACK = 'OrgForgeBootstrapStack';
 
@@ -40,7 +41,7 @@ export interface InventoryManifest {
   installation: InstallationIdentity;
   /** Root is implicit, never embedded into its own manifest. */
   stacks: Record<string, {
-    state: 'pending' | 'owned';
+    state: 'pending' | 'owned' | 'deleting';
     /** Required for pending creation; owned templates are read from CloudFormation. */
     template?: CfnTemplate;
     accountKeys: string[];
@@ -48,6 +49,7 @@ export interface InventoryManifest {
   accounts: Record<string, AccountIdentity>;
   /** Durable target/transition records, updated through the real root OU revision. */
   targets?: DeploymentTarget[];
+  targetStates?: Record<string, { state: 'pending' | 'owned' | 'deleting'; template?: CfnTemplate; previousFingerprint?: string }>;
 }
 export interface OwnedStackSnapshot {
   stackName: string;
@@ -116,10 +118,12 @@ const manifestSchema = z.object({
   version: z.literal(1),
   installation: installationSchema,
   stacks: z.record(z.object({
-    state: z.enum(['pending', 'owned']), template: templateSchema.optional(), accountKeys: z.array(nonempty),
+    state: z.enum(['pending', 'owned', 'deleting']), template: templateSchema.optional(), accountKeys: z.array(nonempty),
   }).strict()),
   accounts: z.record(identitySchema),
   targets: z.array(deploymentTargetSchema).optional(),
+  targetStates: z.record(z.object({ state: z.enum(['pending', 'owned', 'deleting']), template: templateSchema.optional(),
+    previousFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict()).optional(),
 }).strict().superRefine((manifest, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
   if (manifest.stacks[ROOT_INVENTORY_STACK]) issue('root stack cannot be embedded in its own manifest');
@@ -133,6 +137,14 @@ const manifestSchema = z.object({
     targetKeys.add(target.key);
     if (!knownAccounts.has(target.accountId)) issue(`deployment target account is not in native inventory: ${target.key}`);
     if ((target.kind === 'management') !== (target.accountId === manifest.installation.managementAccountId)) issue(`deployment target account/kind mismatch: ${target.key}`);
+  }
+  for (const [key, state] of Object.entries(manifest.targetStates ?? {})) {
+    const target = manifest.targets?.find((t) => t.key === key);
+    if (!target) { issue(`unregistered native target state: ${key}`); continue; }
+    if (state.state === 'pending' && !state.template && !(target.kind === 'bootstrap' && target.stackName === 'CDKToolkit')) issue(`pending target needs its planned template: ${key}`);
+    if (state.template && !Object.keys(state.template.Resources).length) issue(`native target intent cannot be empty: ${key}`);
+    if (state.state === 'deleting' && (target.purpose !== 'assignments' || target.action !== 'delete')) issue(`unsafe native target deletion intent: ${key}`);
+    if (state.state === 'deleting' && (state.template || state.previousFingerprint)) issue(`deletion cannot carry stale update intent: ${key}`);
   }
   for (const [key, identity] of Object.entries(manifest.accounts)) {
     if (key !== identity.key) issue(`account map key disagrees with identity: ${key}`);
@@ -159,6 +171,10 @@ const manifestSchema = z.object({
     }
   }
   for (const [name, stack] of Object.entries(manifest.stacks)) {
+    if (stack.state === 'deleting' && (name !== MGMT_ASSIGNMENTS_STACK || stack.accountKeys.length ||
+        !manifest.targets?.some((t) => t.stackName === name && t.kind === 'management' && t.purpose === 'assignments' && t.action === 'delete' && manifest.targetStates?.[t.key]?.state === 'deleting'))) {
+      issue(`only the management assignment-only stack can have deletion intent: ${name}`);
+    }
     if (stack.state === 'pending' && !stack.template) issue(`pending stack requires planned template: ${name}`);
     if (new Set(stack.accountKeys).size !== stack.accountKeys.length) issue(`duplicate account registration: ${name}`);
     for (const key of stack.accountKeys) {

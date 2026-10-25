@@ -34,6 +34,10 @@ export class MemberBaselineStack extends cdk.Stack {
           : infraPrincipal,
       description: 'Assumed by org-infra automation to deploy member workloads',
     });
+    if (projectKey !== undefined && contextualArns.length === 0) {
+      (deploy.node.defaultChild as iam.CfnRole).assumeRolePolicyDocument = { Version: '2012-10-17',
+        Statement: [{ Effect: 'Deny', Principal: { AWS: '*' }, Action: 'sts:AssumeRole' }] };
+    }
     deploy.addToPolicy(
       new iam.PolicyStatement({
         actions: ['iam:PassRole'],

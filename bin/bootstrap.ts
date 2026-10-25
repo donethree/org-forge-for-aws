@@ -6,8 +6,6 @@ import {
   DescribeStacksCommand,
   ExecuteChangeSetCommand,
   GetTemplateCommand,
-  waitUntilStackCreateComplete,
-  waitUntilStackUpdateComplete,
 } from '@aws-sdk/client-cloudformation';
 import {
   CodePipelineClient,
@@ -28,7 +26,11 @@ import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { ensureDelegatedAdmin } from '../lib/bootstrap/delegated-admin.js';
 import { ensureDeploymentTrust, ensureManagementStack } from '../lib/bootstrap/ensure-management-stack.js';
 import { waitForCloudFormation } from '../lib/bootstrap/change-sets.js';
-import { ensureMemberCdkBootstrap } from '../lib/bootstrap/ensure-cdk-bootstrap.js';
+import { applyBootstrapTargets } from '../lib/bootstrap/apply-targets.js';
+import { createDeploymentAdapter } from '../lib/pipeline/deployment-adapter.js';
+import { deployTemplate } from '../lib/pipeline/deploy-topology.js';
+import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';
+import { persistManifest, templateFingerprint } from '../lib/inventory/manifest.js';
 import { assertBootstrapGitPrerequisites, commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
 import { verifyPipelineHandoff } from '../lib/bootstrap/pipeline-handoff.js';
 import { identityWorkFromInventory, runPreflight } from '../lib/bootstrap/preflight.js';
@@ -36,7 +38,7 @@ import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
 import { assertImmutableIdentities } from '../lib/inventory/reconcile.js';
-import { installationIdentity } from '../lib/inventory/types.js';
+import { installationIdentity, ROOT_INVENTORY_STACK } from '../lib/inventory/types.js';
 import { generatedFromInventory } from '../lib/config/live-context.js';
 import { formatGeneratedConfig, writeDiscoveredGenerated, type GeneratedConfig } from '../lib/config/generate.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
@@ -212,9 +214,6 @@ async function main() {
     console.log(`identity center delegated administration: ${delegation}`);
   }
 
-  const org = await orgs.send(new DescribeOrganizationCommand({})).catch((error) => {
-    throw credentialError(error, 'describe organization');
-  });
   const instances = identityWork === 'none' ? { Instances: [] } : await sso.send(new ListInstancesCommand({})).catch((error) => {
     throw credentialError(error, 'list Identity Center instances');
   });
@@ -251,44 +250,37 @@ async function main() {
     ).catch((error) => {
       throw credentialError(error, `assume ${name} admin role`);
     });
-    memberEnvs[name] = { ...process.env, ...creds, AWS_REGION: region };
+    memberEnvs[name] = { ...process.env, ...creds, AWS_REGION: region, AWS_DEFAULT_REGION: region,
+      AWS_PROFILE: undefined, AWS_DEFAULT_PROFILE: undefined, AWS_ROLE_ARN: undefined, AWS_WEB_IDENTITY_TOKEN_FILE: undefined };
   }
 
-  const memberCfn = (env: NodeJS.ProcessEnv, name: string) => ({
-    async describeStacks(params: { StackName: string }) {
-      const client = new CloudFormationClient({
-        region,
-        credentials: {
-          accessKeyId: env['AWS_ACCESS_KEY_ID']!,
-          secretAccessKey: env['AWS_SECRET_ACCESS_KEY']!,
-          sessionToken: env['AWS_SESSION_TOKEN'],
-        },
-      });
-      try {
-        const out = await client.send(new DescribeStacksCommand(params));
-        return { Stacks: (out.Stacks ?? []).map((s) => ({ StackName: s.StackName })) };
-      } catch (error) {
-        throw credentialError(error, `describe ${name} CDKToolkit`);
-      }
+  const deployment = createDeploymentAdapter({ managementClient: cfnClient, managementAccountId: callerAccountId, homeRegion: region,
+    installationId: nativeInventory.manifest.installation.installationId, run: runCommand,
+    async assumeAccount(accountId, targetRegion) {
+      const entry = Object.entries(ids.accountIds).find(([, id]) => id === accountId);
+      if (!entry) throw new Error('bootstrap target is outside native control-plane accounts');
+      const env: NodeJS.ProcessEnv = { ...memberEnvs[entry[0]]!, AWS_REGION: targetRegion, AWS_DEFAULT_REGION: targetRegion };
+      const credentials = { accessKeyId: env.AWS_ACCESS_KEY_ID!, secretAccessKey: env.AWS_SECRET_ACCESS_KEY!, sessionToken: env.AWS_SESSION_TOKEN };
+      return { cfn: new CloudFormationClient({ region: targetRegion, credentials }), codepipeline: new CodePipelineClient({ region: targetRegion, credentials }), env };
     },
   });
-
-  for (const [name, accountId] of Object.entries(ids.accountIds)) {
-    const state = await ensureMemberCdkBootstrap(
-      { cfn: memberCfn(memberEnvs[name]!, name), run: runCommand },
-      { accountId, region, memberEnv: memberEnvs[name]! },
-    );
-    console.log(`${name}: CDK bootstrap ${state}`);
-  }
-
-  const deploy = (stack: string, env: NodeJS.ProcessEnv) =>
-    runCommand('npx', ['cdk', 'deploy', stack, '--require-approval', 'never', '--region', region, '-c', 'orgForgeBootstrap=true'], { env, timeoutMs: 3_600_000 }).catch((error) => {
-      throw credentialError(error, `deploy ${stack}`);
-    });
-  await deploy('SourceInfrastructureStack', memberEnvs['source']!);
+  let lastInventory = nativeInventory;
   const repoUrl = `https://git-codecommit.${region}.amazonaws.com/v1/repos/organization`;
-  await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(), remoteUrl: repoUrl, sourceEnv: memberEnvs['source']! });
-  await deploy('OrganizationPipelineStack', memberEnvs['orgInfra']!);
+  await applyBootstrapTargets({ ...deployment,
+    async loadInventory() {
+      const live = await loadLiveInventory({ cfn: cfnClient, orgs, sts, organizationName: config.organizationName, homeRegion: region, mode: 'steady' });
+      if (!live) throw new Error('bootstrap native inventory vanished: recovery required');
+      lastInventory = live; return live;
+    },
+    async persistInventory(next) {
+      const expected = templateFingerprint(lastInventory.stacks[ROOT_INVENTORY_STACK].template);
+      await persistManifest({ async read() {
+        const root = await createInventoryReader(cfnClient).readStack(ROOT_INVENTORY_STACK);
+        if (!root) throw new Error('bootstrap root inventory vanished: recovery required'); return root;
+      }, async deploy(template) { await deployTemplate(cfn, { stackName: ROOT_INVENTORY_STACK, templateBody: JSON.stringify(template) }); } }, expected, next);
+    },
+    async seedSource() { await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(), remoteUrl: repoUrl, sourceEnv: memberEnvs['source']! }); },
+  }, { config, identityCenter: discovered.identityCenter });
 
   const deployRoleArn = `arn:aws:iam::${ids.accountIds.orgInfra}:role/OrgForgeDeployBuildRole`;
   const trustState = await ensureDeploymentTrust(cfn, 'OrgForgeBootstrapStack', deployRoleArn);

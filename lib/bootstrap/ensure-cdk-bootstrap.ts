@@ -9,6 +9,7 @@ export interface EnsureCdkBootstrapInput {
   region: string;
   memberEnv: NodeJS.ProcessEnv;
   qualifier?: string;
+  installationId?: string;
 }
 
 function redactEnvValues(text: string): string {
@@ -25,7 +26,8 @@ export async function ensureMemberCdkBootstrap(
   try {
     await deps.run(
       'npx',
-      ['cdk', 'bootstrap', `aws://${input.accountId}/${input.region}`, '--qualifier', input.qualifier ?? 'hnb659fds'],
+      ['cdk', 'bootstrap', `aws://${input.accountId}/${input.region}`, '--qualifier', input.qualifier ?? 'hnb659fds',
+        ...(input.installationId ? ['--tags', `org-forge:installation=${input.installationId}`] : [])],
       { env: input.memberEnv, timeoutMs: 3_600_000 },
     );
   } catch (error) {

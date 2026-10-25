@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
-import { createReadyChangeSet } from '../lib/bootstrap/change-sets.js';
+import { createReadyChangeSet, waitForCloudFormation } from '../lib/bootstrap/change-sets.js';
+import type { CloudFormationClient } from '@aws-sdk/client-cloudformation';
 
 function fake(reason?: string) {
   const order: string[] = [];
@@ -28,4 +29,16 @@ test('failed validation never executes and has a recovery pointer', async () => 
   const cfn = fake('resource already exists');
   await expect(createReadyChangeSet(cfn, input)).rejects.toThrow(/recovery.*CloudFormation/i);
   expect(cfn.executeChangeSet).not.toHaveBeenCalled();
+});
+
+test('the default deletion waiter reads DescribeStacks and succeeds only on the SDK absent-stack result', async () => {
+  const calls: { name: string; input: unknown }[] = [];
+  const client = { async send(command: any) {
+    calls.push({ name: command.constructor.name, input: command.input });
+    throw Object.assign(new Error('Stack with id Assignments does not exist'), { name: 'ValidationError' });
+  } } as unknown as CloudFormationClient;
+  await waitForCloudFormation(client, 'StackDeleteComplete', { StackName: 'Assignments' });
+  expect(calls).toEqual([{ name: 'DescribeStacksCommand', input: { StackName: 'Assignments' } }]);
+  await expect(waitForCloudFormation(client, 'TypoComplete', { StackName: 'Assignments' })).rejects.toThrow(/unknown/);
+  expect(calls).toHaveLength(1);
 });

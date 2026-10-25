@@ -1,311 +1,149 @@
 import { App, type Stack } from 'aws-cdk-lib';
 import { createHash } from 'node:crypto';
-import { projectStackName } from '../management/org-forge-project-stack.js';
-import { OrgForgeAccessResourcesStack } from '../access/access-stack.js';
-import { OrgForgeAccessAssignmentsStack } from '../access/assignment-stack.js';
-import { MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, MEMBER_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
-import { MANAGEMENT_PERMISSION_SET, resolveAccessAssignments } from '../access/resolve-access.js';
-import { syncAmiShares, type ShareAmisDeps } from '../images/share-amis.js';
-import { ensureAdoptedAttachment, resolveGroupIds, verifyAdoptedContent } from '../access/deploy-access.js';
-import { ACCESS_STACK, buildWave1Targets } from './member-targets.js';
-import type { MemberDeployTarget } from './deploy-members.js';
-import { managementSynthesizer } from '../management/management-synthesizer.js';
+import { OrgForgeProjectStack, projectStackName } from '../management/org-forge-project-stack.js';
 import { OrgForgeFoundationStack } from '../management/org-forge-foundation-stack.js';
-import { OrgForgeProjectStack } from '../management/org-forge-project-stack.js';
-import { rediscoverGenerated } from './rediscover.js';
+import { OrgForgeAccessResourcesStack } from '../access/access-stack.js';
+import { DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
+import { MANAGEMENT_PERMISSION_SET } from '../access/resolve-access.js';
+import { ensureAdoptedAttachment, verifyAdoptedContent } from '../access/deploy-access.js';
+import { managementSynthesizer } from '../management/management-synthesizer.js';
+import { syncAmiShares, type ShareAmisDeps } from '../images/share-amis.js';
 import type { GeneratedConfig } from '../config/generate.js';
-import type { OrganizationConfig } from '../config/schema.js';
+import { validateOrganizationConfig, type OrganizationConfig } from '../config/schema.js';
+import { generatedFromInventory, type LiveContext } from '../config/live-context.js';
 import type { PreflightResult } from '../bootstrap/preflight.js';
-import type { CfnTemplate, InventoryManifest, InventorySnapshot } from '../inventory/types.js';
-import { reconcileTopology } from '../inventory/reconcile.js';
-import { generatedFromInventory } from '../config/live-context.js';
+import { ROOT_INVENTORY_STACK, type CfnTemplate, type InventoryManifest, type InventorySnapshot } from '../inventory/types.js';
+import { reconcileTopology, selectActiveAccounts } from '../inventory/reconcile.js';
+import { templateFingerprint } from '../inventory/manifest.js';
 import { applyInventoryTopology, type InventoryTopologyDeps } from '../inventory/apply-topology.js';
-import type { InitAccountsInput } from './init-accounts.js';
+import { buildDeploymentManifest, type DeploymentManifest } from './deployment-manifest.js';
+import { applyDeploymentManifest, type DeploymentApplyDeps } from './apply-deployment.js';
+import { synthesizeMemberTemplates, synthesizeManagementAssignments } from './member-composition.js';
+export { applyDeploymentManifest, type DeploymentApplyDeps } from './apply-deployment.js';
 
-export interface Phase2TopologyStack {
-  stackName: string;
-  templateBody: string;
-}
+export interface Phase2TopologyStack { stackName: string; templateBody: string }
 export interface Phase2Deps {
-  preflight(config: unknown): Promise<PreflightResult>;
-  checkStable(current: OrganizationConfig): Promise<void>;
-  synthStacks(config: OrganizationConfig, ouIds: { infrastructure: string; applications: string }): Phase2TopologyStack[];
-  deploy(stacks: Phase2TopologyStack[]): Promise<Record<string, Record<string, string>>>;
+  preflight(config: OrganizationConfig): Promise<PreflightResult>;
+  loadInventory(): Promise<InventorySnapshot>;
+  persistInventory(next: InventoryManifest): Promise<void>;
+  deployInventoryStack: InventoryTopologyDeps['deploy'];
   discover(): Promise<{ organizationId: string; rootId: string; instances: { instanceArn: string; identityStoreId: string }[] }>;
-  persist(generated: GeneratedConfig): Promise<void>;
-  init(input: InitAccountsInput): Promise<unknown>;
-  loadInventory?: () => Promise<InventorySnapshot>;
-  persistInventory?: (next: InventoryManifest) => Promise<void>;
-  deployInventoryStack?: InventoryTopologyDeps['deploy'];
-  memberDeploy?: (targets: MemberDeployTarget[]) => Promise<Record<string, string>>;
-  memberOutputs?: (targets: { name: string; accountId: string; region: string; stackName: string }[]) => Promise<Record<string, Record<string, string>>>;
-  verifyOrg?: (generated: GeneratedConfig) => Promise<{ ok: boolean; failures: string[] }>;
+  persist(context: LiveContext): Promise<void>;
+  deployment: Omit<DeploymentApplyDeps, 'loadInventory' | 'persistInventory' | 'reconcileImages'>;
+  verifyOrg(manifest: DeploymentManifest, context: LiveContext): Promise<{ ok: boolean; failures: string[] }>;
+  imagesEc2?: (imagesAccountId: string) => Promise<ShareAmisDeps>;
   describePolicy?: (policyId: string) => Promise<unknown>;
   attachmentOps?: { listTargets(policyId: string): Promise<string[]>; attachPolicy(policyId: string, targetId: string): Promise<void> };
-  imagesEc2?: (imagesAccountId: string) => Promise<ShareAmisDeps>;
 }
 export interface Phase2Input {
   config: OrganizationConfig;
-  previous: GeneratedConfig | null;
-  extraManagementStacks?: Phase2TopologyStack[];
-  memberPhase?: boolean;
+  /** Discovery hint only; native identity and activation always win. */
+  previous?: GeneratedConfig | null;
+  extraManagementStacks: Phase2TopologyStack[];
   adoptedPolicyId?: string;
 }
 
-/**
- * Stacks whose presence `verifyOrganization` treats as proof the whole phase
- * is applied: the pre-phase-2 management stacks, both post-phase-2 access
- * stages (ownership runs before wave 1, assignments after), and one project
- * stack per project key. Keep this in lockstep with what runPhase2 actually
- * deploys — verification that names a stack nobody deploys fails every run.
- */
-export function expectedTopologyStacks(projectKeys: string[]): string[] {
-  return [
-    'OrgForgeBootstrapStack',
-    'OrgForgeFoundationStack',
-    'OrgForgePoliciesStack',
-    MGMT_OWNERSHIP_STACK,
-    MGMT_ASSIGNMENTS_STACK,
-    ...projectKeys.map((key) => projectStackName(key)),
-  ];
-}
-
-/** In-process synthesis of the management topology templates (no CLI). */
-export function defaultSynthStacks(
-  app: App,
-  config: OrganizationConfig,
-  ouIds: { infrastructure: string; applications: string },
-  inventory?: InventorySnapshot,
-): Phase2TopologyStack[] {
-  const stacks: Stack[] = [
-    new OrgForgeFoundationStack(app, 'OrgForgeFoundationStack', { config, infrastructureOuId: ouIds.infrastructure }),
-    ...config.projects.map(
-      (project) => new OrgForgeProjectStack(app, projectStackName(project.key), { project, applicationsOuId: ouIds.applications }),
-    ),
-  ];
+export function defaultSynthStacks(app: App, config: OrganizationConfig, ouIds: { infrastructure: string; applications: string }, inventory?: InventorySnapshot): Phase2TopologyStack[] {
+  const stacks: Stack[] = [new OrgForgeFoundationStack(app, 'OrgForgeFoundationStack', { config, infrastructureOuId: ouIds.infrastructure }),
+    ...config.projects.map((project) => new OrgForgeProjectStack(app, projectStackName(project.key), { project, applicationsOuId: ouIds.applications }))];
   const assembly = app.synth();
-  const synthesized = stacks.map((stack) => {
-    const artifact = assembly.getStackArtifact(stack.artifactId);
-    return { stackName: stack.stackName, templateBody: JSON.stringify((artifact as { template: unknown }).template) };
-  });
+  const synthesized = stacks.map((stack) => ({ stackName: stack.stackName, templateBody: JSON.stringify(assembly.getStackArtifact(stack.artifactId).template) }));
   if (!inventory) return synthesized;
-  const freshTemplates = Object.fromEntries(synthesized.map((s) => {
-    const template = JSON.parse(s.templateBody) as CfnTemplate;
-    template.Resources ??= {}; // CDK omits Resources entirely for never-enabled foundation stacks.
-    return [s.stackName, template];
-  }));
-  return Object.entries(reconcileTopology({ config, inventory, freshTemplates }).templates)
-    .map(([stackName, template]) => ({ stackName, templateBody: JSON.stringify(template) }));
+  const freshTemplates = Object.fromEntries(synthesized.map((s) => { const template = JSON.parse(s.templateBody); template.Resources ??= {}; return [s.stackName, template]; }));
+  return Object.entries(reconcileTopology({ config, inventory, freshTemplates }).templates).map(([stackName, template]) => ({ stackName, templateBody: JSON.stringify(template) }));
 }
 
-interface IdentityCenterInstance {
-  instanceArn: string;
-  identityStoreId: string;
-}
-
-/**
- * Management-owned permission sets: only the sets used in management
- * assignments (locked convention). AWS forbids delegated admins from
- * modifying sets provisioned in the management account, so ownership of
- * those sets must live with a management deployment.
- */
 export function managementOwnedSets(config: OrganizationConfig): Record<string, { sessionHours: number; policies: string[] }> {
   if (!config.identity.enabled) return {};
   const set = config.identity.permissionSets[MANAGEMENT_PERMISSION_SET];
-  if (!set) {
-    throw new Error(`identity enabled but permission set '${MANAGEMENT_PERMISSION_SET}' (required for management) is missing from config.identity.permissionSets`);
-  }
+  if (!set) throw new Error(`missing management-owned permission set '${MANAGEMENT_PERMISSION_SET}'`);
   return { [MANAGEMENT_PERMISSION_SET]: set };
 }
 
-/** Synthesize the management-owned permission-set stage (asset-free, direct change sets). */
-function buildOwnershipStack(
-  config: OrganizationConfig,
-  instances: IdentityCenterInstance[],
-): Phase2TopologyStack | undefined {
-  const ownedSets = managementOwnedSets(config);
-  const instance = instances[0];
-  if (Object.keys(ownedSets).length === 0 || !instance?.instanceArn) return undefined;
+function ownershipTemplate(config: OrganizationConfig, identityCenter: GeneratedConfig['identityCenter']): Phase2TopologyStack | undefined {
+  if (!config.identity.enabled) return undefined;
+  if (!identityCenter.instanceArn || !identityCenter.identityStoreId) throw new Error('live Identity Center instance/store is required before topology mutation');
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  const stack = new OrgForgeAccessResourcesStack(app, MGMT_OWNERSHIP_STACK, {
-    instanceArn: instance.instanceArn,
-    identityStoreId: instance.identityStoreId,
-    permissionSets: ownedSets,
-    synthesizer: managementSynthesizer(),
-  });
-  const artifact = app.synth().getStackArtifact(stack.artifactId);
-  return { stackName: MGMT_OWNERSHIP_STACK, templateBody: JSON.stringify((artifact as { template: unknown }).template) };
+  const stack = new OrgForgeAccessResourcesStack(app, MGMT_OWNERSHIP_STACK, { ...identityCenter,
+    permissionSets: managementOwnedSets(config), synthesizer: managementSynthesizer() });
+  return { stackName: stack.stackName, templateBody: JSON.stringify(app.synth().getStackArtifact(stack.artifactId).template) };
 }
 
-/** Steady-state topology loop: gates → deploy → rediscover → persist → init. */
+/** Native topology first, then per-target lifecycle checkpoints; no Git/generated fallback. */
 export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<GeneratedConfig> {
-  const { config } = input;
-  const native = !!deps.loadInventory;
-  if (native && (!deps.persistInventory || !deps.deployInventoryStack)) throw new Error('native inventory deployment wiring incomplete');
-  let previous = input.previous;
-  if (deps.loadInventory) previous = generatedFromInventory({ config, inventory: await deps.loadInventory(),
-    identityCenter: previous?.identityCenter ?? { instanceArn: '', identityStoreId: '' } });
+  if (!deps.loadInventory || !deps.persistInventory || !deps.deployInventoryStack || !deps.deployment || !deps.verifyOrg) throw new Error('native inventory/lifecycle wiring is required');
+  const config = validateOrganizationConfig(input.config);
+  const initial = await deps.loadInventory();
+  const contextOf = (inventory: InventorySnapshot, identityCenter: GeneratedConfig['identityCenter']): LiveContext => ({ version: 1, inventory,
+    active: selectActiveAccounts(config, inventory), generated: generatedFromInventory({ config, inventory, identityCenter }) });
+  const initialContext = contextOf(initial, input.previous?.identityCenter ?? { instanceArn: '', identityStoreId: '' });
   const preflight = await deps.preflight(config);
-  if (!preflight.ok) {
-    throw new Error(`preflight failed: ${preflight.failures.join('; ')} (no changes were made)`);
-  }
-  if (!native) await deps.checkStable(config);
-  if (!previous || previous.managementAccountId === '') {
-    throw new Error('no recorded management account: run bootstrap first');
-  }
-  // Adopted policies are external content: verify they really deny leave and
-  // self-close BEFORE the policies stack makes any topology change. A bad
-  // candidate aborts the whole run without a single mutation.
+  if (!preflight.ok) throw new Error(`preflight failed: ${preflight.failures.join('; ')} (no changes were made)`);
   if (input.adoptedPolicyId) {
-    if (!deps.describePolicy) {
-      throw new Error('adopted baseline wiring incomplete: describePolicy is required to gate adoption');
-    }
+    if (!deps.describePolicy || !deps.attachmentOps) throw new Error('adopted policy wiring incomplete');
     verifyAdoptedContent(await deps.describePolicy(input.adoptedPolicyId));
   }
-  // Identity Center instance reads are independent of topology state; discover
-  // first so the ownership stage can bind the live instance ARN.
-  const { organizationId, rootId, instances } = await deps.discover();
-  const ownershipStack = buildOwnershipStack(config, instances);
-  const extras = [...(input.extraManagementStacks ?? []), ...(ownershipStack ? [ownershipStack] : [])];
-  let outputs: Record<string, Record<string, string>>;
-  let authoritative: InventorySnapshot | undefined;
-  if (native) {
-    authoritative = await applyInventoryTopology({
-      loadInventory: deps.loadInventory!, persistInventory: deps.persistInventory!, deploy: deps.deployInventoryStack!,
-      synthesize(inventory) {
-        const freshTemplates = Object.fromEntries(deps.synthStacks(config, previous!.ouIds).map((s) => {
-          const t = JSON.parse(s.templateBody) as CfnTemplate; t.Resources ??= {}; return [s.stackName, t];
-        }));
-        const reconciled = reconcileTopology({ config, inventory, freshTemplates });
-        for (const extra of extras) {
-          const template = JSON.parse(extra.templateBody) as CfnTemplate;
-          if (Object.keys(template.Resources ?? {}).length) reconciled.templates[extra.stackName] = template;
-        }
-        return reconciled;
-      },
-    });
-    outputs = Object.fromEntries(Object.entries(authoritative.stacks).map(([name, stack]) => [name, stack.outputs]));
-  } else {
-    outputs = await deps.deploy([...deps.synthStacks(config, previous.ouIds), ...extras]);
-  }
-  const identityCenter = instances[0] ?? previous.identityCenter;
-  const generated = authoritative ? generatedFromInventory({ config, inventory: authoritative,
-    identityCenter }) : rediscoverGenerated({
-    config,
-    previous,
-    topologyOutputs: outputs,
-    organizationId,
-    rootId,
-    homeRegion: config.homeRegion,
-    instances,
+  const discovery = await deps.discover();
+  if (discovery.organizationId !== initial.manifest.installation.organizationId || discovery.rootId !== initialContext.generated.rootId) throw new Error('discovery disagrees with native installation identity');
+  const identityCenter = discovery.instances[0] ?? initialContext.generated.identityCenter;
+  const ownership = ownershipTemplate(config, identityCenter);
+  const extras = [...input.extraManagementStacks, ...(ownership ? [ownership] : [])];
+  const allowed = new Map([['OrgForgeBillingStack', 'AWS::Budgets::Budget'], ['OrgForgePoliciesStack', 'AWS::Organizations::Policy'], [MGMT_OWNERSHIP_STACK, 'AWS::SSO::PermissionSet']]);
+  const extraTemplates = Object.fromEntries(extras.map((s) => {
+    const template = JSON.parse(s.templateBody) as CfnTemplate; template.Resources ??= {};
+    if (!allowed.has(s.stackName) || Object.values(template.Resources).some((r) => r.Type !== allowed.get(s.stackName))) throw new Error('unsupported management template resources');
+    return [s.stackName, template];
+  }));
+  if (!extraTemplates.OrgForgeBillingStack || !extraTemplates.OrgForgePoliciesStack) throw new Error('native billing/policy template wiring is required');
+  if (!Object.keys(extraTemplates.OrgForgeBillingStack.Resources).length || !input.adoptedPolicyId && !Object.keys(extraTemplates.OrgForgePoliciesStack.Resources).length) throw new Error('unexpected empty management template');
+  const inventory = await applyInventoryTopology({ loadInventory: deps.loadInventory, persistInventory: deps.persistInventory, deploy: deps.deployInventoryStack,
+    synthesize(live) {
+      const fresh = Object.fromEntries(defaultSynthStacks(new App({ context: { '@aws-cdk/core:versionReporting': false } }), config, initialContext.generated.ouIds)
+        .map((s) => { const template = JSON.parse(s.templateBody); template.Resources ??= {}; return [s.stackName, template]; }));
+      const desired = reconcileTopology({ config, inventory: live, freshTemplates: fresh });
+      for (const [name, template] of Object.entries(extraTemplates)) if (Object.keys(template.Resources).length) desired.templates[name] = template;
+      return desired;
+    },
   });
-  await deps.persist(generated);
-  const accounts = [
-    ...(generated.accountIds.dns ? [{ name: 'dns', accountId: generated.accountIds.dns }] : []),
-    ...(generated.accountIds.images ? [{ name: 'images', accountId: generated.accountIds.images }] : []),
-    ...Object.entries(generated.accountIds.projects ?? {}).flatMap(([project, envs]) => {
-      const projectConfig = config.projects.find((p) => p.key === project);
-      return Object.entries(envs).map(([env, accountId]) => {
-        const envConfig =
-          projectConfig?.environments[env as 'beta' | 'prod'] ?? projectConfig?.environments.sandbox?.find((s) => s.name === env);
-        const extraRegions = (envConfig?.deployRegions ?? []).filter((r) => r !== config.homeRegion);
-        return {
-          name: `${project}/${env}`,
-          accountId,
-          projectKey: project,
-          ...(extraRegions.length > 0 ? { regions: extraRegions } : {}),
-        };
-      });
-    }),
-  ];
-  await deps.init({ accounts, defaultRegion: config.homeRegion });
-  await runMemberPhase(deps, {
-    config,
-    generated,
-    memberPhase: input.memberPhase,
-    adoptedPolicyId: input.adoptedPolicyId,
-  });
-  return generated;
-}
-
-/**
- * Steady-state member phase (locked order): access, opt-in central DNS,
- * repos, images, then pipelines, then management assignments,
- * adopted-policy check, and readiness verification. Skipped when unwired
- * so bootstrap-handoff paths keep working.
- */
-async function runMemberPhase(
-  deps: Phase2Deps,
-  input: { config: OrganizationConfig; generated: GeneratedConfig; memberPhase?: boolean; adoptedPolicyId?: string },
-): Promise<void> {
-  const { config, generated } = input;
-  if (input.memberPhase === false) return;
-  if (!deps.memberDeploy || !deps.memberOutputs || !deps.verifyOrg) {
-    console.warn('warning: member phase not wired — skipping member deploys and verification');
-    return;
+  let context = contextOf(inventory, identityCenter);
+  await deps.persist(context);
+  const manifest = buildDeploymentManifest({ config, context, previous: inventory.manifest.targets ?? [] });
+  const members = synthesizeMemberTemplates({ config, context, manifest });
+  const freshTemplates = { ...members, ...Object.fromEntries(manifest.targets.filter((t) => t.kind === 'management' && extraTemplates[t.stackName])
+    .map((t) => [t.key, extraTemplates[t.stackName]])) };
+  // Assignment-only management templates need the delegated groups' native
+  // IDs. Their deployment is a second checkpointed wave, never a set fallback.
+  const managementAssignments = manifest.targets.find((t) => t.stackName === MGMT_ASSIGNMENTS_STACK && t.action === 'deploy');
+  const firstWave = { ...manifest, targets: manifest.targets.filter((t) => t.key !== managementAssignments?.key) };
+  let effective = await applyDeploymentManifest({ ...deps.deployment, loadInventory: deps.loadInventory, persistInventory: deps.persistInventory,
+    async reconcileImages() {
+      const imagesAccountId = context.inventory.accounts['foundation/images']?.accountId;
+      if (!imagesAccountId) return;
+      if (!deps.imagesEc2) throw new Error('imagesEc2 native wiring is required for active shares or historical cleanup');
+      const installationTag = createHash('sha256').update(context.inventory.manifest.installation.installationId).digest('hex').slice(0, 16);
+      await syncAmiShares(await deps.imagesEc2(imagesAccountId), { installationTag, imagesAccountId,
+        shares: (config.foundation.images.enabled ? config.foundation.images.amiShares : []).map((share) => ({ name: share.name, amiIds: [...share.amiIds],
+          accountIds: share.projects.flatMap((p) => Object.values(context.generated.accountIds.projects?.[p] ?? {})) })) });
+    },
+  }, { manifest: firstWave, freshTemplates, expectedRootFingerprint: templateFingerprint(inventory.stacks[ROOT_INVENTORY_STACK].template) });
+  context = contextOf(await deps.loadInventory(), identityCenter);
+  if (managementAssignments) {
+    const groupsTarget = effective.targets.find((t) => t.stackName === DELEGATED_ACCESS_STACK && t.action === 'deploy');
+    const groups = groupsTarget && await deps.deployment.readTarget(groupsTarget);
+    if (!groups) throw new Error('delegated group ownership is missing after resource deployment');
+    const template = synthesizeManagementAssignments({ config, context, groupOutputs: groups.outputs })!;
+    const second = await applyDeploymentManifest({ ...deps.deployment, loadInventory: deps.loadInventory, persistInventory: deps.persistInventory,
+      async reconcileImages() {} }, { manifest: { ...manifest, targets: [managementAssignments] }, freshTemplates: { [managementAssignments.key]: template },
+      expectedRootFingerprint: templateFingerprint(context.inventory.stacks[ROOT_INVENTORY_STACK].template) });
+    effective = { ...effective, targets: [...effective.targets, ...second.targets] };
+    context = contextOf(await deps.loadInventory(), identityCenter);
   }
-  const wave1 = buildWave1Targets({ config, generated });
-  await deps.memberDeploy(wave1);
-  const wave1Outputs = await deps.memberOutputs(
-    wave1.map((t) => ({ name: t.stackName, accountId: t.accountId, region: t.region, stackName: t.stackName })),
-  );
-
-  if (config.identity.enabled) {
-    // The delegated resources have applied before their assignment-only stage.
-    await deps.memberDeploy([{ name: 'member-assignments', accountId: generated.accountIds.orgInfra,
-      region: config.homeRegion, stackName: MEMBER_ASSIGNMENTS_STACK }]);
-    const assignments = resolveAccessAssignments({ config, generated }).management.map((a) => ({
-      group: a.group, permissionSet: a.permissionSet, targetAccountId: a.accountId,
-    }));
-    const usedSets = Array.from(new Set(assignments.map((a) => a.permissionSet)));
-    const setArns: Record<string, string> = {};
-    for (const name of usedSets) {
-      if (!(name in config.identity.permissionSets)) {
-        throw new Error(`management assignment references permission set '${name}' which is not in config.identity.permissionSets`);
-      }
-      const arn = generated.identityCenter.permissionSetArns?.[name];
-      if (!arn) throw new Error(`management assignment needs owned permission-set ARN '${name}'`);
-      setArns[name] = arn;
-    }
-    const groupIds = resolveGroupIds([...new Set(assignments.map((a) => a.group))], wave1Outputs[ACCESS_STACK] ?? {});
-    const mgmtApp = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-    const mgmtStack = new OrgForgeAccessAssignmentsStack(mgmtApp, MGMT_ASSIGNMENTS_STACK, {
-      instanceArn: generated.identityCenter.instanceArn, permissionSetArns: setArns, groupIds, assignments,
-      synthesizer: managementSynthesizer(),
-    });
-    const mgmtArtifact = mgmtApp.synth().getStackArtifact(mgmtStack.artifactId);
-    await deps.deploy([{ stackName: MGMT_ASSIGNMENTS_STACK, templateBody: JSON.stringify((mgmtArtifact as { template: unknown }).template) }]);
-  }
-
-  // Disabled features disappear from the active projection, not from native
-  // ownership. Their managed permissions must still be cleaned before success.
-  const imagesAccountId = generated.inventory?.accounts['foundation/images']?.accountId ?? generated.accountIds.images;
-  if (imagesAccountId) {
-    if (!deps.imagesEc2) {
-      throw new Error('images account discovered but imagesEc2 wiring missing: pass an (imagesAccountId) => Promise<ShareAmisDeps> factory');
-    }
-    const projectIds = generated.accountIds.projects ?? {};
-    const shares = (config.foundation.images.enabled ? config.foundation.images.amiShares : []).map((share) => ({
-      name: share.name,
-      amiIds: [...share.amiIds],
-      accountIds: share.projects.flatMap((key) => Object.values(projectIds[key] ?? {})),
-    }));
-    // The factory binds to the DISCOVERED images account, not the recorded one.
-    const installationId = generated.inventory?.installation.installationId ?? `org-forge:${generated.managementAccountId}:${generated.organizationId}`;
-    const installationTag = createHash('sha256').update(installationId).digest('hex').slice(0, 16);
-    await syncAmiShares(await deps.imagesEc2(imagesAccountId), { installationTag, imagesAccountId, shares });
-  }
-
   if (input.adoptedPolicyId) {
-    if (!deps.describePolicy || !deps.attachmentOps) {
-      throw new Error('adopted policy wiring incomplete: describePolicy and attachmentOps are required');
-    }
-    verifyAdoptedContent(await deps.describePolicy(input.adoptedPolicyId));
-    await ensureAdoptedAttachment(deps.attachmentOps, { policyId: input.adoptedPolicyId, rootId: generated.rootId });
+    verifyAdoptedContent(await deps.describePolicy!(input.adoptedPolicyId));
+    await ensureAdoptedAttachment(deps.attachmentOps!, { policyId: input.adoptedPolicyId, rootId: context.generated.rootId });
   }
-
-  const verdict = await deps.verifyOrg(generated);
-  if (!verdict.ok) {
-    throw new Error(`readiness verification failed: ${verdict.failures.join('; ')}`);
-  }
+  await deps.persist(context);
+  const verdict = await deps.verifyOrg(effective, context);
+  if (!verdict.ok) throw new Error(`native stack verification failed: ${verdict.failures.join('; ')}`);
+  return context.generated;
 }

@@ -10,6 +10,14 @@ export interface DeployTemplateInput {
 /** Generic create-or-update change-set deploy with no-op and recovery semantics. */
 export async function deployTemplate(cfn: CfnClient, input: DeployTemplateInput): Promise<Record<string, string>> {
   const { stackName, templateBody } = input;
+  let template: { Resources?: unknown; Outputs?: object };
+  try { template = JSON.parse(templateBody); } catch (error) { throw new Error('invalid native JSON template', { cause: error }); }
+  if (!template.Resources || typeof template.Resources !== 'object' || Array.isArray(template.Resources) || Object.keys(template.Resources).length === 0) {
+    throw new Error('empty native template is not a cleanup operation: use explicit lifecycle actions');
+  }
+  if (Buffer.byteLength(templateBody, 'utf8') > 51_200 || Object.keys(template.Resources).length > 500 || Object.keys(template.Outputs ?? {}).length > 200) {
+    throw new Error('native template capacity limit exceeded');
+  }
   const existing = await describeStackOrNull(cfn, stackName);
   const outputsOf = (stack: { Outputs?: { OutputKey?: string; OutputValue?: string }[] }) =>
     Object.fromEntries((stack.Outputs ?? []).map((o) => [o.OutputKey ?? '', o.OutputValue ?? '']));
@@ -21,7 +29,7 @@ export async function deployTemplate(cfn: CfnClient, input: DeployTemplateInput)
     return outputsOf(created);
   }
   const status = existing.StackStatus ?? '';
-  if (/ROLLBACK|FAILED|REVIEW_IN_PROGRESS/.test(status)) {
+  if (!['CREATE_COMPLETE', 'UPDATE_COMPLETE', 'IMPORT_COMPLETE'].includes(status)) {
     throw new Error(`stack ${stackName} is in ${status}: recovery: inspect CloudFormation events — bootstrap refuses to recreate resources blindly`);
   }
   if (await createReadyChangeSet(cfn, { stackName, changeSetType: 'UPDATE', templateBody, tags: input.tags }) === 'no-changes') return outputsOf(existing);

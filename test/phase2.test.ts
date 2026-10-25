@@ -1,366 +1,92 @@
-import { App } from 'aws-cdk-lib';
-import { expect, test, vi } from 'vitest';
-import { defaultSynthStacks, expectedTopologyStacks, runPhase2 } from '../lib/pipeline/phase2.js';
-import example from '../config/organization.config.example.js';
-import { validateOrganizationConfig } from '../lib/config/schema.js';
-import type { GeneratedConfig } from '../lib/config/generate.js';
-import { sharingMemory } from './fixtures/sharing-memory.js';
-import { permissionSetOutputKey, groupOutputKey } from '../lib/access/permission-set-outputs.js';
+import { expect, test } from 'vitest';
+import { runPhase2 } from '../lib/pipeline/phase2.js';
+import { nativePhase2Fixture } from './fixtures/native-phase2.js';
+import { parseLiveContext } from '../lib/config/live-context.js';
 
-const config = validateOrganizationConfig(example);
-const permissionOutputs = Object.fromEntries(
-  Object.entries(config.identity.permissionSets).map(([name]) => [permissionSetOutputKey(name), `arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-${name}`]),
-);
-
-function previous(): GeneratedConfig {
-  return {
-    managementAccountId: '111111111111',
-    organizationId: 'o-x',
-    rootId: 'r-x',
-    homeRegion: 'us-west-2',
-    ouIds: { infrastructure: 'ou-infra', applications: 'ou-apps' },
-    accountIds: { orgInfra: '222222222222', source: '333333333333' },
-    identityCenter: { instanceArn: 'arn:old', identityStoreId: 'd-old' },
-  };
-}
-
-const bootstrapOutputs = {
-  OrgForgeBootstrapStack: { OrgInfraAccountId: '222222222222', SourceAccountId: '333333333333', InfrastructureOuId: 'ou-infra', ApplicationsOuId: 'ou-apps' },
-  OrgForgeFoundationStack: { DnsAccountId: '444444444444', ImagesAccountId: '555555555555' },
-  OrgForgeProjectExampleStack: { BetaAccountId: '666666666666', ProdAccountId: '777777777777' },
-  OrgForgeAccessOwnershipStack: { [permissionSetOutputKey('OrganizationAdmin')]: 'arn:aws:sso:::permissionSet/ssoins-x/ps-orgadmin-owned' },
-};
-
-function deps(overrides: Record<string, unknown> = {}) {
-  const deploy = vi.fn().mockResolvedValue(bootstrapOutputs);
-  const persist = vi.fn().mockResolvedValue(undefined);
-  const init = vi.fn().mockResolvedValue({});
-  return {
-    preflight: vi.fn().mockResolvedValue({ ok: true, warnings: [], failures: [] }),
-    checkStable: vi.fn().mockResolvedValue(undefined),
-    synthStacks: vi.fn().mockReturnValue([{ stackName: 'OrgForgeFoundationStack', templateBody: '{}' }]),
-    deploy,
-    discover: vi.fn().mockResolvedValue({ organizationId: 'o-x', rootId: 'r-x', instances: [{ instanceArn: 'arn:new', identityStoreId: 'd-new' }] }),
-    persist,
-    init,
-    ...overrides,
-  };
-}
-
-const input = { config, previous: previous() };
-
-test('aborts pre-change on preflight failure', async () => {
-  const d = deps({ preflight: vi.fn().mockResolvedValue({ ok: false, warnings: [], failures: ['bad'] }) });
-  await expect(runPhase2(d, input)).rejects.toThrow(/preflight/i);
-  expect(d.deploy).not.toHaveBeenCalled();
-  expect(d.persist).not.toHaveBeenCalled();
+test('native-only phase2 ignores source IDs, persists disposable context and applies the complete target manifest', async () => {
+  const f = nativePhase2Fixture();
+  const result = await runPhase2(f.deps, { config: f.config, previous: { ...f.context.generated, managementAccountId: '999999999999' }, extraManagementStacks: f.extraManagementStacks });
+  expect(result.accountIds.orgInfra).toBe('222222222222');
+  expect(result.accountIds.projects).toEqual({ payments: { beta: '666666666666' } });
+  expect(f.writes).toContain('deploy:OrgForgeBillingStack');
+  expect(f.writes).toContain('deploy:OrgForgeProjectPipelinePayments');
+  expect(f.writes).toContain('deploy:MemberBaselineStack');
+  expect([...f.native.keys()]).toContain('bootstrap/666666666666/eu-west-1/CDKToolkit');
+  expect(parseLiveContext(f.persisted.at(-1)).generated.managementAccountId).toBe('111111111111');
+  expect(f.writes.at(-1)).toBe('verify');
 });
 
-test('aborts on rename gate', async () => {
-  const d = deps({ checkStable: vi.fn().mockRejectedValue(new Error('possible project rename')) });
-  await expect(runPhase2(d, input)).rejects.toThrow(/rename/i);
-  expect(d.deploy).not.toHaveBeenCalled();
+test('missing native or lifecycle wiring refuses before any deployment rather than using generated/Git fallback', async () => {
+  const f = nativePhase2Fixture();
+  await expect(runPhase2({ ...f.deps, loadInventory: undefined } as never, { config: f.config, previous: f.context.generated,
+    extraManagementStacks: f.extraManagementStacks })).rejects.toThrow(/native|inventory|wiring/i);
+  expect(f.writes).toEqual([]);
 });
 
-test('full pass writes committed generated file and inits accounts', async () => {
-  const d = deps();
-  const generated = await runPhase2(d, input);
-  expect(generated.accountIds.dns).toBe('444444444444');
-  expect(generated.accountIds.projects).toEqual({ example: { beta: '666666666666', prod: '777777777777' } });
-  expect(generated.identityCenter).toEqual({
-    instanceArn: 'arn:new',
-    identityStoreId: 'd-new',
-    permissionSetArns: { OrganizationAdmin: 'arn:aws:sso:::permissionSet/ssoins-x/ps-orgadmin-owned' },
-  });
-  expect(d.persist).toHaveBeenCalledTimes(1);
-  expect(d.init).toHaveBeenCalledWith(
-    expect.objectContaining({ accounts: expect.arrayContaining([{ name: 'dns', accountId: '444444444444' }, expect.objectContaining({ name: 'example/beta', accountId: '666666666666' })]) }),
-  );
+test('preflight failure and immutable identity changes refuse before native mutations', async () => {
+  const f = nativePhase2Fixture();
+  await expect(runPhase2({ ...f.deps, async preflight() { return { ok: false, failures: ['blocked'], warnings: [] }; } },
+    { config: f.config, extraManagementStacks: f.extraManagementStacks })).rejects.toThrow(/preflight/);
+  const changed = structuredClone(f.config); changed.projects[0].environments.beta!.email = 'renamed@example.com';
+  await expect(runPhase2(f.deps, { config: changed, extraManagementStacks: f.extraManagementStacks })).rejects.toThrow(/immutable/);
+  expect(f.writes).toEqual([]);
 });
 
-test('defaultSynthStacks renders foundation and project templates', () => {
-  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  const stacks = defaultSynthStacks(app, config, { infrastructure: 'ou-infra', applications: 'ou-apps' });
-  expect(stacks.map((s) => s.stackName)).toEqual(['OrgForgeFoundationStack', 'OrgForgeProjectExampleStack']);
-  expect(stacks[0].templateBody).toContain('AWS::Organizations::Account');
+test('real ownership output decoding precedes delegated groups/member sets and both assignment-only stages', async () => {
+  const f = nativePhase2Fixture(true);
+  const result = await runPhase2(f.deps, { config: f.config, extraManagementStacks: f.extraManagementStacks });
+  expect(result.identityCenter.permissionSetArns?.OrganizationAdmin).toMatch(/^arn:aws:sso:::permissionSet\//);
+  const key = (name: string) => `deploy:${name}`;
+  expect(f.writes.indexOf(key('OrgForgeAccessOwnershipStack'))).toBeLessThan(f.writes.indexOf(key('OrgForgeAccessStack')));
+  expect(f.writes.indexOf(key('OrgForgeAccessStack'))).toBeLessThan(f.writes.indexOf(key('OrgForgeAccessMemberAssignmentsStack')));
+  expect(f.writes.indexOf(key('OrgForgeAccessMemberAssignmentsStack'))).toBeLessThan(f.writes.indexOf(key('OrgForgeAccessAssignmentsStack')));
+  const delegated = f.native.get('member/222222222222/us-west-2/OrgForgeAccessStack')!;
+  expect(Object.values(delegated.template.Resources).some((r) => r.Type === 'AWS::SSO::PermissionSet' && r.Properties?.Name === 'OrganizationAdmin')).toBe(false);
 });
 
-test('extra management stacks deploy after projects', async () => {
-  const seen: string[][] = [];
-  const d = deps({
-    synthStacks: vi.fn().mockReturnValue([
-      { stackName: 'OrgForgeFoundationStack', templateBody: '{}' },
-      { stackName: 'OrgForgeProjectExampleStack', templateBody: '{}' },
-    ]),
-    deploy: vi.fn().mockImplementation(async (stacks: { stackName: string }[]) => {
-      seen.push(stacks.map((s) => s.stackName));
-      return bootstrapOutputs;
-    }),
-  });
-  await runPhase2(d, { ...input, extraManagementStacks: [{ stackName: 'OrgForgePoliciesStack', templateBody: '{}' }] });
-  expect(seen).toEqual([
-    ['OrgForgeFoundationStack', 'OrgForgeProjectExampleStack', 'OrgForgePoliciesStack', 'OrgForgeAccessOwnershipStack'],
-  ]);
+test('identity disable deletes assignments, preserves original group/set identities and can reenable from native state', async () => {
+  const f = nativePhase2Fixture(true);
+  await runPhase2(f.deps, { config: f.config, extraManagementStacks: f.extraManagementStacks });
+  const groupKey = 'member/222222222222/us-west-2/OrgForgeAccessStack';
+  const oldGroups = structuredClone(f.native.get(groupKey)!.physicalIds);
+  const disabled = structuredClone(f.config); disabled.identity.enabled = false;
+  await runPhase2(f.deps, { config: disabled, extraManagementStacks: f.extraManagementStacks });
+  expect(f.writes).toContain('wait:OrgForgeAccessAssignmentsStack');
+  expect(f.writes).toContain('wait:OrgForgeAccessMemberAssignmentsStack');
+  expect(f.native.get(groupKey)!.physicalIds).toEqual(oldGroups);
+  await runPhase2(f.deps, { config: f.config, extraManagementStacks: f.extraManagementStacks });
+  expect(f.native.get(groupKey)!.physicalIds).toEqual(oldGroups);
 });
 
-test('phase2 extras include billing and tiered policies', async () => {
-  const seen: string[] = [];
-  const d = deps({
-    synthStacks: vi.fn().mockReturnValue([{ stackName: 'OrgForgeFoundationStack', templateBody: '{}' }]),
-    deploy: vi.fn().mockImplementation(async (stacks: { stackName: string; templateBody: string }[]) => {
-      for (const s of stacks) {
-        if (s.stackName === 'OrgForgeAccessOwnershipStack') continue;
-        seen.push(`${s.stackName}:${s.templateBody}`);
-      }
-      return bootstrapOutputs;
-    }),
-  });
-  await runPhase2(d, {
-    ...input,
-    extraManagementStacks: [
-      { stackName: 'OrgForgePoliciesStack', templateBody: '{"policies":"tiered"}' },
-      { stackName: 'OrgForgeBillingStack', templateBody: '{"budgets":3}' },
-    ],
-  });
-  expect(seen).toEqual(['OrgForgeFoundationStack:{}', 'OrgForgePoliciesStack:{"policies":"tiered"}', 'OrgForgeBillingStack:{"budgets":3}']);
+test('adopted external policy content is checked before any native change and attachments remain idempotent', async () => {
+  const f = nativePhase2Fixture();
+  const deps = { ...f.deps, async describePolicy() { return { Statement: [{ Effect: 'Allow', Action: '*', Resource: '*' }] }; },
+    attachmentOps: { async listTargets() { return []; }, async attachPolicy() { throw new Error('must not attach bad content'); } } };
+  await expect(runPhase2(deps, { config: f.config, extraManagementStacks: f.extraManagementStacks, adoptedPolicyId: 'p-external' })).rejects.toThrow(/deny/);
+  expect(f.writes).toEqual([]);
 });
 
-test('extra stack failure aborts before persist', async () => {
-  const d = deps({
-    deploy: vi.fn().mockRejectedValue(new Error('policies failed')),
-  });
-  await expect(runPhase2(d, { ...input, extraManagementStacks: [{ stackName: 'OrgForgePoliciesStack', templateBody: '{}' }] })).rejects.toThrow(/policies failed/);
-  expect(d.persist).not.toHaveBeenCalled();
-  expect(d.init).not.toHaveBeenCalled();
+test('member deployment failures remain partial and cannot report successful readiness', async () => {
+  const f = nativePhase2Fixture();
+  await expect(runPhase2({ ...f.deps, deployment: { ...f.deps.deployment, async deployTarget() { throw new Error('member failed'); } } },
+    { config: f.config, extraManagementStacks: f.extraManagementStacks })).rejects.toThrow(/member failed/);
+  expect(f.writes).not.toContain('verify');
+  expect(f.writes).toContain('deploy:OrgForgeBillingStack');
 });
 
-function memberDeps(overrides: Record<string, unknown> = {}) {
-  const order: string[] = [];
-  return {
-    order,
-    memberDeploy: vi.fn().mockImplementation(async (targets: { stackName: string }[]) => {
-      order.push(`deploy:${targets.map((t) => t.stackName).join(',')}`);
-      return {};
-    }),
-    memberOutputs: vi.fn().mockResolvedValue({
-      OrgForgeAccessStack: { [groupOutputKey('OrgAdmins')]: 'g-1', [groupOutputKey('Developers')]: 'g-2', [groupOutputKey('ReleaseApprovers')]: 'g-3', ...permissionOutputs },
-      CentralDomainStack: {},
-    }),
-    verifyOrg: vi.fn().mockResolvedValue({ ok: true, failures: [] as string[] }),
-    describePolicy: vi.fn().mockResolvedValue({}),
-    attachmentOps: { listTargets: vi.fn().mockResolvedValue([]), attachPolicy: vi.fn().mockResolvedValue(undefined) },
-    imagesEc2: vi.fn().mockResolvedValue({
-      describeRequested: async () => [], discoverManaged: async () => [], writer: sharingMemory([]).writer,
-    }),
-    ...overrides,
-  };
-}
-
-test('ownership stage deploys with topology before wave 1; assignments stage follows wave 1', async () => {
-  const flagged = JSON.parse(JSON.stringify(example));
-  flagged.dns = { parentDomains: ['example.com'], createHostedZone: true };
-  const flaggedInput = { config: validateOrganizationConfig(flagged), previous: previous() };
-  const calls: string[] = [];
-  const d = {
-    ...deps(),
-    memberDeploy: vi.fn().mockImplementation(async (targets: { name: string }[]) => {
-      calls.push(`member:${targets.map((t) => t.name).join(',')}`);
-      return {};
-    }),
-    memberOutputs: vi.fn().mockResolvedValue({
-      OrgForgeAccessStack: { [groupOutputKey('OrgAdmins')]: 'g-1', [groupOutputKey('Developers')]: 'g-2', [groupOutputKey('ReleaseApprovers')]: 'g-3', ...permissionOutputs },
-      CentralDomainStack: { ParentZoneExampleComId: 'Z1' },
-    }),
-    deploy: vi.fn().mockImplementation(async (stacks: { stackName: string }[]) => {
-      calls.push(`mgmt:${stacks.map((s) => s.stackName).join(',')}`);
-      return bootstrapOutputs;
-    }),
-    verifyOrg: vi.fn().mockImplementation(async () => {
-      calls.push('verify');
-      return { ok: true, failures: [] as string[] };
-    }),
-    imagesEc2: vi.fn().mockResolvedValue({
-      describeRequested: async () => [], discoverManaged: async () => [], writer: sharingMemory([]).writer,
-    }),
-  };
-  await runPhase2(d, flaggedInput);
-  expect(calls).toEqual([
-    'mgmt:OrgForgeFoundationStack,OrgForgeAccessOwnershipStack',
-    'member:access,dns-central,app-repos,images,pipeline-example',
-    'member:member-assignments',
-    'mgmt:OrgForgeAccessAssignmentsStack',
-    'verify',
-  ]);
-});
-
-test('management assignments consume named ownership ARNs and mint no permission sets', async () => {
-  const base = memberDeps();
-  const d = {
-    ...deps(),
-    ...base,
-    memberDeploy: vi.fn().mockResolvedValue({}),
-    memberOutputs: vi.fn().mockResolvedValue({
-      OrgForgeAccessStack: {
-        [groupOutputKey('OrgAdmins')]: 'g-1',
-        [permissionSetOutputKey('PlatformOperator')]: 'arn:aws:sso:::permissionSet/ssoins-x/ps-platform',
-        [permissionSetOutputKey('ReleaseApprover')]: 'arn:aws:sso:::permissionSet/ssoins-x/ps-release',
-      },
-    }),
-    verifyOrg: vi.fn().mockResolvedValue({ ok: true, failures: [] as string[] }),
-  };
-  await runPhase2(d, input);
-  const deployMock = d.deploy as ReturnType<typeof vi.fn>;
-  const ownershipCall = deployMock.mock.calls[0][0].find((s: { stackName: string }) => s.stackName === 'OrgForgeAccessOwnershipStack');
-  expect(ownershipCall?.templateBody).toContain('PermissionSetOrganizationAdmin');
-  const assignmentsCall = deployMock.mock.calls[1][0][0];
-  expect(assignmentsCall.stackName).toBe('OrgForgeAccessAssignmentsStack');
-  const template = assignmentsCall.templateBody as string;
-  expect(template).not.toContain('AWS::SSO::PermissionSet');
-  expect(template).toContain('arn:aws:sso:::permissionSet/ssoins-x/ps-orgadmin-owned'); // owned ARN wins
-  expect(template).toContain('"g-1"'); // group id from wave-1 outputs
-  expect(template).not.toContain('"arn:old"');
-});
-
-test('ownership-stage ARNs take precedence over same-key wave-1 outputs', async () => {
-  const base = memberDeps();
-  const d = {
-    ...deps(),
-    ...base,
-    memberDeploy: vi.fn().mockResolvedValue({}),
-    memberOutputs: vi.fn().mockResolvedValue({
-      OrgForgeAccessStack: {
-        [groupOutputKey('OrgAdmins')]: 'g-1',
-        // stale duplicate publication of the same output key from wave 1
-        [permissionSetOutputKey('OrganizationAdmin')]: 'arn:aws:sso:::permissionSet/ssoins-x/ps-stale-wave1',
-      },
-    }),
-    verifyOrg: vi.fn().mockResolvedValue({ ok: true, failures: [] as string[] }),
-  };
-  await runPhase2(d, input);
-  const deployMock = d.deploy as ReturnType<typeof vi.fn>;
-  const template = deployMock.mock.calls[1][0][0].templateBody as string;
-  expect(template).toContain('arn:aws:sso:::permissionSet/ssoins-x/ps-orgadmin-owned');
-  expect(template).not.toContain('ps-stale-wave1');
-});
-
-test('member failure aborts before verify', async () => {
-  const d = {
-    ...deps(),
-    ...memberDeps({ memberDeploy: vi.fn().mockRejectedValue(new Error('dns blew up')) }),
-  };
-  await expect(runPhase2(d, input)).rejects.toThrow(/dns blew up/);
-  expect((d.verifyOrg as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
-});
-
-test('phase-2 verify list names the live ownership and assignments stages', () => {
-  const list = expectedTopologyStacks(['payments']);
-  expect(list).toContain('OrgForgeAccessOwnershipStack');
-  expect(list).toContain('OrgForgeAccessAssignmentsStack');
-  expect(list).not.toContain('OrgForgeAccessManagementStack');
-  expect(list).toContain('OrgForgeProjectPaymentsStack');
-});
-
-test('adopted policy content is verified before any topology deploy', async () => {
-  const calls: string[] = [];
-  const goodContent = {
-    Statement: [
-      {
-        Effect: 'Deny',
-        Action: ['organizations:LeaveOrganization', 'account:CloseAccount'],
-        Resource: '*',
-      },
-    ],
-  };
-  const d = {
-    ...deps(),
-    ...memberDeps(),
-    describePolicy: vi.fn().mockImplementation(async (id: string) => {
-      calls.push(`describe:${id}`);
-      return goodContent;
-    }),
-    deploy: vi.fn().mockImplementation(async (stacks: { stackName: string }[]) => {
-      calls.push(`deploy:${stacks.map((s) => s.stackName).join(',')}`);
-      return bootstrapOutputs;
-    }),
-  };
-  await runPhase2(d, { ...input, adoptedPolicyId: 'p-1' });
-  expect(calls.indexOf('describe:p-1')).toBe(0);
-  expect(calls.findIndex((c) => c.startsWith('deploy:'))).toBeGreaterThan(0);
-});
-
-test('adopted content mismatch aborts before deploy and attach', async () => {
-  const calls: string[] = [];
-  const d = {
-    ...deps(),
-    ...memberDeps(),
-    describePolicy: vi.fn().mockImplementation(async (id: string) => {
-      calls.push(`describe:${id}`);
-      return { Statement: [{ Effect: 'Allow', Action: '*', Resource: '*' }] };
-    }),
-    deploy: vi.fn().mockImplementation(async (stacks: { stackName: string }[]) => {
-      calls.push(`deploy:${stacks.map((s) => s.stackName).join(',')}`);
-      return bootstrapOutputs;
-    }),
-  };
-  await expect(runPhase2(d, { ...input, adoptedPolicyId: 'p-1' })).rejects.toThrow(/deny/i);
-  expect(calls.filter((c) => c.startsWith('deploy:'))).toEqual([]);
-  expect((d as unknown as { attachmentOps: { attachPolicy: ReturnType<typeof vi.fn> } }).attachmentOps.attachPolicy).not.toHaveBeenCalled();
-});
-
-function amiEc2(imageId: string) {
-  const memory = sharingMemory([{ kind: 'image', id: imageId, ownerAccountId: '555555555555', encrypted: false,
-    tags: {}, grants: [], snapshotIds: [] }]);
-  return {
-    describeRequested: vi.fn(async () => memory.resources()),
-    discoverManaged: async () => [], writer: memory.writer, resources: memory.resources,
-  };
-}
-
-function sharedInput() {
-  const shared = JSON.parse(JSON.stringify(example));
-  shared.foundation.images.amiShares = [{ name: 'gpu', amiIds: ['ami-0abc123'], projects: ['example'] }];
-  return { config: validateOrganizationConfig(shared), previous: previous() };
-}
-
-test('ami shares resolve to env account IDs', async () => {
-  const ec2 = amiEc2('ami-0abc123');
-  const d = { ...deps(), ...memberDeps(), imagesEc2: vi.fn().mockResolvedValue(ec2) };
-  await runPhase2(d, sharedInput());
-  expect(ec2.describeRequested).toHaveBeenCalledWith(['ami-0abc123']);
-  expect(ec2.resources()[0].grants).toEqual(['666666666666', '777777777777']);
-});
-
-test('images client factory is invoked once with the discovered images account', async () => {
-  const ec2 = amiEc2('ami-0abc123');
-  const factory = vi.fn().mockResolvedValue(ec2);
-  const d = { ...deps(), ...memberDeps(), imagesEc2: factory };
-  const prev = previous();
-  await runPhase2(d, {
-    config: validateOrganizationConfig((() => {
-      const shared = JSON.parse(JSON.stringify(example));
-      shared.foundation.images.amiShares = [{ name: 'gpu', amiIds: ['ami-0abc123'], projects: ['example'] }];
-      return shared;
-    })()),
-    previous: { ...prev, accountIds: { ...prev.accountIds, images: '999999999999' } },
-  });
-  expect(factory).toHaveBeenCalledTimes(1);
-  expect(factory).toHaveBeenCalledWith('555555555555'); // generated wins over previous
-});
-
-test('init receives per-env region lists from deployRegions', async () => {
-  const flagged = JSON.parse(JSON.stringify(example));
-  flagged.projects[0].environments.prod.deployRegions = ['eu-west-1'];
-  const initDeps = { init: vi.fn().mockResolvedValue({}) };
-  const d = { ...deps(initDeps), ...memberDeps() };
-  await runPhase2(d, { config: validateOrganizationConfig(flagged), previous: previous() });
-  const passed = (d.init as ReturnType<typeof vi.fn>).mock.calls[0][0];
-  const prod = passed.accounts.find((a: { name: string }) => a.name === 'example/prod');
-  expect(prod).toEqual(expect.objectContaining({ accountId: '777777777777', projectKey: 'example', regions: ['eu-west-1'] }));
-  const beta = passed.accounts.find((a: { name: string }) => a.name === 'example/beta');
-  expect(beta.regions).toBeUndefined(); // no deployRegions → home-region only
-});
-
-test('ami shares without ec2 wiring fail closed', async () => {
-  const d = { ...deps(), ...memberDeps(), imagesEc2: undefined };
-  await expect(runPhase2(d, sharedInput())).rejects.toThrow(/imagesEc2|wiring/i);
+test('reenable after recorded assignment deletion uses native delete intent until its waiter finishes', async () => {
+  const f = nativePhase2Fixture(true);
+  await runPhase2(f.deps, { config: f.config, extraManagementStacks: f.extraManagementStacks });
+  const rootManifest = f.root().template.Metadata!.OrgForgeInventory as any;
+  const target = rootManifest.targets.find((t: any) => t.stackName === 'OrgForgeAccessAssignmentsStack');
+  target.action = 'delete';
+  rootManifest.targetStates[target.key] = { state: 'deleting' };
+  rootManifest.stacks[target.stackName] = { state: 'deleting', accountKeys: [] };
+  f.native.get(target.key)!.status = 'DELETE_IN_PROGRESS';
+  let waited = false;
+  await runPhase2({ ...f.deps, deployment: { ...f.deps.deployment,
+    async waitDeleted(t) { waited = true; f.native.delete(t.key); },
+  } }, { config: f.config, extraManagementStacks: f.extraManagementStacks });
+  expect(waited).toBe(true);
+  expect((await f.loadNative()).manifest.targetStates?.[target.key]).toEqual({ state: 'owned' });
 });

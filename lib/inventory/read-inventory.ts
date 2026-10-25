@@ -10,8 +10,8 @@ export interface InventoryReader {
 
 const goodStates = new Set(['CREATE_COMPLETE', 'UPDATE_COMPLETE', 'IMPORT_COMPLETE']);
 
-function validateStack(stack: OwnedStackSnapshot, expected: InstallationIdentity, name: string): void {
-  if (!goodStates.has(stack.status)) {
+function validateStack(stack: OwnedStackSnapshot, expected: InstallationIdentity, name: string, deleting = false): void {
+  if (!goodStates.has(stack.status) && !(deleting && stack.status === 'DELETE_IN_PROGRESS')) {
     throw new Error(`inventory stack ${name} is ${stack.status}: recovery: inspect CloudFormation before retrying`);
   }
   const arnParts = stack.stackId.split(':');
@@ -44,10 +44,10 @@ export async function loadInventory(
   for (const [name, registration] of Object.entries(manifest.stacks)) {
     const stack = await reader.readStack(name);
     if (!stack) {
-      if (registration.state === 'pending') continue;
+      if (registration.state === 'pending' || registration.state === 'deleting') continue;
       throw new Error(`missing owned inventory stack ${name}: recovery required`);
     }
-    validateStack(stack, expected, name);
+    validateStack(stack, expected, name, registration.state === 'deleting');
     stacks[name] = stack;
   }
   for (const name of await reader.listOwnedStackNames(expected.installationId)) {

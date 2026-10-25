@@ -73,13 +73,17 @@ export function buildDeploymentManifest(input: { config: OrganizationConfig; con
     const old = deploymentTargetSchema.parse(raw);
     if (selected.has(old.key)) continue;
     const action = old.purpose === 'assignments' ? 'delete'
-      : ['pipeline', 'source', 'images'].includes(old.purpose) ? 'deactivate' : 'preserve';
+      : ['pipeline', 'source', 'images'].includes(old.purpose) || old.purpose === 'baseline' && old.kind === 'member' ? 'deactivate' : 'preserve';
     selected.set(old.key, { ...old, action });
   }
   const result = [...selected.values()];
   // Reuse the inventory authority contract to reject foreign account/kind and
   // unsafe deletion records, even if supplied by an unsupported caller.
-  parseInventoryManifest({ ...inventory.manifest, accounts: inventory.accounts, targets: result });
+  // Validate desired coordinates, not a fictitious applied journal. A recorded
+  // deletion still belongs to the old delete action until its waiter finishes,
+  // even when the next desired action is deploy (reenable).
+  parseInventoryManifest({ ...inventory.manifest, accounts: inventory.accounts, targets: result, targetStates: undefined,
+    stacks: Object.fromEntries(Object.entries(inventory.manifest.stacks).filter(([, state]) => state.state !== 'deleting')) });
   return { installationId: installation.installationId, targets: result,
     identityWork: config.identity.enabled ? 'manage' : result.some((t) => t.purpose === 'assignments' && t.action === 'delete') ? 'cleanup' : 'none' };
 }
