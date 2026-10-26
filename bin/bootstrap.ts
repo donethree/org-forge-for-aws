@@ -31,7 +31,7 @@ import { createDeploymentAdapter } from '../lib/pipeline/deployment-adapter.js';
 import { deployTemplate } from '../lib/pipeline/deploy-topology.js';
 import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';
 import { persistManifest, templateFingerprint } from '../lib/inventory/manifest.js';
-import { assertBootstrapGitPrerequisites, commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
+import { assertBootstrapGitPrerequisites, assertCommittedBootstrapSource, commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
 import { verifyPipelineHandoff } from '../lib/bootstrap/pipeline-handoff.js';
 import { identityWorkFromInventory, runPreflight } from '../lib/bootstrap/preflight.js';
 import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
@@ -65,10 +65,10 @@ function credentialError(error: unknown, action: string): Error {
 }
 
 async function main() {
+  const expectedSourceFingerprint = await assertBootstrapGitPrerequisites({ run: runCommand }, { workdir: process.cwd() });
   const { default: input } = await import('../config/organization.config.js');
   const { default: generated } = await import('../config/organization.generated.js');
   const config = validateOrganizationConfig(input);
-  await assertBootstrapGitPrerequisites({ run: runCommand }, { workdir: process.cwd() });
   const region = config.homeRegion;
   const credentials = fromIni({ profile });
   const sts = new STSClient({ credentials, region });
@@ -179,6 +179,7 @@ async function main() {
     },
   };
 
+  await assertCommittedBootstrapSource({ run: runCommand }, { workdir: process.cwd(), expectedSourceFingerprint });
   const ids = await ensureManagementStack({ cfn, run: runCommand }, { config, rootId,
     installation: installationIdentity({ managementAccountId: callerAccountId, organizationId: orgPre.Organization?.Id ?? '',
       organizationName: config.organizationName, homeRegion: region }),
@@ -227,7 +228,7 @@ async function main() {
     },
   });
   writeFileSync('config/organization.generated.ts', formatGeneratedConfig(discovered));
-  await commitGeneratedFile({ run: runCommand }, { workdir: process.cwd() });
+  await commitGeneratedFile({ run: runCommand }, { workdir: process.cwd(), expectedSourceFingerprint });
   console.log('discovered foundation accounts; regenerated config/organization.generated.ts');
 
   const memberRole = (accountId: string) => `arn:aws:iam::${accountId}:role/OrganizationAccountAccessRole`;
@@ -279,7 +280,8 @@ async function main() {
         if (!root) throw new Error('bootstrap root inventory vanished: recovery required'); return root;
       }, async deploy(template) { await deployTemplate(cfn, { stackName: ROOT_INVENTORY_STACK, templateBody: JSON.stringify(template) }); } }, expected, next);
     },
-    async seedSource() { await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(), remoteUrl: repoUrl, sourceEnv: memberEnvs['source']! }); },
+    async seedSource() { await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(), remoteUrl: repoUrl,
+      sourceEnv: memberEnvs['source']!, expectedSourceFingerprint }); },
   }, { config, identityCenter: discovered.identityCenter });
 
   const deployRoleArn = `arn:aws:iam::${ids.accountIds.orgInfra}:role/OrgForgeDeployBuildRole`;

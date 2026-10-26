@@ -1,8 +1,8 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
+import { assertBootstrapGitPrerequisites, commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
 const sourceEnv = { ...process.env, AWS_ACCESS_KEY_ID: 'source-key', AWS_SECRET_ACCESS_KEY: 'source-secret', AWS_SESSION_TOKEN: 'source-token' };
 
@@ -104,4 +104,62 @@ test('unrelated staged changes refuse before adding the generated file or commit
   await expect(commitGeneratedFile({ run: runCommand }, { workdir })).rejects.toThrow(/staged|unrelated/i);
   expect((await git(workdir, 'rev-parse', 'HEAD')).stdout).toBe(head);
   expect((await git(workdir, 'diff', '--cached', '--name-only')).stdout.trim()).toBe('unrelated.txt');
+});
+
+const prerequisites = { run: (cmd: string, args: string[], opts: Parameters<typeof runCommand>[2]) => cmd === 'aws'
+  ? Promise.resolve({ stdout: 'aws-cli/fixture', exitCode: 0 }) : runCommand(cmd, args, opts) };
+
+test('committed config symlink cannot smuggle mutable checkout-external source into bootstrap', async () => {
+  const workdir = await localRepoWithCommit('symlink');
+  const outside = mkdtempSync(join(tmpdir(), 'org-forge-external-source-'));
+  try {
+    mkdirSync(join(workdir, 'config'));
+    writeFileSync(join(outside, 'source.ts'), 'export default { organizationName: "external" };\n');
+    symlinkSync(join(outside, 'source.ts'), join(workdir, 'config/organization.config.ts'));
+    await git(workdir, 'add', '.'); await git(workdir, 'commit', '-m', 'symlink configuration');
+    await expect(assertBootstrapGitPrerequisites(prerequisites, { workdir })).rejects.toThrow(/symlink|external/i);
+  } finally { rmSync(workdir, { recursive: true, force: true }); rmSync(outside, { recursive: true, force: true }); }
+});
+
+test.each(['unstaged', 'untracked-import', 'ignored-import'])('bootstrap refuses %s source before its first mutation', async (kind) => {
+  const workdir = await localRepoWithCommit(kind);
+  try {
+    mkdirSync(join(workdir, 'config/projects'), { recursive: true });
+    writeFileSync(join(workdir, 'config/organization.config.ts'), kind === 'unstaged' ? 'export default { organizationName: "old-org" };\n' : 'import project from "./projects/private.project.js"; export default { project };\n');
+    if (kind === 'ignored-import') writeFileSync(join(workdir, '.gitignore'), 'config/projects/private.project.ts\n');
+    await git(workdir, 'add', '.'); await git(workdir, 'commit', '-m', 'configuration');
+    if (kind === 'unstaged') writeFileSync(join(workdir, 'config/organization.config.ts'), 'export default { organizationName: "new-org" };\n');
+    else writeFileSync(join(workdir, 'config/projects/private.project.ts'), 'export default { key: "private" };\n');
+    let mutated = false;
+    const bootstrap = async () => { await assertBootstrapGitPrerequisites(prerequisites, { workdir }); mutated = true; };
+    await expect(bootstrap()).rejects.toThrow(/commit|source/i);
+    expect(mutated).toBe(false);
+    expect((await git(workdir, 'show', 'HEAD:config/organization.config.ts')).stdout).not.toContain('new-org');
+  } finally { rmSync(workdir, { recursive: true, force: true }); }
+});
+
+test.each(['dirty', 'new-commit'])('seeding refuses %s deployment source changed after bootstrap validation', async (kind) => {
+  const workdir = await localRepoWithCommit(`changed-${kind}`); const remoteUrl = await bareRemote();
+  try {
+    mkdirSync(join(workdir, 'config'));
+    writeFileSync(join(workdir, 'config/organization.config.ts'), 'export default { organizationName: "old-org" };\n');
+    await git(workdir, 'add', '.'); await git(workdir, 'commit', '-m', 'configuration');
+    const expectedSourceFingerprint = await assertBootstrapGitPrerequisites(prerequisites, { workdir });
+    writeFileSync(join(workdir, 'config/organization.config.ts'), 'export default { organizationName: "new-org" };\n');
+    if (kind === 'new-commit') { await git(workdir, 'add', '.'); await git(workdir, 'commit', '-m', 'unexpected new configuration'); }
+    await expect(ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceEnv, expectedSourceFingerprint })).rejects.toThrow(/commit|source/i);
+    expect((await git(workdir, 'ls-remote', remoteUrl, 'refs/heads/main')).stdout).toBe('');
+  } finally { rmSync(workdir, { recursive: true, force: true }); rmSync(remoteUrl, { recursive: true, force: true }); }
+});
+
+test('generated-only refresh preserves the validated source fingerprint and can be seeded', async () => {
+  const workdir = await localRepoWithCommit('generated-consistency'); const remoteUrl = await bareRemote();
+  try {
+    const expectedSourceFingerprint = await assertBootstrapGitPrerequisites(prerequisites, { workdir });
+    mkdirSync(join(workdir, 'config'));
+    writeFileSync(join(workdir, 'config/organization.generated.ts'), 'export default {};\n');
+    await commitGeneratedFile({ run: runCommand }, { workdir });
+    expect(await assertBootstrapGitPrerequisites(prerequisites, { workdir })).toBe(expectedSourceFingerprint);
+    expect(await ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceEnv, expectedSourceFingerprint })).toBe('pushed');
+  } finally { rmSync(workdir, { recursive: true, force: true }); rmSync(remoteUrl, { recursive: true, force: true }); }
 });

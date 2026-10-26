@@ -38,7 +38,21 @@ A placeholder-root synth is an offline preview, never a deployable discovery
 result. Complete README manual steps: root MFA, Organizations ALL features,
 deliverable emails, and the Identity Center organization instance when enabled.
 Install Git and AWS CLI (CodeCommit helper), configure Git author/committer, and
-leave no unrelated staged files. Prepare management credentials and registrar
+commit the intended deployment source, including new/imported project files:
+
+```bash
+git add config/organization.config.ts config/projects
+git commit -m "Configure organization"
+```
+
+Review the diff first; never commit credentials/secrets. Bootstrap refuses
+unrelated staged files, unstaged tracked edits and untracked/ignored source imports.
+Configuration must use committed repository source, not external local files or
+ignored dependency/build/task directories. Only organization.generated.ts may
+be dirty: bootstrap refreshes that disposable projection itself. Do not edit or
+commit deployment source during bootstrap; its source fingerprint is rechecked
+before management mutation, generated commit and seeding.
+Prepare management credentials and registrar
 access separately; nothing here promises anonymous CLI access.
 
 ## 3. Read-only preflight, then bootstrap
@@ -55,7 +69,7 @@ operator access when identity is disabled). Preflight pins clients to homeRegion
 Bootstrap can repair missing SSO delegation, but refuses foreign SSO delegation.
 Git seeding uses short-lived source-account credentials and a command-local AWS
 credential helper: exact current HEAD goes to remote refs/heads/main without force.
-Only the generated projection is committed; unrelated staged changes are refused.
+Bootstrap commits only the generated projection; all intended source must already be committed.
 Serialize bootstrap with pipeline/manual mutations. Inspect failed/nonterminal
 stacks or native conflicts before retry; resumability is not unconditional recovery.
 

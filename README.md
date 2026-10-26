@@ -18,7 +18,7 @@ F[ORG]E — bootstraps a small AWS organization from config: foundation and proj
 - **Prepare unique, deliverable member-account email addresses** (e.g. `aws+org-infra@example.com` — plus-addressing only if your mail provider supports it). Do not point these at DNS this project will later own.
 - **Identity Center, when enabled**: enable its organization instance in the home region from the management console (AWS account access mode, built-in directory). The tooling discovers it; it does not create the instance. External IdP configuration is currently rejected. Delegated administration to org-infra is automated by bootstrap; the supported groups and permission sets must keep their documented mappings. Identity-disabled fresh installs skip identity/delegation work; approval still needs separately authorized human credentials.
 - **Domains/registrar**: approve registration/contact changes and update nameservers manually. Project zones belong to project CDK. Set `dns.createHostedZone: true` only for bare parent zones in the dns account. Use the actual project nameserver outputs or CentralDomainStack `ParentZoneNameservers*` outputs, not `ParentZoneId*` zone IDs. DNS migration is never automatic; opting out preserves native zone ownership.
-- **Run the bootstrap** from a Git checkout with Node >=22, pinned pnpm dependencies, Git, AWS CLI (including its built-in CodeCommit credential helper), and management-account CLI credentials. Configure a Git author and leave no unrelated staged changes. Bootstrap checks these prerequisites before management mutation, commits only the generated projection, and seeds the current HEAD to remote `refs/heads/main` without force-pushing. Git network calls use short-lived source-account credentials and command-local helper configuration, not the operator's management profile; no credentials are written to remote URLs or Git config.
+- **Run the bootstrap** from a Git checkout with Node >=22, pinned pnpm dependencies, Git, AWS CLI (including its built-in CodeCommit credential helper), and management-account CLI credentials. Configure a Git author and commit intended configuration/imported project files first; leave no unrelated staged changes or uncommitted source. Bootstrap checks these prerequisites before management mutation, commits only the generated projection, and seeds the same validated source to remote `refs/heads/main` without force-pushing. Git network calls use short-lived source-account credentials and command-local helper configuration, not the operator's management profile; no credentials are written to remote URLs or Git config.
 
 ## Quick commands
 
@@ -80,6 +80,10 @@ read-only service configuration matched. Real event delivery, KMS artifact
 transfer, application deployment, runtime ECR use and AMI launch remain separate,
 explicitly authorized live acceptance tests.
 
+Bootstrap requires committed deployment source (including imported project files),
+with no unrelated staged changes or unstaged/untracked source. Only the generated
+projection may be dirty; bootstrap rechecks the source fingerprint before seeding.
+Configuration must not import external local files or disposable ignored trees.
 Packaging requires Git and `zip`, a clean tracked tree, and a new output path.
 It archives approved committed blobs, excludes local config/generated IDs,
 custom projects, dependency/state trees and hidden credentials, and inserts safe

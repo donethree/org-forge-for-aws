@@ -1,5 +1,6 @@
 import { isAbsolute, normalize } from 'node:path';
 import { devNull } from 'node:os';
+import { createHash } from 'node:crypto';
 import { CommandFailed, type runCommand } from './run-command.js';
 
 export interface EnsureGitSourceInput {
@@ -8,6 +9,8 @@ export interface EnsureGitSourceInput {
   remoteUrl: string;
   trackingBranch?: string;
   sourceEnv: NodeJS.ProcessEnv;
+  /** Committed source consumed before bootstrap; excludes its generated projection. */
+  expectedSourceFingerprint?: string;
 }
 type Runner = { run: typeof runCommand };
 const GIT_TIMEOUT = 120_000;
@@ -24,26 +27,52 @@ export async function assertGeneratedFileStaging(deps: Runner, input: { workdir:
   if (other.length) throw new Error(`unrelated staged paths would be included in bootstrap work: unstage them before proceeding (${other.join(', ')})`);
 }
 
-/** Run before management mutation, then recheck staging immediately before commit. */
-export async function assertBootstrapGitPrerequisites(deps: Runner, input: { workdir: string }): Promise<void> {
+/** No checkout-only configuration may differ from the revision being seeded. */
+export async function assertCommittedBootstrapSource(deps: Runner, input: {
+  workdir: string; path?: string; expectedSourceFingerprint?: string;
+}): Promise<string> {
+  const file = generatedPath(input.path);
+  await assertGeneratedFileStaging(deps, input);
+  const at = (args: string[]) => deps.run('git', ['-C', input.workdir, '--literal-pathspecs', ...args], { timeoutMs: GIT_TIMEOUT });
+  await at(['rev-parse', '--verify', 'HEAD']);
+  const tracked = await at(['diff', 'HEAD', '--name-only', '--no-renames', '-z']);
+  const untracked = await at(['ls-files', '--others', '--exclude-standard', '-z']);
+  // Include ignored configuration imports too, without enumerating dependencies,
+  // CDK output or task artifacts. Configuration may not import those disposable trees.
+  const ignored = await deps.run('git', ['-C', input.workdir, 'ls-files', '--others', '--ignored', '--exclude-standard', '-z', '--', '.',
+    ':(exclude)node_modules', ':(exclude)**/node_modules', ':(exclude)cdk.out', ':(exclude)dist', ':(exclude).superpowers'], { timeoutMs: GIT_TIMEOUT });
+  const ignoredSource = ignored.stdout.split('\0').filter((p) => /^(config|bin|lib|scripts)\//.test(p) || /\.(?:[cm]?[jt]sx?|json|ya?ml)$/.test(p));
+  const dirty = [...tracked.stdout.split('\0'), ...untracked.stdout.split('\0'), ...ignoredSource].filter((p) => p && p !== file);
+  if (dirty.length) throw new Error(`bootstrap deployment source must be committed before mutation or seeding; inspect and commit intended source, never secrets (${[...new Set(dirty)].join(', ')})`);
+  const tree = await at(['ls-tree', '-r', '-z', 'HEAD']);
+  const records = tree.stdout.split('\0').filter((entry) => entry && entry.slice(entry.indexOf('\t') + 1) !== file);
+  if (records.some((entry) => entry.startsWith('120000 '))) throw new Error('bootstrap source must not contain symlinks to checkout-external configuration');
+  const fingerprint = createHash('sha256').update(records.join('\0')).digest('hex');
+  if (input.expectedSourceFingerprint && fingerprint !== input.expectedSourceFingerprint) throw new Error('committed bootstrap source changed after validation: inspect and restart bootstrap before seeding');
+  return fingerprint;
+}
+
+/** Run before loading deployment config and before the first management mutation. */
+export async function assertBootstrapGitPrerequisites(deps: Runner, input: { workdir: string }): Promise<string> {
   try {
     await deps.run('git', ['--version'], { timeoutMs: GIT_TIMEOUT });
     await deps.run('aws', ['--version'], { timeoutMs: GIT_TIMEOUT });
-    await assertGeneratedFileStaging(deps, input);
+    const fingerprint = await assertCommittedBootstrapSource(deps, input);
     await deps.run('git', ['-C', input.workdir, 'var', 'GIT_AUTHOR_IDENT'], { timeoutMs: GIT_TIMEOUT });
     await deps.run('git', ['-C', input.workdir, 'var', 'GIT_COMMITTER_IDENT'], { timeoutMs: GIT_TIMEOUT });
+    return fingerprint;
   } catch (error) {
     throw new Error(`bootstrap Git/AWS CLI prerequisites failed before deployment: ${error instanceof Error ? error.message : error}`, { cause: error });
   }
 }
 
 /** Bootstrap only: commit exactly the disposable generated file, never the caller's index. */
-export async function commitGeneratedFile(deps: Runner, input: { workdir: string; path?: string }): Promise<void> {
+export async function commitGeneratedFile(deps: Runner, input: { workdir: string; path?: string; expectedSourceFingerprint?: string }): Promise<void> {
   const file = generatedPath(input.path);
   const at = (args: string[]) => deps.run('git', ['-C', input.workdir, '--literal-pathspecs', ...args], { timeoutMs: GIT_TIMEOUT });
-  await assertGeneratedFileStaging(deps, input);
+  await assertCommittedBootstrapSource(deps, input);
   await at(['add', '--', file]);
-  await assertGeneratedFileStaging(deps, input);
+  await assertCommittedBootstrapSource(deps, input);
   const changed = await at(['diff', '--cached', '--name-only', '-z', '--', file]);
   if (!changed.stdout) return;
   await at(['commit', '--only', '-m', 'chore: refresh organization.generated.ts from AWS', '--', file]);
@@ -73,6 +102,7 @@ export async function ensureInitialGitRevision(deps: Runner, input: EnsureGitSou
   const remoteName = input.remoteName ?? 'codecommit';
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(remoteName)) throw new Error('invalid Git remote name');
   const destination = `refs/heads/${input.trackingBranch ?? 'main'}`;
+  const sourceFingerprint = await assertCommittedBootstrapSource(deps, input);
   const at = (args: string[]) => deps.run('git', ['-C', input.workdir,
     '-c', 'credential.helper=', '-c', 'credential.helper=!aws codecommit credential-helper $@', '-c', 'credential.UseHttpPath=true', ...args],
   { env, timeoutMs: GIT_TIMEOUT });
@@ -96,6 +126,7 @@ export async function ensureInitialGitRevision(deps: Runner, input: EnsureGitSou
     }
   }
   // Recheck local HEAD too: do not compare one revision then push another.
+  await assertCommittedBootstrapSource(deps, { ...input, expectedSourceFingerprint: sourceFingerprint });
   if ((await at(['rev-parse', '--verify', 'HEAD'])).stdout.trim() !== head) throw new Error('local HEAD changed during seeding: inspect and retry');
   await at(['push', remoteName, `HEAD:${destination}`]);
   return 'pushed';
