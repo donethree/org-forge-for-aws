@@ -41,7 +41,7 @@ const envSchema = z
     // plus-addressing support varies by mail provider (spec §19.1).
     email: z.string().email(),
     deployRegions: z.array(regionSchema).refine((regions) => new Set(regions).size === regions.length, 'duplicate deploy region').optional(),
-    runtimePullRoleNames: z.array(z.string().refine(isExactRolePath, 'runtime pull role must be an exact IAM role path/name (name <=64, path <=512, no wildcard or ARN)'))
+    runtimePullRoleNames: z.array(z.string().refine(isExactRolePath, 'runtime pull role must be an exact IAM role path/name (name <=64, path <=512, no wildcard, policy variable or ARN)'))
       .refine((roles) => new Set(roles.map((role) => role.toLowerCase())).size === roles.length, 'duplicate runtime pull role').optional(),
   })
   .strict();

@@ -67,6 +67,17 @@ test.each(['*', 'service-role/*', 'arn:aws:iam::999999999999:role/App', 'arn:aws
   const f = fixture(); f.config.projects[0].environments.beta.runtimePullRoleNames = [role];
   expect(() => validateOrganizationConfig(f.config)).toThrow();
 });
+test.each(['${aws:PrincipalTag/pullPath}/AppExecutionRole', 'literal/${aws:userid}/AppExecutionRole'])('policy variables cannot become runtime principal fences: %s', (role) => {
+  const f = fixture(); f.config.projects[0].environments.beta.runtimePullRoleNames = [role];
+  expect(() => validateOrganizationConfig(f.config)).toThrow();
+});
+test.each(['${aws:PrincipalTag/pullPath}/AppExecutionRole', 'literal/${aws:userid}/AppExecutionRole'])('direct repository synthesis refuses variable principal ARNs before creating resources: %s', (role) => {
+  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
+  expect(() => new ImagesStack(app, 'Images', { installationId: install,
+    access: { payments: { buildRoleArns: [], memberRoleArns: [], runtimeRoleArns: [`arn:aws:iam::666666666666:role/${role}`] } },
+  })).toThrow(/exact.*role/i);
+  expect(app.node.findChild('Images').node.children.some((child) => child.constructor.name === 'Repository')).toBe(false);
+});
 test('the real composer preserves each environment account and runtime role path in its repository admission', () => {
   const f = fixture(); const config = validateOrganizationConfig(f.config);
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
