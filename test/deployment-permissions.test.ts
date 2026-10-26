@@ -10,6 +10,7 @@ import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';
 import type { CloudFormationClient } from '@aws-sdk/client-cloudformation';
 import type { OrganizationsClient } from '@aws-sdk/client-organizations';
 import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
+import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
 
 const ACCOUNT = '111111111111';
 function resolve(value: any): any {
@@ -130,8 +131,13 @@ test('native change-set and budget operations match real resource scopes, not un
     expect(allows(policy, action, `arn:aws:cloudformation:eu-west-1:${ACCOUNT}:stack/OrgForgeBootstrapStack/id`), action).toBe(false);
     expect(allows(policy, action, 'arn:aws:cloudformation:us-west-2:999999999999:stack/OrgForgeBootstrapStack/id'), action).toBe(false);
   }
-  for (const action of ['budgets:ViewBudget', 'budgets:ModifyBudget', 'budgets:TagResource', 'budgets:UntagResource', 'budgets:ListTagsForResource']) {
-    expect(allows(policy, action, `arn:aws:budgets::${ACCOUNT}:budget/OrgForgeMonthly100Usd`), action).toBe(true);
+  const budgets = Template.fromStack(new OrgForgeBillingStack(new App(), 'Billing', {
+    alertEmails: ['billing@example.com'], thresholdsUsd: [1, 1.25, 10, 25],
+  })).findResources('AWS::Budgets::Budget');
+  for (const budget of Object.values(budgets) as any[]) for (const action of ['budgets:ViewBudget', 'budgets:ModifyBudget', 'budgets:TagResource', 'budgets:UntagResource', 'budgets:ListTagsForResource']) {
+    const name = budget.Properties.Budget.BudgetName;
+    expect(allows(policy, action, `arn:aws:budgets::${ACCOUNT}:budget/${name}`), `${action} ${name}`).toBe(true);
+    expect(allows(policy, action, `arn:aws:budgets::999999999999:budget/${name}`), action).toBe(false);
     expect(allows(policy, action, `arn:aws:budgets::${ACCOUNT}:budget/CorporateBudget`), action).toBe(false);
   }
   expect(allows(policy, 'sts:AssumeRole', 'arn:aws:iam::222222222222:role/OrganizationAccountAccessRole')).toBe(true);

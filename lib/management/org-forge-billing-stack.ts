@@ -3,7 +3,7 @@ import * as budgets from 'aws-cdk-lib/aws-budgets';
 import { Construct } from 'constructs';
 import { managementSynthesizer } from './management-synthesizer.js';
 import { budgetCents } from '../config/schema.js';
-import { boundedName } from '../config/names.js';
+import { boundedName, MONTHLY_BUDGET_PREFIX } from '../config/names.js';
 import { z } from 'zod';
 
 export function budgetLogicalId(amount: number): string {
@@ -34,7 +34,7 @@ export class OrgForgeBillingStack extends cdk.Stack {
     props.thresholdsUsd.forEach((limit) => {
       new budgets.CfnBudget(this, budgetLogicalId(limit), {
         budget: {
-          budgetName: boundedName('OrgForgeMonthly', [String(budgetCents(limit)), 'Cents'], 100, 'stage'),
+          budgetName: boundedName(MONTHLY_BUDGET_PREFIX, [String(budgetCents(limit)), 'Cents'], 100, 'stage'),
           budgetType: 'COST',
           timeUnit: 'MONTHLY',
           budgetLimit: { amount: limit, unit: 'USD' },

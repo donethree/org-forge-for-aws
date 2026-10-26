@@ -1,5 +1,6 @@
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { MGMT_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
+import { MONTHLY_BUDGET_RESOURCE_PATTERN } from '../config/names.js';
 
 const requirements = {
   'inventory-read': ['cloudformation:DescribeStacks', 'cloudformation:DescribeStackEvents', 'cloudformation:GetTemplate', 'cloudformation:ListStackResources'],
@@ -58,7 +59,7 @@ export function managementPermissionStatements(input: { partition: string; accou
     grant(['management-saml'], [`arn:${partition}:iam::${accountId}:saml-provider/AWSSSO_*_DO_NOT_DELETE`]),
     new iam.PolicyStatement({ actions: ['iam:PassRole'], resources: reservedRoles,
       conditions: { StringEquals: { 'iam:PassedToService': 'sso.amazonaws.com' } } }),
-    grant(['budgets'], [`arn:${partition}:budgets::${accountId}:budget/OrgForge*`]),
+    grant(['budgets'], [`arn:${partition}:budgets::${accountId}:budget/${MONTHLY_BUDGET_RESOURCE_PATTERN}`]),
     grant(['identitystore-read'], ['*']),
     grant(['member-assumption'], [`arn:${partition}:iam::*:role/OrganizationAccountAccessRole`]),
   ];

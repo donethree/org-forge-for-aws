@@ -23,3 +23,7 @@ export const appGitReadRoleName = (key: string) => boundedName('AppGitReadRole',
 export const projectArtifactBucketName = (org: string, key: string) => boundedName('org-forge-artifacts', [org, key], 63, 's3');
 export const organizationArtifactBucketName = (org: string) => boundedName('org-forge-artifacts', [org], 63, 's3');
 export const projectEcrRepositoryName = (key: string) => boundedName('org-forge', [key], 256, 'ecr');
+// Stage-style names normalize this prefix to lowercase; IAM resources must use
+// the identical case-sensitive prefix, without widening to arbitrary budgets.
+export const MONTHLY_BUDGET_PREFIX = 'OrgForgeMonthly';
+export const MONTHLY_BUDGET_RESOURCE_PATTERN = `${MONTHLY_BUDGET_PREFIX.toLowerCase()}-*`;
