@@ -176,7 +176,16 @@ export function reconcileTopology(input: {
       throw new Error(`missing owned account template ${identity.stackName}`);
     }
     templates[identity.stackName] ??= { Resources: {} };
-    preserveAccount(templates[identity.stackName], original, identity);
+    // A checkpointed addition to an owned stack is not deployed yet. Its
+    // original binding lives in the verified update intent, not the old stack.
+    const planned = inventory.manifest.stacks[identity.stackName]?.template;
+    const pending = !identity.accountId && !original.Resources[identity.logicalId] ? planned : undefined;
+    const resource = pending?.Resources[identity.logicalId];
+    if (pending && (resource?.Type !== 'AWS::Organizations::Account' ||
+        resource.Properties?.AccountName !== identity.accountName || resource.Properties?.Email !== identity.email)) {
+      throw new Error(`pending native account binding disagrees with inventory: ${identity.key}`);
+    }
+    preserveAccount(templates[identity.stackName], pending ?? original, identity);
   }
   for (const raw of declarations(config)) {
     const declaration = { ...raw, stackName: ownerNames.get(raw.stackName) ?? raw.stackName };
