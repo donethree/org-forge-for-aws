@@ -22,6 +22,9 @@ export function budgetCents(amount: number): number {
   return cents;
 }
 const budgetSchema = z.number().refine((value) => { try { budgetCents(value); return true; } catch { return false; } }, 'budget must be finite positive integer cents (at most two decimals, safely representable)');
+// Organizations CreateAccount is narrower than a generic name/email string.
+const accountNameSchema = z.string().min(1).max(50).regex(/^[\x20-\x7e]+$/, 'account name must contain printable ASCII only');
+const accountEmailSchema = z.string().email().min(6).max(64).regex(/^[\x20-\x7e]+$/, 'account email must contain ASCII only');
 
 /**
  * Foundation account emails are derived from the declared strategy — the
@@ -35,11 +38,11 @@ export function foundationEmail(accountEmail: { domain: string; localPartPrefix:
 
 const envSchema = z
   .object({
-    accountName: z.string().min(1).max(50),
+    accountName: accountNameSchema,
     enabled: z.boolean(),
     // Explicit literal per env. The forge never auto-generates addresses:
     // plus-addressing support varies by mail provider (spec §19.1).
-    email: z.string().email(),
+    email: accountEmailSchema,
     deployRegions: z.array(regionSchema).refine((regions) => new Set(regions).size === regions.length, 'duplicate deploy region').optional(),
     runtimePullRoleNames: z.array(z.string().refine(isExactRolePath, 'runtime pull role must be an exact IAM role path/name (name <=64, path <=512, no wildcard, policy variable or ARN)'))
       .refine((roles) => new Set(roles.map((role) => role.toLowerCase())).size === roles.length, 'duplicate runtime pull role').optional(),
@@ -88,11 +91,11 @@ export const OrganizationConfig = z
     accountEmail: z.object({ domain: domainSchema, localPartPrefix: z.string().min(1) }).strict(),
     foundation: z
       .object({
-        orgInfra: z.object({ accountName: z.string().min(1).max(50) }).strict(),
-        source: z.object({ accountName: z.string().min(1).max(50) }).strict(),
-        dns: z.object({ accountName: z.string().min(1).max(50), enabled: z.boolean() }).strict(),
+        orgInfra: z.object({ accountName: accountNameSchema }).strict(),
+        source: z.object({ accountName: accountNameSchema }).strict(),
+        dns: z.object({ accountName: accountNameSchema, enabled: z.boolean() }).strict(),
         images: z
-          .object({ accountName: z.string().min(1).max(50), enabled: z.boolean(), amiShares: z.array(AmiShare).default([]) })
+          .object({ accountName: accountNameSchema, enabled: z.boolean(), amiShares: z.array(AmiShare).default([]) })
           .strict(),
       })
       .strict(),
@@ -168,7 +171,7 @@ export const OrganizationConfig = z
     if (cfg.foundation.images.enabled) foundationAccounts.push(cfg.foundation.images);
     for (const account of foundationAccounts) {
       const derived = foundationEmail(cfg.accountEmail, account.accountName);
-      const parsed = z.string().email().safeParse(derived);
+      const parsed = accountEmailSchema.safeParse(derived);
       if (!parsed.success) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: `foundation account '${account.accountName}' derives invalid email '${derived}'` });
       }

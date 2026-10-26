@@ -58,3 +58,27 @@ test('invalid input reaches no account-changing dependency in the native orchest
   await expect(runPhase2(f.deps, { config: f.config, extraManagementStacks: f.extraManagementStacks })).rejects.toThrow();
   expect(f.writes).toEqual([]);
 });
+
+test.each([
+  ['project control character', (c: any) => { c.projects[0].environments.beta.accountName = 'bad\naccount'; }],
+  ['project non-ASCII name', (c: any) => { c.projects[0].environments.beta.accountName = 'café'; }],
+  ['foundation control character', (c: any) => { c.foundation.orgInfra.accountName = 'bad\taccount'; }],
+  ['project email over 64 characters', (c: any) => { c.projects[0].environments.beta.email = 'a'.repeat(60) + '@example.com'; }],
+  ['project AWS-forbidden local-part punctuation', (c: any) => { c.projects[0].environments.beta.email = 'aws%project@example.com'; }],
+  ['derived foundation email over 64 characters', (c: any) => { c.accountEmail.localPartPrefix = 'a'.repeat(45); }],
+  ['derived foundation AWS-forbidden punctuation', (c: any) => { c.accountEmail.localPartPrefix = 'aws&billing'; }],
+])('account service contracts reject %s before any inventory checkpoint', async (_, corrupt) => {
+  const c = structuredClone(example); corrupt(c);
+  expect(() => validateOrganizationConfig(c)).toThrow();
+  const f = nativePhase2Fixture();
+  await expect(runPhase2(f.deps, { config: c as never, extraManagementStacks: f.extraManagementStacks })).rejects.toThrow();
+  expect(f.writes).toEqual([]);
+});
+
+test('Organizations account email upper bound is inclusive and printable ASCII names remain supported', () => {
+  const c = structuredClone(example);
+  c.projects[0].environments.beta.accountName = 'Printable Account 123';
+  c.projects[0].environments.beta.email = 'a'.repeat(52) + '@example.com';
+  expect(c.projects[0].environments.beta.email).toHaveLength(64);
+  expect(validateOrganizationConfig(c).projects[0].environments.beta!.email).toBe(c.projects[0].environments.beta.email);
+});
