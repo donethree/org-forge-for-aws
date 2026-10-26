@@ -119,7 +119,8 @@ async function main() {
     deployment,
     preflight: (current) => runPreflight(current, {
       sts: { async getCallerIdentity() { return { Account: (await sts.send(new GetCallerIdentityCommand({}))).Account ?? '' }; } },
-      orgs: { async describeOrganization() { return { FeatureSet: (await orgs.send(new DescribeOrganizationCommand({}))).Organization?.FeatureSet ?? '' }; },
+      orgs: { async describeOrganization() { const out = await orgs.send(new DescribeOrganizationCommand({}));
+        return { FeatureSet: out.Organization?.FeatureSet ?? '', ManagementAccountId: out.Organization?.MasterAccountId ?? '' }; },
         async listRoots() { return { RootId: (await orgs.send(new ListRootsCommand({}))).Roots?.[0]?.Id ?? '' }; },
         async listDelegatedAdministrators() { return listSsoDelegatedAccounts(orgs); } },
       sso: { async listInstances() { return (await sso.send(new ListInstancesCommand({}))).Instances ?? []; } },

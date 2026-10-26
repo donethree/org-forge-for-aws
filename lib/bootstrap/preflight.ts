@@ -11,7 +11,7 @@ import { DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, M
 export interface PreflightClients {
   sts: { getCallerIdentity(): Promise<{ Account: string }> };
   orgs: {
-    describeOrganization(): Promise<{ FeatureSet: string }>;
+    describeOrganization(): Promise<{ FeatureSet: string; ManagementAccountId: string }>;
     listRoots(): Promise<{ RootId: string }>;
     listDelegatedAdministrators(): Promise<string[]>;
   };
@@ -47,7 +47,7 @@ export function createPreflightClients(options: {
     orgs: {
       async describeOrganization() {
         const out = await orgs.send(new DescribeOrganizationCommand({}));
-        return { FeatureSet: out?.Organization?.FeatureSet ?? '' };
+        return { FeatureSet: out?.Organization?.FeatureSet ?? '', ManagementAccountId: out?.Organization?.MasterAccountId ?? '' };
       },
       async listRoots() {
         const out = await orgs.send(new ListRootsCommand({}));
@@ -122,13 +122,18 @@ export async function runPreflight(
   }
 
   const { Account: caller } = await clients.sts.getCallerIdentity();
-  const callerAccountId = opts.callerAccountId ?? caller;
+  const callerAccountId = caller;
+  if (opts.callerAccountId && opts.callerAccountId !== caller) failures.push('expected caller does not match live STS caller');
   const recorded = resolved.generated?.managementAccountId;
   if (recorded && recorded !== '' && callerAccountId !== recorded) {
     failures.push(`sts caller ${callerAccountId} is not the recorded management account ${recorded}`);
   }
 
   const org = await clients.orgs.describeOrganization();
+  if (!/^\d{12}$/.test(org.ManagementAccountId ?? '') || caller !== org.ManagementAccountId) {
+    failures.push('STS caller is not the live organization management account, or its management identity is missing');
+    return { ok: false, warnings, failures, callerAccountId };
+  }
   if (org.FeatureSet !== 'ALL') {
     failures.push(`organization feature set is '${org.FeatureSet}': ALL features required (SCPs, member accounts)`);
   }

@@ -100,7 +100,7 @@ async function main() {
       async describeOrganization() {
         try {
           const out = await orgs.send(new DescribeOrganizationCommand({}));
-          return { FeatureSet: out.Organization?.FeatureSet ?? '' };
+          return { FeatureSet: out.Organization?.FeatureSet ?? '', ManagementAccountId: out.Organization?.MasterAccountId ?? '' };
         } catch (error) {
           throw credentialError(error, 'preflight');
         }

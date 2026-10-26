@@ -20,7 +20,7 @@ test('live reader uses the assumed caller and Organizations State, never a sourc
     throw new Error(`unexpected ${command.constructor.name}`);
   } } as unknown as CloudFormationClient;
   const orgs = { async send(command: any) {
-    if (command.constructor.name === 'DescribeOrganizationCommand') return { Organization: { Id: 'o-example' } };
+    if (command.constructor.name === 'DescribeOrganizationCommand') return { Organization: { Id: 'o-example', MasterAccountId: '111111111111' } };
     if (command.constructor.name === 'DescribeAccountCommand') return { Account: { State: 'CLOSED', Status: 'ACTIVE' } };
     throw new Error(`unexpected ${command.constructor.name}`);
   } } as unknown as OrganizationsClient;
@@ -28,4 +28,17 @@ test('live reader uses the assumed caller and Organizations State, never a sourc
   const result = await loadLiveInventory({ cfn, orgs, sts, organizationName: 'example-org', homeRegion: 'us-west-2', mode: 'steady' });
   expect(result?.manifest.installation.managementAccountId).toBe('111111111111');
   expect(result?.accountStates?.['666666666666']).toBe('CLOSED');
+});
+
+test.each([
+  ['222222222222', '111111111111'],
+  ['111111111111', undefined],
+])('initial discovery refuses caller %s with management identity %s before any CFN reads', async (caller, management) => {
+  const calls: string[] = [];
+  const cfn = { async send(command: any) { calls.push(command.constructor.name); return { Stacks: [], StackSummaries: [] }; } } as unknown as CloudFormationClient;
+  const orgs = { async send() { return { Organization: { Id: 'o-example', MasterAccountId: management } }; } } as unknown as OrganizationsClient;
+  const sts = { async send() { return { Account: caller }; } } as unknown as STSClient;
+  await expect(loadLiveInventory({ cfn, orgs, sts, organizationName: 'example-org', homeRegion: 'us-west-2', mode: 'bootstrap' }))
+    .rejects.toThrow(/management.*account|account.*management/i);
+  expect(calls).toEqual([]);
 });

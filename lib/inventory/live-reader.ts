@@ -11,7 +11,11 @@ export async function loadLiveInventory(input: {
 }): Promise<InventorySnapshot | null> {
   const caller = await input.sts.send(new GetCallerIdentityCommand({}));
   const organization = await input.orgs.send(new DescribeOrganizationCommand({}));
-  const expected = installationIdentity({ managementAccountId: caller.Account ?? '', organizationId: organization.Organization?.Id ?? '',
+  const management = organization.Organization?.MasterAccountId;
+  if (!management || !/^\d{12}$/.test(management) || caller.Account !== management) {
+    throw new Error('native inventory discovery requires the live organization management account caller');
+  }
+  const expected = installationIdentity({ managementAccountId: management, organizationId: organization.Organization?.Id ?? '',
     organizationName: input.organizationName, homeRegion: input.homeRegion });
   const inventory = await loadInventory(createInventoryReader(input.cfn), expected, input.mode);
   if (!inventory) return null;

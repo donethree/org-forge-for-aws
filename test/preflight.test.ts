@@ -43,7 +43,7 @@ function fakes(overrides: Partial<{
     orgs: {
       async describeOrganization() {
         calls.push('DescribeOrganization');
-        return { FeatureSet: featureSet };
+        return { FeatureSet: featureSet, ManagementAccountId: '111111111111' };
       },
       async listRoots() {
         calls.push('ListRoots');
@@ -150,6 +150,15 @@ test('caller mismatch fails', async () => {
   expect(result.failures.join('\n')).toMatch(/management account/i);
 });
 
+test('fresh disabled-identity bootstrap refuses a delegated member even when it can list roots', async () => {
+  const { clients, calls } = fakes({ account: '222222222222' });
+  clients.orgs.describeOrganization = async () => ({ FeatureSet: 'ALL', ManagementAccountId: '111111111111' });
+  const result = await runPreflight({ ...example, identity: { ...example.identity, enabled: false } }, clients, { mode: 'bootstrap' });
+  expect(result.ok).toBe(false);
+  expect(result.failures.join(' ')).toMatch(/management account/);
+  expect(calls).not.toContain('ListRoots');
+});
+
 test('missing identity instance fails when identity is enabled', async () => {
   const { clients } = fakes({ instances: [] });
   const result = await runPreflight(example, clients, { generated: validGenerated() });
@@ -189,7 +198,7 @@ test('preflight clients pin the configured home region, never the ambient one', 
     async send(command: unknown) {
       sent.push(command);
       if (command instanceof GetCallerIdentityCommand) return { Account: '111111111111' };
-      if (command instanceof DescribeOrganizationCommand) return { Organization: { FeatureSet: 'ALL' } };
+      if (command instanceof DescribeOrganizationCommand) return { Organization: { FeatureSet: 'ALL', MasterAccountId: '111111111111' } };
       if (command instanceof ListRootsCommand) return { Roots: [{ Id: 'r-ab12' }] };
       if (command instanceof ListDelegatedAdministratorsCommand) return { DelegatedAdministrators: [{ Id: '222222222222' }] };
       if (command instanceof ListInstancesCommand) return { Instances: [{ InstanceArn: 'arn:x' }] };
@@ -204,7 +213,7 @@ test('preflight clients pin the configured home region, never the ambient one', 
     credentials: (profile) => ({ __profile: profile }),
   });
   expect(await clients.sts.getCallerIdentity()).toEqual({ Account: '111111111111' });
-  expect(await clients.orgs.describeOrganization()).toEqual({ FeatureSet: 'ALL' });
+  expect(await clients.orgs.describeOrganization()).toEqual({ FeatureSet: 'ALL', ManagementAccountId: '111111111111' });
   expect(await clients.orgs.listRoots()).toEqual({ RootId: 'r-ab12' });
   expect(await clients.orgs.listDelegatedAdministrators()).toEqual(['222222222222']);
   expect(await clients.sso.listInstances()).toEqual([{ InstanceArn: 'arn:x' }]);
