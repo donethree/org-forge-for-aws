@@ -68,6 +68,22 @@ test('reserved management provisioning paths work while unrelated roles and prov
   expect(allows(policy, 'iam:PassRole', `arn:aws:iam::${ACCOUNT}:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_Admin_abc`, { 'iam:PassedToService': 'lambda.amazonaws.com' })).toBe(false);
 });
 
+test('current topology and budget provider contracts are authorized at their real resource types', () => {
+  const policy = statements();
+  for (const actions of Object.values(fixture.organizationProviders)) for (const action of actions) {
+    expect(allows(policy, action, '*'), action).toBe(true);
+  }
+  for (const action of fixture.budgetProvider) {
+    const resource = action.startsWith('billing:') ? `arn:aws:billing::${ACCOUNT}:billingview/primary`
+      : `arn:aws:budgets::${ACCOUNT}:budget/orgforgemonthly-100-cents-6ed9f8d9b56b`;
+    expect(allows(policy, action, resource), action).toBe(true);
+    expect(allows(policy, action, resource.replace(ACCOUNT, '999999999999')), action).toBe(false);
+  }
+  for (const action of Object.keys(fixture.excludedOptionalOperations).filter((a) => !a.includes('/'))) {
+    expect(allows(policy, action, sso[1]), `unsupported ${action}`).toBe(false);
+  }
+});
+
 test('assignment cleanup cannot delete native inventory, foreign stacks or stacks in another region/account', () => {
   const policy = statements(false);
   expect(allows(policy, 'cloudformation:DeleteStack', `arn:aws:cloudformation:us-west-2:${ACCOUNT}:stack/OrgForgeAccessAssignmentsStack/id`)).toBe(true);

@@ -1,17 +1,32 @@
 {
-  "retrievedAt": "2026-10-19",
+  "retrievedAt": "2026-10-25",
+  "currentSchemaBundle": {
+    "url": "https://schema.cloudformation.us-east-1.amazonaws.com/CloudformationSchema.zip",
+    "sha256": "6bd1dc38b2e72b30b506db94d3ff5c214a0194370eea1b272a1cdc2107426a53",
+    "schemas": {
+      "AWS::Budgets::Budget": "b2e94f2eb5ef7233251f3bdabecc503599976f6e65b3c91b55cb96012877a68c",
+      "AWS::IAM::Policy": "558b83d6187c3ece70014a9ece2f657762bcd487e21119b2a457c3237de4aa78",
+      "AWS::IAM::Role": "f43e323a6b7f7e652687bf09bd0c4c2bf986b62cfc8c466b4d5e88e88c4731a1",
+      "AWS::Organizations::Account": "a8a0f3828906c0e86323585b84a11d5702d61b426ec41ca943651228f7ee7ffc",
+      "AWS::Organizations::OrganizationalUnit": "a27b182049abe2e26650232f895cdc1f43cfcaf6945c3b015367a713d4baac11",
+      "AWS::Organizations::Policy": "935205b50cf07b830edf1b80876ea753dbe5159d4cf1aa3662ab764001f397ff",
+      "AWS::SSO::Assignment": "1ebaafae70da9ebce6cb167f7a9a1d09722edda642619fe865612fb36aa53cfc",
+      "AWS::SSO::PermissionSet": "e1bc71ce861f36b39c0b0247fcd7464739a29cc1dd0068e6003fe8ed759d3984"
+    }
+  },
   "references": {
-    "permissionSet": "https://raw.githubusercontent.com/aws-cloudformation/aws-cloudformation-resource-providers-sso/master/aws-sso-permissionset/aws-sso-permissionset.json",
-    "assignment": "https://raw.githubusercontent.com/aws-cloudformation/aws-cloudformation-resource-providers-sso/master/aws-sso-assignment/aws-sso-assignment.json",
+    "permissionSet": "https://schema.cloudformation.us-east-1.amazonaws.com/CloudformationSchema.zip",
+    "assignment": "https://schema.cloudformation.us-east-1.amazonaws.com/CloudformationSchema.zip",
     "managementProvisioning": "https://docs.aws.amazon.com/singlesignon/latest/userguide/iam-auth-access-using-id-policies.html#policyexamplemanageconnecteddirectory",
     "ssoResourceTypes": "https://servicereference.us-east-1.amazonaws.com/v1/sso/sso.json",
     "cloudFormationResourceTypes": "https://servicereference.us-east-1.amazonaws.com/v1/cloudformation/cloudformation.json",
-    "budgetResourceTypes": "https://servicereference.us-east-1.amazonaws.com/v1/budgets/budgets.json"
+    "budgetResourceTypes": "https://servicereference.us-east-1.amazonaws.com/v1/budgets/budgets.json",
+    "billingResourceTypes": "https://servicereference.us-east-1.amazonaws.com/v1/billing/billing.json"
   },
   "permissionSet": {
-    "create": ["sso:CreatePermissionSet", "sso:PutInlinePolicyToPermissionSet", "sso:AttachManagedPolicyToPermissionSet", "sso:ListManagedPoliciesInPermissionSet", "sso:TagResource"],
-    "read": ["sso:DescribePermissionSet", "sso:ListTagsForResource", "sso:ListManagedPoliciesInPermissionSet", "sso:GetInlinePolicyForPermissionSet"],
-    "update": ["sso:UpdatePermissionSet", "sso:TagResource", "sso:UntagResource", "sso:ListTagsForResource", "sso:AttachManagedPolicyToPermissionSet", "sso:DetachManagedPolicyFromPermissionSet", "sso:ListManagedPoliciesInPermissionSet", "sso:PutInlinePolicyToPermissionSet", "sso:DeleteInlinePolicyFromPermissionSet", "sso:ProvisionPermissionSet", "sso:DescribePermissionSetProvisioningStatus"],
+    "create": ["sso:CreatePermissionSet", "sso:PutInlinePolicyToPermissionSet", "sso:AttachManagedPolicyToPermissionSet", "sso:ListManagedPoliciesInPermissionSet", "sso:TagResource", "sso:DescribePermissionSet", "sso:ListTagsForResource", "sso:ListCustomerManagedPolicyReferencesInPermissionSet", "sso:GetInlinePolicyForPermissionSet", "sso:GetPermissionsBoundaryForPermissionSet"],
+    "read": ["sso:DescribePermissionSet", "sso:ListTagsForResource", "sso:ListManagedPoliciesInPermissionSet", "sso:ListCustomerManagedPolicyReferencesInPermissionSet", "sso:GetInlinePolicyForPermissionSet", "sso:GetPermissionsBoundaryForPermissionSet"],
+    "update": ["sso:UpdatePermissionSet", "sso:TagResource", "sso:UntagResource", "sso:ListTagsForResource", "sso:AttachManagedPolicyToPermissionSet", "sso:DetachManagedPolicyFromPermissionSet", "sso:ListManagedPoliciesInPermissionSet", "sso:ListCustomerManagedPolicyReferencesInPermissionSet", "sso:PutInlinePolicyToPermissionSet", "sso:GetPermissionsBoundaryForPermissionSet", "sso:DeleteInlinePolicyFromPermissionSet", "sso:ProvisionPermissionSet", "sso:DescribePermissionSet", "sso:GetInlinePolicyForPermissionSet", "sso:DescribePermissionSetProvisioningStatus"],
     "delete": ["sso:DeletePermissionSet"]
   },
   "assignment": {
@@ -21,11 +36,28 @@
   },
   "managementProvisioning": {
     "lists": ["iam:ListRoles", "iam:ListPolicies"],
-    "roles": ["iam:AttachRolePolicy", "iam:CreateRole", "iam:DeleteRole", "iam:DeleteRolePolicy", "iam:DetachRolePolicy", "iam:GetRole", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "iam:PutRolePolicy", "iam:UpdateRole", "iam:UpdateRoleDescription"],
-    "saml": ["iam:GetSAMLProvider", "iam:UpdateSAMLProvider"]
+    "roles": ["iam:AttachRolePolicy", "iam:CreateRole", "iam:DeleteRole", "iam:DeleteRolePolicy", "iam:DetachRolePolicy", "iam:GetRole", "iam:GetRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "iam:PutRolePolicy", "iam:UpdateRole", "iam:UpdateRoleDescription", "iam:UpdateAssumeRolePolicy", "iam:TagRole", "iam:UntagRole"],
+    "saml": ["iam:GetSAMLProvider", "iam:CreateSAMLProvider", "iam:UpdateSAMLProvider"]
+  },
+  "organizationProviders": {
+    "account": ["organizations:CreateAccount", "organizations:DescribeCreateAccountStatus", "organizations:MoveAccount", "organizations:ListAccounts", "organizations:ListParents", "organizations:TagResource", "organizations:DescribeAccount", "organizations:ListTagsForResource", "organizations:UntagResource", "organizations:ListRoots"],
+    "organizationalUnit": ["organizations:CreateOrganizationalUnit", "organizations:DescribeOrganizationalUnit", "organizations:ListParents", "organizations:ListOrganizationalUnitsForParent", "organizations:ListTagsForResource", "organizations:TagResource", "organizations:UntagResource", "organizations:UpdateOrganizationalUnit", "organizations:DeleteOrganizationalUnit"],
+    "policy": ["organizations:CreatePolicy", "organizations:DescribePolicy", "organizations:AttachPolicy", "organizations:ListPolicies", "organizations:ListTagsForResource", "organizations:ListTargetsForPolicy", "organizations:TagResource", "organizations:DetachPolicy", "organizations:UpdatePolicy", "organizations:UntagResource", "organizations:DeletePolicy"]
+  },
+  "budgetProvider": ["budgets:ModifyBudget", "budgets:TagResource", "budgets:ViewBudget", "billing:GetBillingViewData", "budgets:ListTagsForResource", "budgets:UntagResource"],
+  "excludedOptionalOperations": {
+    "sso:AttachCustomerManagedPolicyReferenceToPermissionSet": "No CustomerManagedPolicyReferences in the supported permission-set template; reads are still required and included.",
+    "sso:DetachCustomerManagedPolicyReferenceFromPermissionSet": "No supported customer-managed policy references to detach.",
+    "sso:PutPermissionsBoundaryToPermissionSet": "No PermissionsBoundary in the supported permission-set template; read remains required.",
+    "sso:DeletePermissionsBoundaryFromPermissionSet": "No supported boundary to remove.",
+    "sso:ListPermissionSets": "Provider list handler is not invoked by supported CRUD or native stack discovery.",
+    "organizations:CloseAccount": "Account deletion is forbidden to the pipeline; native retained identities survive config removal. Explicit retirement uses separate operator credentials.",
+    "iam:PutRolePermissionsBoundary": "No supported IAM role boundary. Bootstrap IAM role/policy are operator-owned; native root updates preserve them unchanged.",
+    "iam:DeleteRolePermissionsBoundary": "No supported IAM role boundary to remove.",
+    "iam:GetUserPolicy/PutUserPolicy/DeleteUserPolicy/GetGroupPolicy/PutGroupPolicy/DeleteGroupPolicy": "No IAM User/Group or user/group inline policies in any supported management template. Role-policy operations remain included on reserved SSO roles."
   },
   "notes": [
-    "Extracted provider handler permissions, not a copy of production policy constants. Provider update ends with ReadHandler and provisions ALL_PROVISIONED_ACCOUNTS.",
+    "Extracted current public us-east-1 schema bundle for all eight management resource types, not archived GitHub provider schemas or production policy constants. Snapshot hashes permit independent refresh. Supported CRUD permissions only; exclusions are explicit above. Provider read reconciliation applies even when optional fields are absent.",
     "Management IAM SAML Update is documented as conditionally necessary and is scoped to the reserved AWSSSO_*_DO_NOT_DELETE provider, not arbitrary providers.",
     "Local tests evaluate the action/resource/explicit condition subset only; these are not AWS IAM simulation or live provider acceptance.",
     "Identity Center instance and permission-set ARNs have no account/region segments. Assignment account resources are separate. ListInstances requires Resource:*.",
