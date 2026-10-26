@@ -4,7 +4,7 @@ import { MONTHLY_BUDGET_RESOURCE_PATTERN } from '../config/names.js';
 
 const requirements = {
   'inventory-read': ['cloudformation:DescribeStacks', 'cloudformation:DescribeStackEvents', 'cloudformation:GetTemplate', 'cloudformation:ListStackResources'],
-  'inventory-write': ['cloudformation:CreateChangeSet', 'cloudformation:DescribeChangeSet', 'cloudformation:ExecuteChangeSet', 'cloudformation:DeleteChangeSet'],
+  'inventory-write': ['cloudformation:CreateChangeSet', 'cloudformation:DescribeChangeSet', 'cloudformation:ExecuteChangeSet', 'cloudformation:DeleteChangeSet', 'cloudformation:TagResource', 'cloudformation:UntagResource'],
   'inventory-list': ['cloudformation:ListStacks'],
   'assignment-stack-delete': ['cloudformation:DeleteStack'],
   'assignment-create': ['sso:CreateAccountAssignment', 'sso:DescribeAccountAssignmentCreationStatus'],

@@ -45,6 +45,7 @@
     "policy": ["organizations:CreatePolicy", "organizations:DescribePolicy", "organizations:AttachPolicy", "organizations:ListPolicies", "organizations:ListTagsForResource", "organizations:ListTargetsForPolicy", "organizations:TagResource", "organizations:DetachPolicy", "organizations:UpdatePolicy", "organizations:UntagResource", "organizations:DeletePolicy"]
   },
   "budgetProvider": ["budgets:ModifyBudget", "budgets:TagResource", "budgets:ViewBudget", "billing:GetBillingViewData", "budgets:ListTagsForResource", "budgets:UntagResource"],
+  "taggedChangeSetDependencies": ["cloudformation:TagResource", "cloudformation:UntagResource"],
   "excludedOptionalOperations": {
     "sso:AttachCustomerManagedPolicyReferenceToPermissionSet": "No CustomerManagedPolicyReferences in the supported permission-set template; reads are still required and included.",
     "sso:DetachCustomerManagedPolicyReferenceFromPermissionSet": "No supported customer-managed policy references to detach.",
@@ -61,6 +62,6 @@
     "Management IAM SAML Update is documented as conditionally necessary and is scoped to the reserved AWSSSO_*_DO_NOT_DELETE provider, not arbitrary providers.",
     "Local tests evaluate the action/resource/explicit condition subset only; these are not AWS IAM simulation or live provider acceptance.",
     "Identity Center instance and permission-set ARNs have no account/region segments. Assignment account resources are separate. ListInstances requires Resource:*.",
-    "CloudFormation ChangeSet actions authorize stack ARNs, not changeSet ARN pseudo-scoping. Budgets uses ViewBudget/ModifyBudget, not the SDK operation names."
+    "CloudFormation CreateChangeSet operation AuthorizedActions includes TagResource/UntagResource for tagged requests and iam:PassRole when RoleARN is supplied. Native requests supply ownership Tags, not RoleARN. ChangeSet actions authorize stack ARNs, not changeSet ARN pseudo-scoping. Budgets uses ViewBudget/ModifyBudget, not SDK operation names."
   ]
 }

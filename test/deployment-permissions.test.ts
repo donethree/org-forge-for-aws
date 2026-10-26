@@ -11,6 +11,7 @@ import type { CloudFormationClient } from '@aws-sdk/client-cloudformation';
 import type { OrganizationsClient } from '@aws-sdk/client-organizations';
 import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
 import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
+import { createReadyChangeSet } from '../lib/bootstrap/change-sets.js';
 
 const ACCOUNT = '111111111111';
 function resolve(value: any): any {
@@ -126,6 +127,26 @@ test('recorded native-reader SDK calls match effective role permissions and conc
   for (const command of delegationCalls) {
     expect(allows(policy, `organizations:${command.constructor.name.replace(/Command$/, '')}`, '*')).toBe(true);
     expect(command.input.ServicePrincipal).toBe('sso.amazonaws.com');
+  }
+});
+
+test('actual tagged native change-set request has every required authorization in its stack scope', async () => {
+  const requests: Record<string, any>[] = [];
+  await createReadyChangeSet({ describeStacks: async () => ({ Stacks: [] }),
+    createChangeSet: async (request) => { requests.push(request); }, waitFor: async () => {}, executeChangeSet: async () => {},
+  }, { stackName: 'OrgForgeProjectPaymentsStack', changeSetType: 'CREATE', templateBody: '{"Resources":{}}',
+    tags: { 'org-forge:installation': `org-forge:${ACCOUNT}:o-example` } });
+  expect(requests).toHaveLength(1);
+  const request = requests[0];
+  expect(request.Tags).toEqual([{ Key: 'org-forge:installation', Value: `org-forge:${ACCOUNT}:o-example` }]);
+  expect(request.RoleARN).toBeUndefined(); // No PassRole dependency without an execution role.
+  const policy = statements();
+  for (const action of ['cloudformation:CreateChangeSet', ...fixture.taggedChangeSetDependencies]) {
+    const resource = `arn:aws:cloudformation:us-west-2:${ACCOUNT}:stack/${request.StackName}/id`;
+    expect(allows(policy, action, resource), action).toBe(true);
+    expect(allows(policy, action, resource.replace(ACCOUNT, '999999999999')), action).toBe(false);
+    expect(allows(policy, action, resource.replace('us-west-2', 'eu-west-1')), action).toBe(false);
+    expect(allows(policy, action, resource.replace(request.StackName, 'UnrelatedStack')), action).toBe(false);
   }
 });
 
