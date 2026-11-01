@@ -1,5 +1,4 @@
 import { writeFileSync } from 'node:fs';
-import { fromIni } from '@aws-sdk/credential-providers';
 import {
   CloudFormationClient,
   CreateChangeSetCommand,
@@ -21,8 +20,9 @@ import {
   OrganizationsClient,
 } from '@aws-sdk/client-organizations';
 import { ListInstancesCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
-import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
-import { assumeMemberCredentials } from '../lib/bootstrap/member-account-credentials.js';
+import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
+import { createCredentialProvider, normalizeCredentialChain, type CredentialChain, type AwsCredentialIdentityProvider } from '../lib/bootstrap/credentials.js';
+import { platformToolkitSpec } from '../lib/bootstrap/platform-toolkit.js';
 import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { ensureDelegatedAdmin } from '../lib/bootstrap/delegated-admin.js';
 import { ensureDeploymentTrust, ensureManagementStack } from '../lib/bootstrap/ensure-management-stack.js';
@@ -71,7 +71,8 @@ async function main() {
   const { default: generated } = await import('../config/organization.generated.js');
   const config = validateOrganizationConfig(input);
   const region = config.homeRegion;
-  const credentials = fromIni({ profile });
+  const operatorChain = normalizeCredentialChain({ base: { kind: 'profile', profile }, roles: [] });
+  const credentials = createCredentialProvider(operatorChain);
   const sts = new STSClient({ credentials, region });
   const orgs = new OrganizationsClient({ credentials, region });
   const sso = new SSOAdminClient({ credentials, region });
@@ -238,37 +239,22 @@ async function main() {
   console.log('discovered foundation accounts; regenerated config/organization.generated.ts');
 
   const memberRole = (accountId: string) => `arn:aws:iam::${accountId}:role/OrganizationAccountAccessRole`;
-  const memberEnvs: Record<string, NodeJS.ProcessEnv> = {};
-  for (const [name, accountId] of Object.entries(ids.accountIds)) {
-    const creds = await assumeMemberCredentials(
-      {
-        assumeRole: async (p) => {
-          const out = await sts.send(new AssumeRoleCommand(p)).catch((error) => {
-            throw credentialError(error, `assume ${name} admin role`);
-          });
-          return {
-            AccessKeyId: out.Credentials?.AccessKeyId,
-            SecretAccessKey: out.Credentials?.SecretAccessKey,
-            SessionToken: out.Credentials?.SessionToken,
-          };
-        },
-      },
-      memberRole(accountId),
-    ).catch((error) => {
-      throw credentialError(error, `assume ${name} admin role`);
-    });
-    memberEnvs[name] = { ...process.env, ...creds, AWS_REGION: region, AWS_DEFAULT_REGION: region,
-      AWS_PROFILE: undefined, AWS_DEFAULT_PROFILE: undefined, AWS_ROLE_ARN: undefined, AWS_WEB_IDENTITY_TOKEN_FILE: undefined };
-  }
+  const memberChain = (accountId: string, targetRegion: string): CredentialChain => ({ ...operatorChain,
+    roles: [...operatorChain.roles, { roleArn: memberRole(accountId), region: targetRegion, sessionName: 'org-forge-bootstrap' }] });
+  const memberProviders = new Map<string, AwsCredentialIdentityProvider>();
+  const memberProvider = (accountId: string, targetRegion: string) => {
+    const key = `${accountId}/${targetRegion}`;
+    if (!memberProviders.has(key)) memberProviders.set(key, createCredentialProvider(memberChain(accountId, targetRegion)));
+    return memberProviders.get(key)!;
+  };
 
   const deployment = createDeploymentAdapter({ managementClient: cfnClient, managementAccountId: callerAccountId, homeRegion: region,
-    installationId: nativeInventory.manifest.installation.installationId, run: runCommand,
+    installationId: nativeInventory.manifest.installation.installationId,
+    toolkitSpec: (target) => platformToolkitSpec({ target, installationId: nativeInventory.manifest.installation.installationId, orgInfraAccountId: ids.accountIds.orgInfra }),
     async assumeAccount(accountId, targetRegion) {
-      const entry = Object.entries(ids.accountIds).find(([, id]) => id === accountId);
-      if (!entry) throw new Error('bootstrap target is outside native control-plane accounts');
-      const env: NodeJS.ProcessEnv = { ...memberEnvs[entry[0]]!, AWS_REGION: targetRegion, AWS_DEFAULT_REGION: targetRegion };
-      const credentials = { accessKeyId: env.AWS_ACCESS_KEY_ID!, secretAccessKey: env.AWS_SECRET_ACCESS_KEY!, sessionToken: env.AWS_SESSION_TOKEN };
-      return { cfn: new CloudFormationClient({ region: targetRegion, credentials }), codepipeline: new CodePipelineClient({ region: targetRegion, credentials }), env };
+      if (!Object.values(ids.accountIds).includes(accountId)) throw new Error('bootstrap target is outside native control-plane accounts');
+      const credentials = memberProvider(accountId, targetRegion);
+      return { cfn: new CloudFormationClient({ region: targetRegion, credentials }), codepipeline: new CodePipelineClient({ region: targetRegion, credentials }) };
     },
   });
   let lastInventory = nativeInventory;
@@ -287,17 +273,14 @@ async function main() {
       }, async deploy(template) { await deployTemplate(cfn, { stackName: ROOT_INVENTORY_STACK, templateBody: JSON.stringify(template) }); } }, expected, next);
     },
     async seedSource() { await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(), remoteUrl: repoUrl,
-      sourceEnv: memberEnvs['source']!, expectedSourceFingerprint }); },
+      sourceChain: memberChain(ids.accountIds.source, region), expectedSourceFingerprint }); },
   }, { config, identityCenter: discovered.identityCenter });
 
   const deployRoleArn = `arn:aws:iam::${ids.accountIds.orgInfra}:role/OrgForgeDeployBuildRole`;
   const trustState = await ensureDeploymentTrust(cfn, 'OrgForgeBootstrapStack', deployRoleArn);
   console.log(`deployment trust handoff: ${trustState}`);
 
-  const orgInfraEnv = memberEnvs['orgInfra']!;
-  const codepipelineClient = new CodePipelineClient({ region, credentials: {
-    accessKeyId: orgInfraEnv.AWS_ACCESS_KEY_ID!, secretAccessKey: orgInfraEnv.AWS_SECRET_ACCESS_KEY!, sessionToken: orgInfraEnv.AWS_SESSION_TOKEN,
-  } });
+  const codepipelineClient = new CodePipelineClient({ region, credentials: memberProvider(ids.accountIds.orgInfra, region) });
 
   await verifyPipelineHandoff(
     {

@@ -2,8 +2,9 @@ import { CloudFormationClient, CreateChangeSetCommand, DeleteStackCommand, Descr
 import { CodePipelineClient, ListPipelineExecutionsCommand } from '@aws-sdk/client-codepipeline';
 import { createInventoryReader } from '../inventory/cfn-adapter.js';
 import { waitForCloudFormation } from '../bootstrap/change-sets.js';
-import { ensureMemberCdkBootstrap } from '../bootstrap/ensure-cdk-bootstrap.js';
-import type { runCommand } from '../bootstrap/run-command.js';
+import { ensureToolkit } from '../bootstrap/toolkit-deployment.js';
+import { renderToolkitTemplate, type ToolkitSpec } from '../bootstrap/toolkit-template.js';
+import { templateFingerprint } from '../inventory/manifest.js';
 import type { DeploymentTarget } from './deployment-manifest.js';
 import { deploymentTargetSchema } from './deployment-target.js';
 import { deployTemplate } from './deploy-topology.js';
@@ -12,15 +13,14 @@ import type { DeploymentApplyDeps } from './apply-deployment.js';
 export interface AccountDeploymentClients {
   cfn: CloudFormationClient;
   codepipeline: CodePipelineClient;
-  env: NodeJS.ProcessEnv;
 }
 
 export function createDeploymentAdapter(input: {
   managementClient: CloudFormationClient; managementAccountId: string; homeRegion: string; installationId: string;
   assumeAccount(accountId: string, region: string): Promise<AccountDeploymentClients>;
-  run: typeof runCommand;
+  toolkitSpec(target: DeploymentTarget): ToolkitSpec;
   waitFor?: typeof waitForCloudFormation;
-}): Pick<DeploymentApplyDeps, 'readTarget' | 'deployTarget' | 'deleteTarget' | 'waitDeleted' | 'runningExecutions' | 'bootstrapTarget'> {
+}): Required<Pick<DeploymentApplyDeps, 'readTarget' | 'deployTarget' | 'deleteTarget' | 'waitDeleted' | 'runningExecutions' | 'bootstrapTarget'>> {
   if (!input.installationId.startsWith(`org-forge:${input.managementAccountId}:o-`)) throw new Error('native deployment adapter installation mismatch');
   const cache = new Map<string, Promise<AccountDeploymentClients>>();
   const clients = async (raw: DeploymentTarget) => {
@@ -82,15 +82,22 @@ export function createDeploymentAdapter(input: {
       } while (token);
       return [...new Set(running)];
     },
-    async bootstrapTarget(target) {
-      if (target.kind !== 'bootstrap' || target.stackName !== 'CDKToolkit' || target.purpose !== 'baseline') throw new Error('only the known CDK toolkit bootstrap path is allowed');
+    async bootstrapTarget(target, template, allowCreate) {
+      if (target.kind !== 'bootstrap' || target.purpose !== 'baseline') throw new Error('only a native toolkit bootstrap target is allowed');
+      const spec = input.toolkitSpec(target);
+      if (spec.stackName !== target.stackName || spec.accountId !== target.accountId || spec.region !== target.region || spec.installationId !== input.installationId ||
+          templateFingerprint(renderToolkitTemplate(spec)) !== templateFingerprint(template)) throw new Error('toolkit spec disagrees with recorded native deployment intent');
       const account = await clients(target);
-      if (!('env' in account)) throw new Error('toolkit bootstrap requires static member credentials');
-      const env = { ...account.env, AWS_PROFILE: undefined, AWS_DEFAULT_PROFILE: undefined, AWS_ROLE_ARN: undefined,
-        AWS_WEB_IDENTITY_TOKEN_FILE: undefined, AWS_REGION: target.region, AWS_DEFAULT_REGION: target.region };
-      await ensureMemberCdkBootstrap({ run: input.run, cfn: {
-        async describeStacks(params) { const result = await account.cfn.send(new DescribeStacksCommand(params)); return { Stacks: result.Stacks }; },
-      } }, { accountId: target.accountId, region: target.region, memberEnv: env, installationId: input.installationId });
+      await ensureToolkit({ allowCreate, read: () => createInventoryReader(account.cfn).readStack(target.stackName),
+        async deploy(_spec, body) {
+          await deployTemplate({
+            async describeStacks(params) { return { Stacks: (await account.cfn.send(new DescribeStacksCommand(params))).Stacks }; },
+            async createChangeSet(params) { return account.cfn.send(new CreateChangeSetCommand(params as never)); },
+            async executeChangeSet(params) { return account.cfn.send(new ExecuteChangeSetCommand(params as never)); },
+            async waitFor(state, params) { return wait(account.cfn, state, params); },
+          }, { stackName: target.stackName, templateBody: JSON.stringify(body), tags: { 'org-forge:installation': input.installationId } });
+        },
+      }, spec);
     },
   };
 }

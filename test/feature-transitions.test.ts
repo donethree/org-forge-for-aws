@@ -157,17 +157,26 @@ test('interrupted deletion resumes its waiter instead of issuing DeleteStack aga
   } finally { rmSync(c.dir, { recursive: true }); }
 });
 
-test('toolkit bootstrap is journaled once and an existing owned toolkit never needs an empty synthesized template', async () => {
+test('toolkit bootstrap journals its actual template and revalidates the owned toolkit on every active reconciliation', async () => {
   const c = cloudFixture();
   try {
     const t = target('bootstrap', '222222222222', 'CDKToolkit', 'baseline');
     const deployment: DeploymentManifest = { installationId, identityWork: 'none', targets: [t] };
-    const deps = { ...c.deps, async bootstrapTarget(target: DeploymentTarget) {
-      await c.deps.deployTarget(target, { Resources: { Version: { Type: 'AWS::SSM::Parameter', Properties: { Type: 'String', Value: '1', Name: '/cdk-bootstrap/fixture/version' } } } });
+    const planned: CfnTemplate = { Resources: { Version: { Type: 'AWS::SSM::Parameter', Properties: { Type: 'String', Value: '32', Name: '/cdk-bootstrap/fixture/version' } } } };
+    let validations = 0;
+    const deps = { ...c.deps, async bootstrapTarget(target: DeploymentTarget, template: CfnTemplate, allowCreate: boolean) {
+      validations++;
+      expect(template).toEqual(planned);
+      const state = parseInventoryManifest(c.readRoot().template.Metadata!.OrgForgeInventory).targetStates![t.key];
+      if (allowCreate) {
+        expect(state.state).toBe('pending'); expect(state.template).toEqual(planned);
+        await c.deps.deployTarget(target, template);
+      }
     } };
-    await applyDeploymentManifest(deps, { manifest: deployment, freshTemplates: {}, expectedRootFingerprint: templateFingerprint(c.readRoot().template) });
-    await applyDeploymentManifest(deps, { manifest: deployment, freshTemplates: {}, expectedRootFingerprint: templateFingerprint(c.readRoot().template) });
+    await applyDeploymentManifest(deps, { manifest: deployment, freshTemplates: { [t.key]: planned }, expectedRootFingerprint: templateFingerprint(c.readRoot().template) });
+    await applyDeploymentManifest(deps, { manifest: deployment, freshTemplates: { [t.key]: planned }, expectedRootFingerprint: templateFingerprint(c.readRoot().template) });
     expect(c.events.filter((event) => event === 'create:CDKToolkit')).toHaveLength(1);
+    expect(validations).toBe(2);
   } finally { rmSync(c.dir, { recursive: true }); }
 });
 

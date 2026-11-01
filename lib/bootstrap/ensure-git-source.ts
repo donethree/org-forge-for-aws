@@ -1,14 +1,15 @@
 import { isAbsolute, normalize } from 'node:path';
-import { devNull } from 'node:os';
 import { createHash } from 'node:crypto';
 import { CommandFailed, type runCommand } from './run-command.js';
+import { withAwsCliSession } from './cli-session.js';
+import type { CredentialChain } from './credentials.js';
 
 export interface EnsureGitSourceInput {
   workdir: string;
   remoteName?: string;
   remoteUrl: string;
   trackingBranch?: string;
-  sourceEnv: NodeJS.ProcessEnv;
+  sourceChain: CredentialChain;
   /** Committed source consumed before bootstrap; excludes its generated projection. */
   expectedSourceFingerprint?: string;
 }
@@ -79,13 +80,10 @@ export async function commitGeneratedFile(deps: Runner, input: { workdir: string
 }
 
 function sourceGitEnv(input: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  if (!input.AWS_ACCESS_KEY_ID || !input.AWS_SECRET_ACCESS_KEY || !input.AWS_SESSION_TOKEN) throw new Error('source-account static session credentials are required for Git seeding');
-  const env = { ...process.env, ...input };
+  const env = { ...input };
   for (const key of Object.keys(env)) {
-    if (/^(AWS_(PROFILE|DEFAULT_PROFILE|ROLE_ARN|ROLE_SESSION_NAME|WEB_IDENTITY_TOKEN_FILE|CONTAINER_CREDENTIALS_.*)|GIT_CONFIG_(COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)|GIT_ASKPASS|SSH_ASKPASS)$/.test(key)) env[key] = undefined;
+    if (/^(GIT_CONFIG_(COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)|GIT_ASKPASS|SSH_ASKPASS)$/.test(key)) env[key] = undefined;
   }
-  env.AWS_CONFIG_FILE = devNull;
-  env.AWS_SHARED_CREDENTIALS_FILE = devNull;
   if (input.AWS_REGION) env.AWS_DEFAULT_REGION = input.AWS_REGION;
   env.GIT_TERMINAL_PROMPT = '0';
   return env;
@@ -93,7 +91,10 @@ function sourceGitEnv(input: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 /** Compare, fetch and push exactly HEAD to the same destination, never a local main. */
 export async function ensureInitialGitRevision(deps: Runner, input: EnsureGitSourceInput): Promise<'pushed' | 'already-seeded'> {
-  const env = sourceGitEnv(input.sourceEnv);
+  return withAwsCliSession(input.sourceChain, (env) => seedCommittedRevision(deps, input, sourceGitEnv(env)));
+}
+
+async function seedCommittedRevision(deps: Runner, input: EnsureGitSourceInput, env: NodeJS.ProcessEnv): Promise<'pushed' | 'already-seeded'> {
   if (!isAbsolute(input.remoteUrl)) {
     let remote: URL;
     try { remote = new URL(input.remoteUrl); } catch { throw new Error('Git remote must be a credential-free HTTPS URL'); }

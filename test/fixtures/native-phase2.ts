@@ -63,7 +63,9 @@ export function nativePhase2Fixture(identity = false) {
       readTarget, deployTarget: deploy,
       async deleteTarget(t: DeploymentTarget) { writes.push(`delete:${t.stackName}`); native.delete(t.key); },
       async waitDeleted(t: DeploymentTarget) { writes.push(`wait:${t.stackName}`); },
-      async bootstrapTarget(t: DeploymentTarget) { await deploy(t, { Resources: { Version: { Type: 'AWS::SSM::Parameter', Properties: { Type: 'String', Value: '1' } } } }); },
+      async bootstrapTarget(t: DeploymentTarget, template: CfnTemplate) {
+        if (JSON.stringify(native.get(t.key)?.template) !== JSON.stringify(template)) await deploy(t, template);
+      },
       async runningExecutions() { return [] as string[]; },
     },
     async verifyOrg(manifest: DeploymentManifest) { writes.push('verify'); return verifyDeployment({ readStack: readTarget,

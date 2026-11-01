@@ -17,6 +17,8 @@ import { AppReposStack } from '../source/app-repos-stack.js';
 import { SourceInfrastructureStack } from '../source/source-infrastructure-stack.js';
 import { OrganizationPipelineStack, organizationArtifactBucketName } from '../infrastructure/organization-pipeline-stack.js';
 import { MemberBaselineStack } from '../members/member-baseline-stack.js';
+import { platformToolkitSpec } from '../bootstrap/platform-toolkit.js';
+import { renderToolkitTemplate } from '../bootstrap/toolkit-template.js';
 
 /** Used by the offline CLI and native executor; no application-state reads. */
 export function composeMemberStacks(app: App, input: { config: OrganizationConfig; generated: GeneratedConfig;
@@ -59,6 +61,10 @@ export function synthesizeMemberTemplates(input: { config: OrganizationConfig; c
     active: input.context.active, installationId: input.context.inventory.manifest.installation.installationId });
   const assembly = app.synth();
   const result: Record<string, CfnTemplate> = {};
+  for (const target of input.manifest.targets.filter((t) => t.kind === 'bootstrap' && t.action === 'deploy')) {
+    result[target.key] = renderToolkitTemplate(platformToolkitSpec({ target,
+      installationId: input.context.inventory.manifest.installation.installationId, orgInfraAccountId: input.context.generated.accountIds.orgInfra }));
+  }
   for (const stack of stacks) {
     const target = input.manifest.targets.find((t) => t.kind === 'member' && t.stackName === stack.stackName && t.action === 'deploy');
     if (target) result[target.key] = assembly.getStackArtifact(stack.artifactId).template as CfnTemplate;

@@ -1,11 +1,11 @@
 import type { GeneratedConfig } from '../config/generate.js';
 import type { OrganizationConfig } from '../config/schema.js';
-import type { MemberDeployTarget } from './deploy-members.js';
 import { DELEGATED_ACCESS_STACK } from '../access/permission-set-outputs.js';
 import { desiredMemberTargets } from './deployment-manifest.js';
 import { APP_REPOS_STACK, CENTRAL_STACK } from './target-selection.js';
 export { APP_REPOS_STACK, CENTRAL_STACK, shouldProvisionCentralZone } from './target-selection.js';
 export const ACCESS_STACK = DELEGATED_ACCESS_STACK;
+export interface MemberDeployTarget { name: string; accountId: string; region: string; stackName: string }
 
 /** Resource wave; assignment-only stages run after these native resources. */
 export function buildWave1Targets(input: { config: OrganizationConfig; generated: GeneratedConfig }): MemberDeployTarget[] {

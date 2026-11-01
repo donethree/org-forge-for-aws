@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { assertBootstrapGitPrerequisites, commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
-const sourceEnv = { ...process.env, AWS_ACCESS_KEY_ID: 'source-key', AWS_SECRET_ACCESS_KEY: 'source-secret', AWS_SESSION_TOKEN: 'source-token' };
+const sourceChain = { base: { kind: 'container' as const }, roles: [] };
 
 async function git(cwd: string, ...args: string[]) {
   return runCommand('git', ['-C', cwd, ...args], {});
@@ -29,7 +29,7 @@ async function bareRemote(): Promise<string> {
 test('pushes initial commit to empty remote', async () => {
   const workdir = await localRepoWithCommit('a');
   const remoteUrl = await bareRemote();
-  const result = await ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceEnv });
+  const result = await ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceChain });
   expect(result).toBe('pushed');
   const ls = await git(workdir, 'ls-remote', remoteUrl, 'main');
   expect(ls.stdout).toContain('refs/heads/main');
@@ -38,7 +38,7 @@ test('pushes initial commit to empty remote', async () => {
 test('already-seeded when remote matches', async () => {
   const workdir = await localRepoWithCommit('b');
   const remoteUrl = await bareRemote();
-  const input = { workdir, remoteUrl, sourceEnv };
+  const input = { workdir, remoteUrl, sourceChain };
   expect(await ensureInitialGitRevision({ run: runCommand }, input)).toBe('pushed');
   expect(await ensureInitialGitRevision({ run: runCommand }, input)).toBe('already-seeded');
 });
@@ -48,7 +48,7 @@ test('refuses foreign history', async () => {
   const foreign = await localRepoWithCommit('d');
   const remoteUrl = await bareRemote();
   await runCommand('git', ['-C', foreign, 'push', remoteUrl, 'main'], {});
-  await expect(ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceEnv })).rejects.toThrow(
+  await expect(ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceChain })).rejects.toThrow(
     /refusing|unexpected history/i,
   );
   const ls = await git(workdir, 'ls-remote', remoteUrl, 'main');
@@ -85,12 +85,12 @@ test.each(['absent', 'stale'])('seeding always pushes feature HEAD when local ma
   const remoteUrl = await bareRemote();
   if (mainState === 'absent') await git(workdir, 'branch', '-m', 'feature');
   else {
-    await ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceEnv });
+    await ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceChain });
     await git(workdir, 'checkout', '-b', 'feature');
   }
   await git(workdir, 'commit', '--allow-empty', '-m', 'feature revision');
   const head = (await git(workdir, 'rev-parse', 'HEAD')).stdout.trim();
-  await ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceEnv });
+  await ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceChain });
   expect((await git(workdir, 'ls-remote', remoteUrl, 'refs/heads/main')).stdout.split(/\s/)[0]).toBe(head);
 });
 
@@ -147,7 +147,7 @@ test.each(['dirty', 'new-commit'])('seeding refuses %s deployment source changed
     const expectedSourceFingerprint = await assertBootstrapGitPrerequisites(prerequisites, { workdir });
     writeFileSync(join(workdir, 'config/organization.config.ts'), 'export default { organizationName: "new-org" };\n');
     if (kind === 'new-commit') { await git(workdir, 'add', '.'); await git(workdir, 'commit', '-m', 'unexpected new configuration'); }
-    await expect(ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceEnv, expectedSourceFingerprint })).rejects.toThrow(/commit|source/i);
+    await expect(ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceChain, expectedSourceFingerprint })).rejects.toThrow(/commit|source/i);
     expect((await git(workdir, 'ls-remote', remoteUrl, 'refs/heads/main')).stdout).toBe('');
   } finally { rmSync(workdir, { recursive: true, force: true }); rmSync(remoteUrl, { recursive: true, force: true }); }
 });
@@ -160,6 +160,6 @@ test('generated-only refresh preserves the validated source fingerprint and can 
     writeFileSync(join(workdir, 'config/organization.generated.ts'), 'export default {};\n');
     await commitGeneratedFile({ run: runCommand }, { workdir });
     expect(await assertBootstrapGitPrerequisites(prerequisites, { workdir })).toBe(expectedSourceFingerprint);
-    expect(await ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceEnv, expectedSourceFingerprint })).toBe('pushed');
+    expect(await ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceChain, expectedSourceFingerprint })).toBe('pushed');
   } finally { rmSync(workdir, { recursive: true, force: true }); rmSync(remoteUrl, { recursive: true, force: true }); }
 });

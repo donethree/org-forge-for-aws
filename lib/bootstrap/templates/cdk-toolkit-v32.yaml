@@ -1,0 +1,139 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Org-forge's deliberately reduced derivative. See cdk-toolkit-v32.provenance.json.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Org-forge approved modern CDK bootstrap resources (protocol version 32)
+Resources:
+  StagingBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: __BUCKET__
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration: { Status: Enabled }
+      LifecycleConfiguration:
+        Rules:
+          - Id: CleanupOldVersions
+            Status: Enabled
+            NoncurrentVersionExpiration: { NoncurrentDays: 30 }
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+  StagingBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: { Ref: StagingBucket }
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowSSLRequestsOnly
+            Effect: Deny
+            Action: 's3:*'
+            Principal: '*'
+            Resource:
+              - 'arn:aws:s3:::__BUCKET__'
+              - 'arn:aws:s3:::__BUCKET__/*'
+            Condition: { Bool: { 'aws:SecureTransport': 'false' } }
+  ContainerAssetsRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: __REPOSITORY__
+      ImageTagMutability: IMMUTABLE
+      EncryptionConfiguration: { EncryptionType: AES256 }
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"Expire old untagged assets","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":365},"action":{"type":"expire"}}]}'
+  FilePublishingRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: __FILE_ROLE__
+      Tags: [{ Key: 'aws-cdk:bootstrap-role', Value: file-publishing }]
+  ImagePublishingRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: __IMAGE_ROLE__
+      Tags: [{ Key: 'aws-cdk:bootstrap-role', Value: image-publishing }]
+  LookupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: __LOOKUP_ROLE__
+      ManagedPolicyArns: ['arn:aws:iam::aws:policy/ReadOnlyAccess']
+      Policies:
+        - PolicyName: LookupRolePolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement: [{ Sid: DontReadSecrets, Effect: Deny, Action: 'kms:Decrypt', Resource: '*' }]
+      Tags: [{ Key: 'aws-cdk:bootstrap-role', Value: lookup }]
+  FilePublishingRoleDefaultPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      Roles: [{ Ref: FilePublishingRole }]
+      PolicyName: default
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: ['s3:GetObject*', 's3:GetBucket*', 's3:GetEncryptionConfiguration', 's3:List*', 's3:DeleteObject*', 's3:PutObject*', 's3:Abort*']
+            Resource: ['arn:aws:s3:::__BUCKET__', 'arn:aws:s3:::__BUCKET__/*']
+            Condition: { StringEquals: { 'aws:ResourceAccount': '__ACCOUNT__' } }
+  ImagePublishingRoleDefaultPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      Roles: [{ Ref: ImagePublishingRole }]
+      PolicyName: default
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: ['ecr:PutImage', 'ecr:InitiateLayerUpload', 'ecr:UploadLayerPart', 'ecr:CompleteLayerUpload', 'ecr:BatchCheckLayerAvailability', 'ecr:DescribeRepositories', 'ecr:DescribeImages', 'ecr:BatchGetImage', 'ecr:GetDownloadUrlForLayer']
+            Resource: 'arn:aws:ecr:__REGION__:__ACCOUNT__:repository/__REPOSITORY__'
+          - { Effect: Allow, Action: 'ecr:GetAuthorizationToken', Resource: '*' }
+  DeploymentActionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: __DEPLOY_ROLE__
+      ManagedPolicyArns: ['arn:aws:iam::aws:policy/AWSCloudFormationReadOnlyAccess']
+      Policies:
+        - PolicyName: default
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: DeployPermissions
+                Effect: Allow
+                Action: ['cloudformation:CreateChangeSet', 'cloudformation:DeleteChangeSet', 'cloudformation:ExecuteChangeSet', 'cloudformation:CreateStack', 'cloudformation:UpdateStack', 'cloudformation:RollbackStack', 'cloudformation:ContinueUpdateRollback', 'cloudformation:DeleteStack', 'cloudformation:UpdateTerminationProtection', 'cloudformation:CreateStackRefactor', 'cloudformation:ExecuteStackRefactor']
+                Resource: '*'
+              - Effect: Allow
+                Action: 'iam:PassRole'
+                Resource: 'arn:aws:iam::__ACCOUNT__:role/__CFN_ROLE__'
+                Condition: { StringEquals: { 'iam:PassedToService': cloudformation.amazonaws.com } }
+              - { Effect: Allow, Action: 'sts:GetCallerIdentity', Resource: '*' }
+              - Effect: Allow
+                Action: ['s3:GetObject*', 's3:GetBucket*', 's3:List*']
+                Resource: ['arn:aws:s3:::__BUCKET__', 'arn:aws:s3:::__BUCKET__/*']
+              - Effect: Allow
+                Action: ['ssm:GetParameter', 'ssm:GetParameters']
+                Resource: 'arn:aws:ssm:__REGION__:__ACCOUNT__:parameter/cdk-bootstrap/__QUALIFIER__/version'
+      Tags: [{ Key: 'aws-cdk:bootstrap-role', Value: deploy }]
+  CloudFormationExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: __CFN_ROLE__
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{ Effect: Allow, Action: 'sts:AssumeRole', Principal: { Service: cloudformation.amazonaws.com } }]
+  CdkBootstrapVersion:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Type: String
+      Name: /cdk-bootstrap/__QUALIFIER__/version
+      Value: '32'
+Outputs:
+  BucketName: { Value: { Ref: StagingBucket } }
+  BucketDomainName: { Value: { 'Fn::GetAtt': [StagingBucket, RegionalDomainName] } }
+  ImageRepositoryName: { Value: { Ref: ContainerAssetsRepository } }
+  BootstrapVersion: { Value: '32' }

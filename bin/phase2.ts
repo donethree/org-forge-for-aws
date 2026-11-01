@@ -11,11 +11,11 @@ import { KMSClient } from '@aws-sdk/client-kms';
 import { ECRClient } from '@aws-sdk/client-ecr';
 import { AttachPolicyCommand, DescribeOrganizationCommand, DescribePolicyCommand, ListRootsCommand, OrganizationsClient } from '@aws-sdk/client-organizations';
 import { ListInstancesCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
-import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
-import { assumeMemberCredentials } from '../lib/bootstrap/member-account-credentials.js';
+import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
+import { createCredentialProvider, normalizeCredentialChain, type CredentialChain, type AwsCredentialIdentityProvider } from '../lib/bootstrap/credentials.js';
+import { platformToolkitSpec } from '../lib/bootstrap/platform-toolkit.js';
 import { identityWorkFromInventory, runPreflight } from '../lib/bootstrap/preflight.js';
 import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
-import { runCommand } from '../lib/bootstrap/run-command.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
 import { persistManifest, templateFingerprint } from '../lib/inventory/manifest.js';
 import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';
@@ -28,7 +28,7 @@ import { createDeploymentAdapter } from '../lib/pipeline/deployment-adapter.js';
 import { verifyDeployment } from '../lib/pipeline/readiness.js';
 import { createReadinessAdapter } from '../lib/pipeline/readiness-adapter.js';
 import { listPolicyTargets } from '../lib/access/deploy-access.js';
-import { deploymentRoleArn, pipelineCredentials } from '../lib/pipeline/deploy-auth.js';
+import { deploymentRoleArn } from '../lib/pipeline/deploy-auth.js';
 import { resolveScpBaseline, listOrganizationPolicies } from '../lib/policies/scp-baseline.js';
 import { OrgForgePoliciesStack } from '../lib/management/org-forge-policies-stack.js';
 import { tieredScpWarning } from '../lib/policies/scp-content.js';
@@ -45,12 +45,10 @@ async function main() {
   const { default: input } = await import('../config/organization.config.js');
   const { default: generated } = await import('../config/organization.generated.js');
   const config = validateOrganizationConfig(input); const region = config.homeRegion;
-  const ambient = new STSClient({ credentials: pipelineCredentials(profile), region });
-  const mgmtEnv = await assumeMemberCredentials({ async assumeRole(params) {
-    const out = await ambient.send(new AssumeRoleCommand(params));
-    return { AccessKeyId: out.Credentials?.AccessKeyId, SecretAccessKey: out.Credentials?.SecretAccessKey, SessionToken: out.Credentials?.SessionToken };
-  } }, deploymentRoleArn(process.env.ORG_FORGE_MANAGEMENT_ACCOUNT_ID || generated.managementAccountId));
-  const credentials = { accessKeyId: mgmtEnv.AWS_ACCESS_KEY_ID, secretAccessKey: mgmtEnv.AWS_SECRET_ACCESS_KEY, sessionToken: mgmtEnv.AWS_SESSION_TOKEN };
+  const chain: CredentialChain = normalizeCredentialChain({ base: profile ? { kind: 'profile', profile } : { kind: 'container' }, roles: [
+    { roleArn: deploymentRoleArn(process.env.ORG_FORGE_MANAGEMENT_ACCOUNT_ID || generated.managementAccountId), region, sessionName: 'org-forge-management' },
+  ] });
+  const credentials = createCredentialProvider(chain);
   const sts = new STSClient({ credentials, region }); const orgs = new OrganizationsClient({ credentials, region });
   const sso = new SSOAdminClient({ credentials, region }); const cfn = new CloudFormationClient({ credentials, region });
   let lastInventory: InventorySnapshot;
@@ -70,29 +68,22 @@ async function main() {
     async executeChangeSet(params: Record<string, unknown>) { return cfn.send(new ExecuteChangeSetCommand(params as never)); },
     async waitFor(state: string, params: Record<string, unknown>) { return waitForCloudFormation(cfn, state, params); },
   };
-  const envs = new Map<string, Promise<NodeJS.ProcessEnv>>();
-  const memberEnv = (accountId: string, targetRegion = region) => {
+  const providers = new Map<string, AwsCredentialIdentityProvider>();
+  const memberProvider = (accountId: string, targetRegion: string) => {
     const key = `${accountId}/${targetRegion}`;
-    if (!envs.has(key)) envs.set(key, (async () => {
-      const creds = await assumeMemberCredentials({ async assumeRole(params) {
-        const out = await sts.send(new AssumeRoleCommand(params));
-        return { AccessKeyId: out.Credentials?.AccessKeyId, SecretAccessKey: out.Credentials?.SecretAccessKey, SessionToken: out.Credentials?.SessionToken };
-      } }, `arn:aws:iam::${accountId}:role/OrganizationAccountAccessRole`);
-      const env: NodeJS.ProcessEnv = { ...process.env, ...creds, AWS_REGION: targetRegion, AWS_DEFAULT_REGION: targetRegion };
-      for (const key of Object.keys(env)) if (/^AWS_(PROFILE|DEFAULT_PROFILE|ROLE_ARN|WEB_IDENTITY_TOKEN_FILE|CONTAINER_.*)$/.test(key)) env[key] = undefined;
-      return env;
-    })());
-    return envs.get(key)!;
+    if (!providers.has(key)) providers.set(key, createCredentialProvider({ ...chain, roles: [...chain.roles,
+      { roleArn: `arn:aws:iam::${accountId}:role/OrganizationAccountAccessRole`, region: targetRegion, sessionName: 'org-forge-foundation' }] }));
+    return providers.get(key)!;
   };
   const assumeAccount = async (accountId: string, targetRegion: string) => {
-      const env = await memberEnv(accountId, targetRegion);
-      const credentials = { accessKeyId: env.AWS_ACCESS_KEY_ID!, secretAccessKey: env.AWS_SECRET_ACCESS_KEY!, sessionToken: env.AWS_SESSION_TOKEN };
+      const credentials = memberProvider(accountId, targetRegion);
       const options = { region: targetRegion, credentials };
       return { cfn: new CloudFormationClient(options), codepipeline: new CodePipelineClient(options), events: new EventBridgeClient(options),
-        codebuild: new CodeBuildClient(options), codecommit: new CodeCommitClient(options), kms: new KMSClient(options), ecr: new ECRClient(options), env };
+        codebuild: new CodeBuildClient(options), codecommit: new CodeCommitClient(options), kms: new KMSClient(options), ecr: new ECRClient(options) };
   };
   const deployment = createDeploymentAdapter({ managementClient: cfn, managementAccountId: initial.manifest.installation.managementAccountId,
-    homeRegion: region, installationId: initial.manifest.installation.installationId, run: runCommand, assumeAccount,
+    homeRegion: region, installationId: initial.manifest.installation.installationId, assumeAccount,
+    toolkitSpec: (target) => platformToolkitSpec({ target, installationId: initial.manifest.installation.installationId, orgInfraAccountId: previous.accountIds.orgInfra }),
   });
   const readiness = createReadinessAdapter({ managementClient: cfn, assumeAccount });
   const listed = await listOrganizationPolicies(orgs); const { strategy, policyId: adoptedId } = resolveScpBaseline(listed, initial);

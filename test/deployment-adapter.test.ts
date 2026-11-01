@@ -3,6 +3,9 @@ import type { CloudFormationClient } from '@aws-sdk/client-cloudformation';
 import type { CodePipelineClient } from '@aws-sdk/client-codepipeline';
 import { createDeploymentAdapter } from '../lib/pipeline/deployment-adapter.js';
 import type { DeploymentTarget } from '../lib/pipeline/deployment-manifest.js';
+import { platformToolkitSpec } from '../lib/bootstrap/platform-toolkit.js';
+import { renderToolkitTemplate } from '../lib/bootstrap/toolkit-template.js';
+import type { CfnTemplate } from '../lib/inventory/types.js';
 
 const installationId = 'org-forge:111111111111:o-example';
 function target(accountId: string, region = 'us-west-2', stackName = 'OrgForgeAccessMemberAssignmentsStack', purpose: DeploymentTarget['purpose'] = 'assignments'): DeploymentTarget {
@@ -13,7 +16,6 @@ function fixture() {
   const calls: { account: string; region: string; name: string; input: any }[] = [];
   const waits: string[] = [];
   const assumed: string[] = [];
-  const commands: any[] = [];
   const clients = (account: string, region: string) => {
     let exists = true;
     const cfn = { async send(command: any) {
@@ -34,15 +36,15 @@ function fixture() {
       return command.input.nextToken ? { pipelineExecutionSummaries: [{ pipelineExecutionId: 'stopping', status: 'Stopping' }] }
         : { pipelineExecutionSummaries: [{ pipelineExecutionId: 'live', status: 'InProgress' }, { pipelineExecutionId: 'done', status: 'Succeeded' }], nextToken: 'second' };
     } } as unknown as CodePipelineClient;
-    return { cfn, codepipeline, env: { ...process.env, AWS_ACCESS_KEY_ID: 'MEMBER', AWS_SECRET_ACCESS_KEY: 'secret', AWS_SESSION_TOKEN: 'token', AWS_PROFILE: 'unrelated' } };
+    return { cfn, codepipeline };
   };
   const management = clients('111111111111', 'us-west-2');
   const adapter = createDeploymentAdapter({ managementClient: management.cfn, managementAccountId: '111111111111', homeRegion: 'us-west-2', installationId,
     async assumeAccount(account, region) { assumed.push(`${account}/${region}`); return clients(account, region); },
     async waitFor(_client, state) { waits.push(state); },
-    async run(cmd, args, opts) { commands.push({ cmd, args, opts }); return { stdout: '', exitCode: 0 }; },
+    toolkitSpec: (target) => platformToolkitSpec({ target, installationId, orgInfraAccountId: '222222222222' }),
   });
-  return { adapter, calls, waits, assumed, commands };
+  return { adapter, calls, waits, assumed };
 }
 
 test('native reads use the target account/region, never a client left over from another target', async () => {
@@ -82,4 +84,42 @@ test('management targets outside the bound home account/region refuse before any
   const f = fixture();
   await expect(f.adapter.readTarget(target('111111111111', 'eu-west-1', 'OrgForgeBootstrapStack', 'inventory'))).rejects.toThrow(/management|region/i);
   expect(f.calls).toEqual([]);
+});
+
+test('actual SDK toolkit requests submit owned template bodies/tags, verify physical outputs and never need static environment credentials', async () => {
+  const t: DeploymentTarget = { ...target('222222222222', 'us-west-2', 'CDKToolkit', 'baseline'), kind: 'bootstrap', key: 'bootstrap/222222222222/us-west-2/CDKToolkit' };
+  const spec = platformToolkitSpec({ target: t, installationId, orgInfraAccountId: '222222222222' });
+  const template = renderToolkitTemplate(spec);
+  let native: CfnTemplate | undefined; let pending: CfnTemplate;
+  const calls: { name: string; input: any }[] = []; const waits: string[] = [];
+  const cfn = { async send(command: any) {
+    const name = command.constructor.name; const input = command.input; calls.push({ name, input });
+    if (name === 'DescribeStacksCommand') return { Stacks: native ? [{ StackName: 'CDKToolkit', StackId: 'arn:aws:cloudformation:us-west-2:222222222222:stack/CDKToolkit/fixture',
+      StackStatus: 'CREATE_COMPLETE', Tags: [{ Key: 'org-forge:installation', Value: installationId }], Outputs: [
+        { OutputKey: 'BootstrapVersion', OutputValue: '32' }, { OutputKey: 'BucketName', OutputValue: 'cdk-hnb659fds-assets-222222222222-us-west-2' },
+        { OutputKey: 'ImageRepositoryName', OutputValue: 'cdk-hnb659fds-container-assets-222222222222-us-west-2' },
+        { OutputKey: 'BucketDomainName', OutputValue: 'cdk-hnb659fds-assets-222222222222-us-west-2.s3.us-west-2.amazonaws.com' },
+      ] }] : [] };
+    if (name === 'GetTemplateCommand') return { TemplateBody: JSON.stringify(native) };
+    if (name === 'ListStackResourcesCommand') return { StackResourceSummaries: Object.entries(native!.Resources).map(([id, r]) => ({
+      LogicalResourceId: id, ResourceType: r.Type, ResourceStatus: 'CREATE_COMPLETE',
+      PhysicalResourceId: String(r.Properties?.RoleName ?? r.Properties?.BucketName ?? r.Properties?.RepositoryName ?? r.Properties?.Name ?? id),
+    })) };
+    if (name === 'CreateChangeSetCommand') pending = JSON.parse(input.TemplateBody);
+    if (name === 'ExecuteChangeSetCommand') native = pending;
+    return {};
+  } } as unknown as CloudFormationClient;
+  const adapter = createDeploymentAdapter({ managementClient: cfn, managementAccountId: '111111111111', homeRegion: 'us-west-2', installationId,
+    toolkitSpec: () => spec, async assumeAccount(accountId, region) {
+      expect([accountId, region]).toEqual(['222222222222', 'us-west-2']); return { cfn, codepipeline: {} as CodePipelineClient };
+    }, async waitFor(_client, state) { waits.push(state); },
+  });
+  await adapter.bootstrapTarget(t, template, true);
+  await adapter.bootstrapTarget(t, template, false);
+  const writes = calls.filter((c) => c.name === 'CreateChangeSetCommand');
+  expect(writes).toHaveLength(1);
+  expect(writes[0].input).toMatchObject({ StackName: 'CDKToolkit', ChangeSetType: 'CREATE', Tags: [{ Key: 'org-forge:installation', Value: installationId }] });
+  expect(writes[0].input.TemplateURL).toBeUndefined();
+  expect(JSON.parse(writes[0].input.TemplateBody).Resources.CdkBootstrapVersion.Properties).toEqual({ Type: 'String', Name: '/cdk-bootstrap/hnb659fds/version', Value: '32' });
+  expect(waits).toEqual(['ChangeSetCreateComplete', 'StackCreateComplete']);
 });

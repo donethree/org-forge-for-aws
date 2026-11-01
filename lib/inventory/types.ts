@@ -141,7 +141,7 @@ const manifestSchema = z.object({
   for (const [key, state] of Object.entries(manifest.targetStates ?? {})) {
     const target = manifest.targets?.find((t) => t.key === key);
     if (!target) { issue(`unregistered native target state: ${key}`); continue; }
-    if (state.state === 'pending' && !state.template && !(target.kind === 'bootstrap' && target.stackName === 'CDKToolkit')) issue(`pending target needs its planned template: ${key}`);
+    if (state.state === 'pending' && !state.template) issue(`pending target needs its planned template: ${key}`);
     if (state.template && !Object.keys(state.template.Resources).length) issue(`native target intent cannot be empty: ${key}`);
     if (state.state === 'deleting' && (target.purpose !== 'assignments' || target.action !== 'delete')) issue(`unsafe native target deletion intent: ${key}`);
     if (state.state === 'deleting' && (state.template || state.previousFingerprint)) issue(`deletion cannot carry stale update intent: ${key}`);

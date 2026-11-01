@@ -111,8 +111,11 @@ directly, with no confirmation step or SNS topic; verify receipt/spam filters.
 
 Bootstrap requires committed deployment source, no unrelated staged/unstaged or
 untracked imports, and rechecks source consistency before mutations/seeding. Only
-the generated projection may be dirty. Git calls use command-local helpers and
-short-lived member credentials, not management credentials in URLs/config.
+the generated projection may be dirty. SDK clients retain refreshing profile or
+task-role credential chains, not one-hour static member sessions. Native toolkit
+deployment uses approved templates/change sets, not an AWS CLI bootstrap cache.
+Git uses command-local helpers and temporary credential-process references to the
+original authentication source; resolved credentials never enter files or URLs.
 
 Packaging needs Git/zip, a clean tracked tree and a new output path. It archives
 approved committed regular blobs, excludes actual config/generated IDs/custom

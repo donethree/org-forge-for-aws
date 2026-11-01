@@ -1,0 +1,9 @@
+F[ORG]E
+Copyright contributors to org-forge-for-aws.
+
+lib/bootstrap/templates/cdk-toolkit-v32.yaml is a modified, reduced derivative
+of the AWS CDK bootstrap template in aws-cdk@2.1145.0.
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+Licensed under the Apache License, Version 2.0; see LICENSE.
+Provenance and deliberate modifications are recorded beside that template in
+cdk-toolkit-v32.provenance.json.

@@ -12,7 +12,7 @@ export interface DeploymentApplyDeps {
   deployTarget(target: DeploymentTarget, template: CfnTemplate): Promise<void>;
   deleteTarget(target: DeploymentTarget): Promise<void>;
   waitDeleted(target: DeploymentTarget): Promise<void>;
-  bootstrapTarget?: (target: DeploymentTarget) => Promise<void>;
+  bootstrapTarget?: (target: DeploymentTarget, template: CfnTemplate, allowCreate: boolean) => Promise<void>;
   runningExecutions(target: DeploymentTarget, native: OwnedStackSnapshot): Promise<string[]>;
 }
 
@@ -117,9 +117,8 @@ export async function applyDeploymentManifest(deps: DeploymentApplyDeps, input: 
   if (recreating.some((t) => t.action !== 'deploy')) throw new Error('a recorded assignment deletion must finish before another lifecycle action');
   const firstPass = applicable.map((t) => recreating.some((r) => r.key === t.key) ? live.manifest.targets!.find((old) => old.key === t.key)! : t);
   const plans = [
-    ...reconcileTargets({ manifest: { ...input.manifest, targets: firstPass.filter((t) => t.kind !== 'bootstrap' && t.purpose !== 'inventory') },
+    ...reconcileTargets({ manifest: { ...input.manifest, targets: firstPass.filter((t) => t.purpose !== 'inventory') },
       previousTemplates: Object.fromEntries(Object.entries(previous).map(([key, native]) => [key, native.template])), freshTemplates: input.freshTemplates }),
-    ...applicable.filter((t) => t.kind === 'bootstrap').map((target) => ({ target, template: previous[target.key]?.template })),
     ...applicable.filter((t) => t.purpose === 'inventory').map((target) => ({ target, template: previous[target.key]?.template })),
     ...reconcileTargets({ manifest: { ...input.manifest, targets: recreating }, previousTemplates: {}, freshTemplates: input.freshTemplates }),
   ];
@@ -163,15 +162,6 @@ export async function applyDeploymentManifest(deps: DeploymentApplyDeps, input: 
       }
       await record(target); delete previous[target.key]; continue;
     }
-    if (target.kind === 'bootstrap' && !native) {
-      if (!deps.bootstrapTarget) throw new Error('native toolkit bootstrap wiring missing');
-      await record(target, { state: 'pending' });
-      await deps.bootstrapTarget(target);
-      native = await deps.readTarget(target);
-      if (!native) throw new Error(`toolkit missing after bootstrap: ${target.key}`);
-      validateNative(target, native, input.manifest.installationId);
-      await record(target, { state: 'owned' }, native); continue;
-    }
     if (!template) {
       skipped.add(target.key);
       if (live.manifest.targetStates?.[target.key]) await record(target);
@@ -182,11 +172,17 @@ export async function applyDeploymentManifest(deps: DeploymentApplyDeps, input: 
         (!native || templateFingerprint(native.template) !== templateFingerprint(pending.template))) {
       throw new Error(`conflicting pending native target intent ${target.key}: recover the recorded source first`);
     }
-    if (!native || templateFingerprint(template) !== templateFingerprint(native.template)) {
+    const changed = !native || templateFingerprint(template) !== templateFingerprint(native.template);
+    if (changed) {
       if (target.action === 'preserve') throw new Error(`preserved native target would change: ${target.key}`);
       await record(target, { state: native ? 'owned' : 'pending', template,
         ...(native ? { previousFingerprint: templateFingerprint(native.template) } : {}) });
-      await deps.deployTarget(target, template);
+    }
+    if (changed || target.kind === 'bootstrap' && target.action === 'deploy') {
+      if (target.kind === 'bootstrap') {
+        if (!deps.bootstrapTarget) throw new Error('native toolkit bootstrap wiring missing');
+        await deps.bootstrapTarget(target, template, !native);
+      } else await deps.deployTarget(target, template);
       native = await deps.readTarget(target);
       if (!native || templateFingerprint(native.template) !== templateFingerprint(template)) throw new Error(`native target did not apply recorded intent: ${target.key}`);
       validateNative(target, native, input.manifest.installationId);

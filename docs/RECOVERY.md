@@ -4,9 +4,22 @@
 
 Inspect native CloudFormation state, then re-run `pnpm org-forge:bootstrap -- --profile management` when ownership and status are healthy. CloudFormation is the durable ownership authority, including inactive resources; generated IDs/Git HEAD are not. The per-target pending/owned/deleting journal recovers completed native work, but missing owned stacks, conflicting fingerprints, unreadable resources and failed/nonterminal stacks require inspection rather than blind retry. There is no separate application-state backend to reset. Normal pipeline artifact S3/KMS use is unrelated to ownership state.
 
-Bootstrap needs a real Git checkout, configured commit author, Git and AWS CLI on PATH, and no unrelated staged files. It checks prerequisites before management mutation and checks staging again before committing only `config/organization.generated.ts`. Pipeline phase 2 never commits generated files. A feature-branch checkout seeds its current HEAD to remote `refs/heads/main`; a stale or missing local main is not used. Unexpected remote history or a changed HEAD/ref aborts without force-pushing. Resolve it explicitly before rerunning. Seeding uses temporary source-account session credentials and per-command AWS credential-helper settings, with ambient profile/role selectors disabled. No AWS seed push is part of local tests (tests use temporary local bare repositories).
+Bootstrap needs a real Git checkout, configured commit author, Git and AWS CLI on PATH, and no unrelated staged files. It checks prerequisites before management mutation and checks staging again before committing only `config/organization.generated.ts`. Pipeline phase 2 never commits generated files. A feature-branch checkout seeds its current HEAD to remote `refs/heads/main`; a stale or missing local main is not used. Unexpected remote history or a changed HEAD/ref aborts without force-pushing. Resolve it explicitly before rerunning. Seeding uses a refreshing member-account credential-process chain and per-command AWS Git helpers, with unrelated ambient profile/role selectors disabled. No AWS seed push is part of local tests (tests use temporary local bare repositories).
 
-Subprocesses are bounded: Git commands have two-minute limits, CDK bootstrap/deploy commands have one-hour limits, and other commands default to five minutes. Output is capped at 10 MiB per stream. A timeout or output overflow terminates the child (and its process group on POSIX); inspect actual CloudFormation state before retrying a terminated deployment, since it may still be running server-side. Errors redact supplied credential values, but avoid printing secrets in child output yourself.
+Subprocesses are bounded: Git commands have two-minute limits and other commands
+default to five minutes unless their caller sets a specific deployment limit.
+Output is capped at 10 MiB per stream. Timeout/overflow terminates the child/process
+group on POSIX; native service work may still be running, so inspect it before
+retrying. Avoid printing secrets, even though command errors redact supplied values.
+
+SDK clients retain refreshing profile/container and assumed-role providers through
+waits/retries. Role chaining still has a one-hour session limit; refresh renews
+sessions rather than extending that limit. Exhausted upstream authentication names
+the original profile or container session. Renew that source, not an unrelated
+management profile. Git credential-process files contain only nonsecret chain/path
+references and are removed on success/failure. Toolkits are deployed natively from
+a pinned, attributed template derivative; wrong owner/qualifier/version/store
+identities fail for explicit recovery, not automatic adoption or CLI rebootstrap.
 
 ## Failed management stacks (ROLLBACK_COMPLETE etc.)
 

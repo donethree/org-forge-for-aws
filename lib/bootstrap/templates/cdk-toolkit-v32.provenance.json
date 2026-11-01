@@ -1,0 +1,16 @@
+{
+  "upstreamPackage": "aws-cdk@2.1145.0",
+  "upstreamFile": "lib/api/bootstrap/bootstrap-template.yaml",
+  "upstreamSha256": "a484ad768d3446874161044d986bec096e201a54037c8ce93ed5a0d215e1dd25",
+  "license": "Apache-2.0",
+  "bootstrapProtocolVersion": 32,
+  "variant": "Org-forge: native scoped bootstrap v1",
+  "modifications": [
+    "Reduced derivative preserving modern DefaultStackSynthesizer stores, five role names/tags, SSM version and required outputs; not a byte-for-byte upstream template or claim of every optional CDK feature.",
+    "No CloudFormation parameters, conditional administrator fallback, example boundary policy or account-wide same-account trust. Renderer supplies explicit execution policies and role-fenced trust including TagSession and no ExternalId.",
+    "SSE-S3 file assets with public-access block, versioning and TLS-only policy; no optional customer KMS key, alias or deprecated FileAssetKeyArn export.",
+    "Removed generic cross-account artifact grants and Lambda/EMR service repository admission. Dedicated member delivery profiles add only their approved project-specific cross-account/service paths.",
+    "PassRole limited to the one CloudFormation execution role and CloudFormation service. Source project permissions boundaries additionally constrain deployment, lookup, publishing and execution roles.",
+    "Renderer adds installation/account/region/qualifier metadata, retained deletion/replacement policies, exact ownership tags, optional immutable boundary and inactive deny fencing. All generated IAM names are service-limit checked."
+  ]
+}

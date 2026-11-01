@@ -41,7 +41,8 @@
     "aws-cdk-lib": "^2",
     "constructs": "^10",
     "tsx": "^4",
-    "zod": "^4.6.6"
+    "zod": "^4.6.6",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/node": "^22",
