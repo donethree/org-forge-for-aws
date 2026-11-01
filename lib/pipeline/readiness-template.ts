@@ -1,6 +1,5 @@
 import type { OwnedStackSnapshot } from '../inventory/types.js';
 import type { DeploymentManifest, DeploymentTarget } from './deployment-manifest.js';
-import { appGitReadRoleName, projectPipelineRoleName } from '../config/names.js';
 
 export function canonicalJson(value: unknown): string {
   const sort = (v: any): any => Array.isArray(v) ? v.map(sort) : v && typeof v === 'object'
@@ -68,9 +67,9 @@ export function verifyNativeContracts(target: DeploymentTarget, native: OwnedSta
       if (!Array.isArray(source) || source.length !== 1 || source[0].ActionTypeId?.Provider !== 'CodeCommit' ||
           source[0].Configuration?.BranchName !== 'main' || source[0].Configuration?.PollForSourceChanges !== 'false' ||
           canonicalJson(source[0].OutputArtifacts) !== canonicalJson([{ Name: 'SourceOutput' }])) throw new Error('pipeline source revision/artifact wiring is invalid');
-      const sourceTarget = manifest.targets.find((t) => t.stackName === (target.projectKey ? 'AppReposStack' : 'SourceInfrastructureStack') && t.kind === 'member');
+      const sourceTarget = manifest.targets.find((t) => t.stackName === 'SourceInfrastructureStack' && t.kind === 'member');
       const sourceNative = sourceTarget && snapshots.get(sourceTarget.key);
-      const readRoleName = target.projectKey ? appGitReadRoleName(target.projectKey) : 'OrgForgeGitReadRole';
+      const readRoleName = 'OrgForgeGitReadRole';
       if (!sourceTarget || !sourceNative || source[0].RoleArn !== `arn:aws:iam::${sourceTarget.accountId}:role/${readRoleName}` ||
           !Object.values(sourceNative.template.Resources).some((r) => r.Type === 'AWS::IAM::Role' && r.Properties?.RoleName === readRoleName) ||
           !Object.values(sourceNative.template.Resources).some((r) => r.Type === 'AWS::CodeCommit::Repository' && r.Properties?.RepositoryName === source[0].Configuration.RepositoryName)) throw new Error('pipeline source is not its manifest-owned repository/read role');
@@ -78,7 +77,7 @@ export function verifyNativeContracts(target: DeploymentTarget, native: OwnedSta
       if (!builds.length || builds.some((a: any) => canonicalJson(a.InputArtifacts) !== canonicalJson([{ Name: 'SourceOutput' }]))) throw new Error('pipeline builds do not consume the current SourceOutput artifact');
       const buildNames = Object.entries(native.template.Resources).filter(([, r]) => r.Type === 'AWS::CodeBuild::Project').map(([id]) => native.physicalIds[id]);
       if (builds.some((a: any) => !buildNames.includes(a.Configuration?.ProjectName))) throw new Error('pipeline references a build project outside its native ownership');
-      const expectedRole = target.projectKey ? projectPipelineRoleName(target.projectKey) : 'OrgForgePipelineRole';
+      const expectedRole = 'OrgForgePipelineRole';
       if (p.RoleArn !== `arn:aws:iam::${target.accountId}:role/${expectedRole}` || !resources.some((r) => r.Type === 'AWS::IAM::Role' && r.Properties?.RoleName === expectedRole)) throw new Error('pipeline execution role is outside its manifest ownership');
       if (target.action === 'deploy') {
         const role = Object.values(sourceNative.template.Resources).find((r) => r.Type === 'AWS::IAM::Role' && r.Properties?.RoleName === readRoleName)!;

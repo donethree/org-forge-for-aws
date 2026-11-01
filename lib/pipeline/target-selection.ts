@@ -1,23 +1,11 @@
 import type { GeneratedConfig } from '../config/generate.js';
 import type { OrganizationConfig, ProjectConfig } from '../config/schema.js';
-export { projectPipelineStackName } from '../config/names.js';
 
 export const CENTRAL_STACK = 'CentralDomainStack';
 export const APP_REPOS_STACK = 'AppReposStack';
-export const IMAGES_STACK = 'ImagesStack';
-
-export function projectHasPipeline(project: ProjectConfig, accountIds?: Record<string, string>): boolean {
-  if (project.repository === false) return false;
-  const keys = [
-    ...(project.environments.beta?.enabled ? ['beta'] : []),
-    ...(project.environments.prod?.enabled ? ['prod'] : []),
-    ...(project.environments.sandbox ?? []).filter((s) => s.enabled).map((s) => s.name),
-  ];
-  return keys.some((key) => accountIds === undefined || !!accountIds[key]);
-}
-
-export function activePipelineProjects(config: OrganizationConfig, generated: GeneratedConfig): ProjectConfig[] {
-  return config.projects.filter((project) => projectHasPipeline(project, generated.accountIds.projects?.[project.key] ?? {}));
+/** Repositories can receive source before any workload account is ready. */
+export function activeRepositoryProjects(config: OrganizationConfig, _generated: GeneratedConfig): ProjectConfig[] {
+  return config.projects.filter((project) => typeof project.repository === 'string');
 }
 
 export function shouldProvisionCentralZone(input: { config: OrganizationConfig; generated: GeneratedConfig }): boolean {

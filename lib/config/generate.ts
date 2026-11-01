@@ -18,7 +18,6 @@ export const GeneratedConfig = z
         orgInfra: idString,
         source: idString,
         dns: idString.optional(),
-        images: idString.optional(),
         projects: z.record(z.string(), z.record(z.string(), idString)).optional(),
       })
       .strict(),

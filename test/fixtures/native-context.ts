@@ -1,4 +1,4 @@
-import example from '../../config/organization.config.example.js';
+import example from './config.js';
 import { validateOrganizationConfig } from '../../lib/config/schema.js';
 import { generatedFromInventory, type LiveContext } from '../../lib/config/live-context.js';
 import { selectActiveAccounts } from '../../lib/inventory/reconcile.js';
@@ -7,9 +7,9 @@ import { inventorySnapshots } from './inventory.js';
 
 export function nativeContext(identity = false, repository: string | false = 'payments') {
   const config = validateOrganizationConfig({ ...example, identity: { ...example.identity, enabled: identity },
-    foundation: { ...example.foundation, dns: { ...example.foundation.dns, enabled: false }, images: { ...example.foundation.images, enabled: false } },
+    foundation: { ...example.foundation, dns: { ...example.foundation.dns, enabled: false } },
     projects: [{ key: 'payments', repository, environments: { beta: { enabled: true, accountName: 'payments-beta',
-      email: 'AWS+payments-beta@Example.com', deployRegions: ['eu-west-1'] } }, pipeline: { requireProductionApproval: false } }] });
+      email: 'AWS+payments-beta@Example.com', deployRegions: ['eu-west-1'] } } }] });
   const { manifest, snapshots } = inventorySnapshots();
   Object.assign(snapshots.OrgForgeBootstrapStack.outputs, { RootId: 'r-example', InfrastructureOuId: 'ou-infra', ApplicationsOuId: 'ou-apps' });
   snapshots.OrgForgeBootstrapStack.template.Resources.ApplicationsOU = { Type: 'AWS::Organizations::OrganizationalUnit', Properties: { Name: 'Applications', ParentId: 'r-example' } };

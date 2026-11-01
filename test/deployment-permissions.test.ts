@@ -3,7 +3,7 @@ import { Template } from 'aws-cdk-lib/assertions';
 import { expect, test } from 'vitest';
 import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import fixture from './fixtures/provider-permissions.json' with { type: 'json' };
 import { MANAGEMENT_OPERATION_REQUIREMENTS } from '../lib/bootstrap/deployment-permissions.js';
 import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';

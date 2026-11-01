@@ -15,7 +15,7 @@ function project(overrides: Record<string, unknown> = {}): ProjectConfig {
         { name: 'dev-alice', accountName: 'payments-dev-alice', enabled: true, email: 'aws+dev-alice@example.com' },
       ],
     },
-    pipeline: { requireProductionApproval: true },
+    delivery: { enabled: true, branch: 'main' },
     ...overrides,
   } as ProjectConfig;
 }

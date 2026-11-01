@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { rediscoverGenerated } from '../lib/pipeline/rediscover.js';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import type { GeneratedConfig } from '../lib/config/generate.js';
 
@@ -25,7 +25,7 @@ const BOOTSTRAP_OUTPUTS = {
   ApplicationsOuId: 'ou-new-apps',
 };
 
-const FOUNDATION_OUTPUTS = { DnsAccountId: '444444444444', ImagesAccountId: '555555555555' };
+const FOUNDATION_OUTPUTS = { DnsAccountId: '444444444444' };
 
 function projectOutputs() {
   return { BetaAccountId: '666666666666', ProdAccountId: '777777777777' };
@@ -57,14 +57,13 @@ test('merges foundation and project outputs into generated', () => {
   const g = rediscoverGenerated(baseInput());
   expect(g.ouIds).toEqual({ infrastructure: 'ou-new-infra', applications: 'ou-new-apps' });
   expect(g.accountIds.dns).toBe('444444444444');
-  expect(g.accountIds.images).toBe('555555555555');
   expect(g.accountIds.projects).toEqual({ example: { beta: '666666666666', prod: '777777777777' } });
   expect(g.accountIds.orgInfra).toBe('222222222222');
 });
 
 test('missing output fails closed', () => {
   const input = baseInput();
-  input.topologyOutputs = { ...input.topologyOutputs, OrgForgeFoundationStack: { DnsAccountId: '444444444444' } };
+  input.topologyOutputs = { ...input.topologyOutputs, OrgForgeFoundationStack: {} };
   expect(() => rediscoverGenerated(input)).toThrow(/incomplete/i);
 });
 

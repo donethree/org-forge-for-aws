@@ -1,7 +1,7 @@
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { expect, test } from 'vitest';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { OrgForgeAccessResourcesStack } from '../lib/access/access-stack.js';
 import { composeDelegatedAccess } from '../lib/access/composition.js';
@@ -11,7 +11,7 @@ import { inventorySnapshots } from './fixtures/inventory.js';
 
 test('real ownership synthesis through serialized native projection never duplicates OrganizationAdmin in delegated composition', () => {
   const config = validateOrganizationConfig({ ...example, projects: [], foundation: { ...example.foundation,
-    dns: { ...example.foundation.dns, enabled: false }, images: { ...example.foundation.images, enabled: false } } });
+    dns: { ...example.foundation.dns, enabled: false } } });
   const { manifest, snapshots } = inventorySnapshots();
   Object.assign(snapshots.OrgForgeBootstrapStack.outputs, { RootId: 'r-example', InfrastructureOuId: 'ou-infra', ApplicationsOuId: 'ou-apps' });
   const owner = new OrgForgeAccessResourcesStack(new App(), 'OrgForgeAccessOwnershipStack', {

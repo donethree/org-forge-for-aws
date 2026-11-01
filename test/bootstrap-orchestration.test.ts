@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { verifyPipelineHandoff } from '../lib/bootstrap/pipeline-handoff.js';
 import { toStableProjects, validateOrganizationConfig } from '../lib/config/schema.js';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 
 test('handoff polls to success', async () => {
   const getExecution = vi

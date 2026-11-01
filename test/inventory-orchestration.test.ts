@@ -5,7 +5,6 @@ import { parseInventoryManifest, type InventoryManifest, type InventorySnapshot,
 import { loadInventory } from '../lib/inventory/read-inventory.js';
 import { runPhase2 } from '../lib/pipeline/phase2.js';
 import { nativePhase2Fixture } from './fixtures/native-phase2.js';
-import { sharingMemory } from './fixtures/sharing-memory.js';
 
 function setup(crash = false) {
   const { manifest, snapshots } = inventorySnapshots();
@@ -68,19 +67,15 @@ test('pipeline native path ignores stale generated IDs and never asks Git for au
   expect(f.persisted.every((context: any) => context.generated.managementAccountId === '111111111111')).toBe(true);
 });
 
-test.each(['project', 'foundation'])('retry resumes a checkpointed %s account addition after a crash before native UPDATE', async (kind) => {
+test.each(['prod', 'sandbox'])('retry resumes a checkpointed %s account addition after a crash before native UPDATE', async (kind) => {
   const f = nativePhase2Fixture();
-  if (kind === 'foundation') f.config.foundation.dns.enabled = true;
-  const memory = sharingMemory([]);
-  const run = () => runPhase2({ ...f.deps, imagesEc2: async () => ({ describeRequested: async () => [],
-    discoverManaged: async () => [], writer: memory.writer }) }, { config: f.config, extraManagementStacks: f.extraManagementStacks });
+  const run = () => runPhase2(f.deps, { config: f.config, extraManagementStacks: f.extraManagementStacks });
   await run();
-  const owner = kind === 'project' ? 'OrgForgeProjectPaymentsStack' : 'OrgForgeFoundationStack';
+  const owner = 'OrgForgeProjectPaymentsStack';
   const before = structuredClone(f.native.get(`management/111111111111/us-west-2/${owner}`)!);
-  if (kind === 'project') {
+  if (kind === 'prod') {
     f.config.projects[0].environments.prod = { enabled: true, accountName: 'payments-prod', email: 'aws+payments-prod@example.com' };
-    f.config.projects[0].pipeline.requireProductionApproval = true;
-  } else f.config.foundation.images.enabled = true;
+  } else f.config.projects[0].environments.sandbox = [{ name: 'dev', enabled: true, accountName: 'payments-dev', email: 'aws+payments-dev@example.com' }];
   const deploy = f.deps.deployInventoryStack;
   let crash = true;
   f.deps.deployInventoryStack = async (input) => {
@@ -91,10 +86,10 @@ test.each(['project', 'foundation'])('retry resumes a checkpointed %s account ad
   const checkpoint = await f.loadNative();
   expect(checkpoint.manifest.stacks[owner].state).toBe('owned');
   expect(f.native.get(`management/111111111111/us-west-2/${owner}`)!.template).toEqual(before.template);
-  const pendingKey = kind === 'project' ? 'project/payments/prod' : 'foundation/images';
+  const pendingKey = kind === 'prod' ? 'project/payments/prod' : 'project/payments/dev';
   expect(checkpoint.accounts[pendingKey].accountId).toBeUndefined();
   const result = await run();
-  expect(kind === 'project' ? result.accountIds.projects!.payments.prod : result.accountIds.images).toMatch(/^\d{12}$/);
+  expect(result.accountIds.projects!.payments[kind === 'prod' ? 'prod' : 'dev']).toMatch(/^\d{12}$/);
   const after = await f.loadNative();
   expect(after.manifest.stacks[owner].state).toBe('owned');
   expect(after.manifest.stacks[owner].template).toBeUndefined();

@@ -14,7 +14,6 @@ export interface DeploymentApplyDeps {
   waitDeleted(target: DeploymentTarget): Promise<void>;
   bootstrapTarget?: (target: DeploymentTarget) => Promise<void>;
   runningExecutions(target: DeploymentTarget, native: OwnedStackSnapshot): Promise<string[]>;
-  reconcileImages(): Promise<void>;
 }
 
 function validateNative(target: DeploymentTarget, native: OwnedStackSnapshot, installationId: string, deleting = false): void {
@@ -135,7 +134,6 @@ export async function applyDeploymentManifest(deps: DeploymentApplyDeps, input: 
     }
   }
   await checkRoot();
-  await deps.reconcileImages();
   const skipped = new Set(abandoned.map((t) => t.key));
   for (const target of abandoned) await record(target);
   for (const { target, template } of [...plans].sort((a, b) => order(a.target) - order(b.target))) {

@@ -45,7 +45,6 @@ export function resolveAccessAssignments(input: {
     { name: config.foundation.orgInfra.accountName, id: generated.accountIds.orgInfra },
     { name: config.foundation.source.accountName, id: generated.accountIds.source },
     ...(config.foundation.dns.enabled ? [{ name: config.foundation.dns.accountName, id: generated.accountIds.dns ?? '' }] : []),
-    ...(config.foundation.images.enabled ? [{ name: config.foundation.images.accountName, id: generated.accountIds.images ?? '' }] : []),
   ];
   for (const account of foundation) {
     if (!account.id) continue;

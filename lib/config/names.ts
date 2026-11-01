@@ -16,13 +16,7 @@ export function boundedName(prefix: string, parts: readonly string[], maxLength:
 }
 
 export const projectStackName = (key: string) => boundedName('OrgForgeProject', [key, 'Stack'], 128, 'logical');
-export const projectPipelineStackName = (key: string) => boundedName('OrgForgeProjectPipeline', [key], 128, 'logical');
-export const projectPipelineRoleName = (key: string) => boundedName('OrgForgeProjectPipelineRole', [key], 64, 'iam');
-export const projectBuildRoleName = (key: string, env: string, region: string) => boundedName('OrgForgeProjectBuildRole', [key, env, region], 64, 'iam');
-export const appGitReadRoleName = (key: string) => boundedName('AppGitReadRole', [key], 64, 'iam');
-export const projectArtifactBucketName = (org: string, key: string) => boundedName('org-forge-artifacts', [org, key], 63, 's3');
 export const organizationArtifactBucketName = (org: string) => boundedName('org-forge-artifacts', [org], 63, 's3');
-export const projectEcrRepositoryName = (key: string) => boundedName('org-forge', [key], 256, 'ecr');
 // Stage-style names normalize this prefix to lowercase; IAM resources must use
 // the identical case-sensitive prefix, without widening to arbitrary budgets.
 export const MONTHLY_BUDGET_PREFIX = 'OrgForgeMonthly';

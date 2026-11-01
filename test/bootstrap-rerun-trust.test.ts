@@ -9,7 +9,7 @@ import { ensureManagementStack, ensureDeploymentTrust, buildDeploymentTrustTempl
 import { initialManifest, manifestTemplate } from '../lib/inventory/manifest.js';
 import type { CfnTemplate } from '../lib/inventory/types.js';
 import { inventoryFixture } from './fixtures/inventory.js';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 
 const config = validateOrganizationConfig(example);

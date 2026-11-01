@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { parseGeneratedConfig, resolveConfig, selectRootId } from '../lib/config/generate.js';
 import generatedPlaceholder from '../config/organization.generated.js';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 
 function validGenerated() {
   return {

@@ -4,7 +4,7 @@ import { expect, test } from 'vitest';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
 import { initialManifest, registerPending, promoteOwned, manifestTemplate, persistManifest, templateFingerprint } from '../lib/inventory/manifest.js';
 import { parseInventoryManifest, type CfnTemplate, type AccountIdentity } from '../lib/inventory/types.js';

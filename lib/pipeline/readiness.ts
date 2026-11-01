@@ -53,6 +53,5 @@ export async function verifyDeployment(deps: ReadinessDeps, manifest: Deployment
     'Cross-account KMS artifact transfer requires a separately authorized acceptance test.',
     'Actual project deployment requires a separately authorized acceptance test.',
     'Runtime ECR push/pull authorization requires a separately authorized acceptance test.',
-    'AMI launch/use and lifecycle acceptance require separately authorized tests.',
   ] };
 }

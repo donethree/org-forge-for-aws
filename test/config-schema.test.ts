@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { assertStableKeys, toStableProjects, validateOrganizationConfig } from '../lib/config/schema.js';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 
 function betaProdConfig(overrides: Record<string, unknown> = {}) {
   return {
@@ -11,7 +11,6 @@ function betaProdConfig(overrides: Record<string, unknown> = {}) {
       orgInfra: { accountName: 'org-infra' },
       source: { accountName: 'source' },
       dns: { accountName: 'dns', enabled: true },
-      images: { accountName: 'images', enabled: true },
     },
     identity: structuredClone(example.identity),
     dns: { parentDomains: ['example.com'] },
@@ -25,7 +24,6 @@ function betaProdConfig(overrides: Record<string, unknown> = {}) {
           beta: { accountName: 'payments-beta', enabled: true, email: 'aws+payments-beta@example.com' },
           prod: { accountName: 'payments-prod', enabled: true, email: 'aws+payments-prod@example.com' },
         },
-        pipeline: { requireProductionApproval: true },
       },
     ],
     ...overrides,
@@ -65,10 +63,10 @@ test('legacy delegated mode fails', () => {
   expect(() => validateOrganizationConfig(cfg)).toThrow(/dns/i);
 });
 
-test('prod without approval contract fails', () => {
+test('removed platform pipeline stages are rejected even when approval is requested', () => {
   const cfg = betaProdConfig() as any;
-  cfg.projects[0].pipeline.requireProductionApproval = false;
-  expect(() => validateOrganizationConfig(cfg)).toThrow(/approval/i);
+  cfg.projects[0].pipeline = { requireProductionApproval: true };
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/pipeline/i);
 });
 
 test('unknown fields rejected', () => {
@@ -113,7 +111,6 @@ test('separator-heavy project keys are rejected rather than normalized into anot
     key,
     repository: false as const,
     environments: { beta: { accountName, enabled: true, email } },
-    pipeline: { requireProductionApproval: false },
   });
   cfg.projects = [
     ...cfg.projects,
@@ -197,26 +194,4 @@ test('unknown extraScps entry fails', () => {
 
 test('gpu example off by default', () => {
   expect(validateOrganizationConfig(example).security.extraScps).toEqual([]);
-});
-
-test('amiShares defaults empty', () => {
-  expect(validateOrganizationConfig(betaProdConfig()).foundation.images.amiShares).toEqual([]);
-});
-
-test('bad ami share entries fail', () => {
-  const badId = betaProdConfig() as any;
-  badId.foundation.images.amiShares = [{ name: 'gpu', amiIds: ['ami-xyz'], projects: ['payments'] }];
-  expect(() => validateOrganizationConfig(badId)).toThrow(/ami/i);
-  const badProject = betaProdConfig() as any;
-  badProject.foundation.images.amiShares = [{ name: 'gpu', amiIds: ['ami-0abc123'], projects: ['nope'] }];
-  expect(() => validateOrganizationConfig(badProject)).toThrow(/project/i);
-  const dup = betaProdConfig() as any;
-  dup.foundation.images.amiShares = [
-    { name: 'gpu', amiIds: ['ami-0abc123'], projects: ['payments'] },
-    { name: 'gpu', amiIds: ['ami-0def456'], projects: ['payments'] },
-  ];
-  expect(() => validateOrganizationConfig(dup)).toThrow(/duplicate/i);
-  const empty = betaProdConfig() as any;
-  empty.foundation.images.amiShares = [{ name: 'gpu', amiIds: [], projects: ['payments'] }];
-  expect(() => validateOrganizationConfig(empty)).toThrow();
 });

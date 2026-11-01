@@ -23,7 +23,7 @@ test('successful complete native structure includes explicit unverified live acc
   const result = await verifyDeployment(deps(), manifest);
   expect(result.checks.filter((c) => c.status === 'failed')).toEqual([]);
   expect(result.ok).toBe(true); expect(result.layer).toBe('deployed-structure');
-  expect(result.unverified.join(' ')).toMatch(/event.*KMS.*project.*ECR.*AMI/i);
+  expect(result.unverified.join(' ')).toMatch(/event.*KMS.*project.*ECR/i);
 });
 test.each(['OrgForgeBillingStack', 'SourceInfrastructureStack', 'OrgForgeAccessMemberAssignmentsStack'])('missing %s is failed, never not-applicable', async (name) => {
   const d = deps(); const result = await verifyDeployment({ ...d, async readStack(t) { return t.stackName === name ? null : d.readStack(t); } }, manifest);
@@ -35,8 +35,8 @@ test('denied target reads and missing enabled assignment-manifest records fail c
   const missing = { ...manifest, targets: manifest.targets.filter((t) => t.stackName !== 'OrgForgeAccessAssignmentsStack') };
   expect((await verifyDeployment(deps(), missing)).ok).toBe(false);
 });
-test('an expected images target cannot be omitted just because it has no outputs or was not found', async () => {
-  const image: DeploymentTarget = { key: 'member/555555555555/us-west-2/ImagesStack', kind: 'member', accountId: '555555555555', region: 'us-west-2', stackName: 'ImagesStack', purpose: 'images', action: 'deploy' };
+test('an expected DNS target cannot be omitted just because it has no outputs or was not found', async () => {
+  const image: DeploymentTarget = { key: 'member/444444444444/us-west-2/CentralDomainStack', kind: 'member', accountId: '444444444444', region: 'us-west-2', stackName: 'CentralDomainStack', purpose: 'dns', action: 'deploy' };
   const result = await verifyDeployment(deps(), { ...manifest, targets: [...manifest.targets, image] });
   expect(result.ok).toBe(false); expect(result.checks.some((c) => c.targetKey === image.key && c.status === 'failed')).toBe(true);
 });

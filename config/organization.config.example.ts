@@ -1,5 +1,4 @@
 import type { OrganizationConfigInput } from '../lib/config/schema.js';
-import { exampleProject } from './projects/example.project.js';
 
 // Starter configuration. Placeholders only — replace every value with
 // your own naming, email domain, region, and projects. Copy this file to
@@ -13,7 +12,6 @@ const config = {
     orgInfra: { accountName: 'org-infra' },
     source: { accountName: 'source' },
     dns: { accountName: 'dns', enabled: true },
-    images: { accountName: 'images', enabled: true, amiShares: [] },
   },
   identity: {
     enabled: true,
@@ -32,7 +30,7 @@ const config = {
   dns: { parentDomains: ['example.com'] },
   security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', extraScps: [] },
   billing: { alertEmails: ['aws-billing@example.com'] },
-  projects: [exampleProject],
+  projects: [],
 } satisfies OrganizationConfigInput;
 
 export default config;

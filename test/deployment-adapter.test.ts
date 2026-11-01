@@ -70,7 +70,7 @@ test('native deploys carry installation tags and deletion is restricted to assig
 });
 
 test('pipeline inspection exhausts read-only execution pages and includes stopping work', async () => {
-  const f = fixture(); const t = { ...target('222222222222', 'us-west-2', 'OrgForgeProjectPipelinePayments', 'pipeline'), projectKey: 'payments' };
+  const f = fixture(); const t = target('222222222222', 'us-west-2', 'OrganizationPipelineStack', 'pipeline');
   const ids = await f.adapter.runningExecutions(t, { stackName: t.stackName, stackId: '', status: 'UPDATE_COMPLETE', outputs: {}, physicalIds: {}, tags: {},
     template: { Resources: { Pipeline: { Type: 'AWS::CodePipeline::Pipeline', Properties: { Name: 'PaymentsPipeline' } } } } });
   expect(ids).toEqual(['live', 'stopping']);

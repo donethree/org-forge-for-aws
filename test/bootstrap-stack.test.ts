@@ -2,7 +2,7 @@ import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { expect, test } from 'vitest';
 import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 
 function synth() {

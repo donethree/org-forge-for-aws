@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { generatedFromInventory, parseLiveContext } from '../lib/config/live-context.js';
 import { parseInventoryManifest, type InventorySnapshot } from '../lib/inventory/types.js';
@@ -18,7 +18,7 @@ function context() {
       '222222222222': 'ACTIVE', '333333333333': 'ACTIVE', '666666666666': 'ACTIVE',
     } };
   const config = validateOrganizationConfig({ ...example, projects: [], foundation: { ...example.foundation,
-    dns: { ...example.foundation.dns, enabled: false }, images: { ...example.foundation.images, enabled: false } } });
+    dns: { ...example.foundation.dns, enabled: false } } });
   const generated = generatedFromInventory({ config, inventory, identityCenter: { instanceArn: 'arn:fixture', identityStoreId: 'd-fixture',
     permissionSetArns: { OrganizationAdmin: 'arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-1234567890123456' } } });
   return { version: 1, inventory, active: [

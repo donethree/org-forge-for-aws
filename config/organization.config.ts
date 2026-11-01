@@ -1,9 +1,7 @@
 import type { OrganizationConfigInput } from '../lib/config/schema.js';
 
 // Working copy for local runs. Placeholders only — replace with your own
-// values (see organization.config.example.ts). Starts with NO projects:
-// example.project.ts is documentation for copying only and is never
-// provisioned unless you import it below.
+// values (see organization.config.example.ts). Starts with NO projects.
 const config = {
   organizationName: 'example-org',
   homeRegion: 'us-west-2',
@@ -12,7 +10,6 @@ const config = {
     orgInfra: { accountName: 'org-infra' },
     source: { accountName: 'source' },
     dns: { accountName: 'dns', enabled: true },
-    images: { accountName: 'images', enabled: true, amiShares: [] },
   },
   identity: {
     enabled: true,

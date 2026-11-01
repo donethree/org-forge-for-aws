@@ -18,7 +18,6 @@ function dormant(resource: CfnResource): CfnResource {
     if (Array.isArray(props.Policies)) props.Policies = (props.Policies as Record<string, unknown>[]).map((p) => ({ ...p, PolicyDocument: deny() }));
   }
   if (result.Type === 'AWS::IAM::Policy') props.PolicyDocument = deny();
-  if (result.Type === 'AWS::ECR::Repository') delete props.RepositoryPolicyText;
   return result;
 }
 

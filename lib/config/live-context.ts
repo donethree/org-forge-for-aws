@@ -38,7 +38,7 @@ function projectGenerated(inventory: InventorySnapshot, active: ActiveAccount[],
     ouIds: { infrastructure: required('InfrastructureOuId'), applications: required('ApplicationsOuId') },
     accountIds: { orgInfra: id('foundation/org-infra') ?? '', source: id('foundation/source') ?? '',
       ...(id('foundation/dns') ? { dns: id('foundation/dns') } : {}),
-      ...(id('foundation/images') ? { images: id('foundation/images') } : {}), projects },
+      projects },
     identityCenter,
     inventory: { ...inventory.manifest, accounts: inventory.accounts },
   });

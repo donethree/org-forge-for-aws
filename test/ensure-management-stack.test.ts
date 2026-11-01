@@ -11,7 +11,7 @@ import {
   ensureManagementStack,
 } from '../lib/bootstrap/ensure-management-stack.js';
 import type { OrganizationConfig } from '../lib/config/schema.js';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import { inventoryFixture } from './fixtures/inventory.js';
 import { initialManifest, manifestTemplate } from '../lib/inventory/manifest.js';
 import type { CfnTemplate } from '../lib/inventory/types.js';

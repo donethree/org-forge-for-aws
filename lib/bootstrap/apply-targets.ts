@@ -9,7 +9,7 @@ import { buildDeploymentManifest, type DeploymentTarget } from '../pipeline/depl
 import { synthesizeMemberTemplates } from '../pipeline/member-composition.js';
 
 /** The bootstrap control plane uses the same journal as subsequent CODE_ZIP runs. */
-export async function applyBootstrapTargets(deps: Omit<DeploymentApplyDeps, 'reconcileImages'> & { seedSource(): Promise<void> },
+export async function applyBootstrapTargets(deps: DeploymentApplyDeps & { seedSource(): Promise<void> },
   input: { config: OrganizationConfig; identityCenter: GeneratedConfig['identityCenter'] }): Promise<LiveContext> {
   const context = async (): Promise<LiveContext> => {
     const inventory = await deps.loadInventory();
@@ -22,7 +22,7 @@ export async function applyBootstrapTargets(deps: Omit<DeploymentApplyDeps, 'rec
   const apply = async (select: (target: DeploymentTarget) => boolean) => {
     const live = await context();
     const scoped = { ...manifest, targets: manifest.targets.filter(select) };
-    await applyDeploymentManifest({ ...deps, async reconcileImages() {} }, { manifest: scoped,
+    await applyDeploymentManifest(deps, { manifest: scoped,
       freshTemplates: synthesizeMemberTemplates({ config: input.config, context: live, manifest: scoped }),
       expectedRootFingerprint: templateFingerprint(live.inventory.stacks[ROOT_INVENTORY_STACK].template) });
   };

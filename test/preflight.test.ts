@@ -7,7 +7,7 @@ import {
 import { ListInstancesCommand } from '@aws-sdk/client-sso-admin';
 import { GetCallerIdentityCommand } from '@aws-sdk/client-sts';
 import { createPreflightClients, identityWorkFromInventory, runPreflight, type PreflightClients } from '../lib/bootstrap/preflight.js';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { parseInventoryManifest, type InventorySnapshot } from '../lib/inventory/types.js';
 import { inventorySnapshots } from './fixtures/inventory.js';

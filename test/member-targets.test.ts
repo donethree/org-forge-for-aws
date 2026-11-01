@@ -3,11 +3,9 @@ import {
   ACCESS_STACK,
   APP_REPOS_STACK,
   CENTRAL_STACK,
-  IMAGES_STACK,
   buildWave1Targets,
-  projectPipelineStackName,
 } from '../lib/pipeline/member-targets.js';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import type { GeneratedConfig } from '../lib/config/generate.js';
 
@@ -24,7 +22,6 @@ function generated(): GeneratedConfig {
       orgInfra: '222222222222',
       source: '333333333333',
       dns: '444444444444',
-      images: '555555555555',
       projects: { example: { beta: '666666666666', prod: '777777777777' } },
     },
     identityCenter: { instanceArn: 'arn:sso', identityStoreId: 'd-x' },
@@ -38,22 +35,18 @@ function flaggedConfig(dns: unknown) {
 }
 
 test('stack names are deterministic', () => {
-  expect(projectPipelineStackName('my-app')).toBe('OrgForgeProjectPipelineMyApp5f2f0abb253d');
-  expect([ACCESS_STACK, CENTRAL_STACK, APP_REPOS_STACK, IMAGES_STACK]).toEqual([
+  expect([ACCESS_STACK, CENTRAL_STACK, APP_REPOS_STACK]).toEqual([
     'OrgForgeAccessStack',
     'CentralDomainStack',
     'AppReposStack',
-    'ImagesStack',
   ]);
 });
 
-test('wave1 covers access, repos, images, pipelines in order', () => {
+test('wave1 covers access and repositories but not external application delivery', () => {
   const wave1 = buildWave1Targets({ config, generated: generated() });
   expect(wave1.map((t) => t.stackName)).toEqual([
     'OrgForgeAccessStack',
     'AppReposStack',
-    'ImagesStack',
-    projectPipelineStackName('example'),
   ]);
   expect(wave1[0]).toMatchObject({ accountId: '222222222222', region: 'us-west-2' });
 });

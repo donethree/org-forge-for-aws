@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { SUPPORTED_REGIONS } from './supported-regions.js';
-import { isExactRolePath } from './iam-role.js';
-import { appGitReadRoleName, organizationArtifactBucketName, projectArtifactBucketName, projectBuildRoleName, projectPipelineRoleName } from './names.js';
+import { organizationArtifactBucketName } from './names.js';
 
 export function canonicalDomain(value: string): string {
   const domain = value.toLowerCase().replace(/\.$/, '');
@@ -44,8 +43,6 @@ const envSchema = z
     // plus-addressing support varies by mail provider (spec §19.1).
     email: accountEmailSchema,
     deployRegions: z.array(regionSchema).refine((regions) => new Set(regions).size === regions.length, 'duplicate deploy region').optional(),
-    runtimePullRoleNames: z.array(z.string().refine(isExactRolePath, 'runtime pull role must be an exact IAM role path/name (name <=64, path <=512, no wildcard, policy variable or ARN)'))
-      .refine((roles) => new Set(roles.map((role) => role.toLowerCase())).size === roles.length, 'duplicate runtime pull role').optional(),
   })
   .strict();
 
@@ -62,23 +59,18 @@ export const ProjectConfig = z
         sandbox: z.array(sandboxEnvSchema).optional(),
       })
       .strict(),
-    pipeline: z.object({ requireProductionApproval: z.boolean() }).strict(),
+    delivery: z.object({ enabled: z.boolean(), branch: z.string().min(1).max(256)
+      .refine((branch) => !/[\x00-\x20\x7f~^:?*\[\\]/.test(branch) && !branch.includes('..') && !branch.includes('@{') &&
+        !branch.startsWith('/') && !branch.endsWith('/') && !branch.endsWith('.') && branch !== '@' &&
+        branch.split('/').every((part) => !!part && !part.startsWith('.') && !part.endsWith('.lock')), 'invalid delivery branch')
+      .default('main') }).strict().optional(),
   })
   .strict().superRefine((project, ctx) => {
     const keys = (project.environments.sandbox ?? []).map((s) => s.name);
     if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', message: 'duplicate sandbox name' });
-  });
+    if (project.repository === false && project.delivery?.enabled) ctx.addIssue({ code: 'custom', message: 'enabled delivery requires a repository' });
+  }).transform((project) => ({ ...project, delivery: project.delivery ?? { enabled: project.repository !== false, branch: 'main' } }));
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
-
-export const AmiShare = z
-  .object({
-    name: z.string().min(1),
-    description: z.string().min(1).optional(),
-    amiIds: z.array(z.string().regex(/^ami-[0-9a-f]+$/)).min(1),
-    projects: z.array(z.string().min(1)).min(1),
-  })
-  .strict();
-export type AmiShare = z.infer<typeof AmiShare>;
 
 export const OrganizationConfig = z
   .object({
@@ -94,9 +86,6 @@ export const OrganizationConfig = z
         orgInfra: z.object({ accountName: accountNameSchema }).strict(),
         source: z.object({ accountName: accountNameSchema }).strict(),
         dns: z.object({ accountName: accountNameSchema, enabled: z.boolean() }).strict(),
-        images: z
-          .object({ accountName: accountNameSchema, enabled: z.boolean(), amiShares: z.array(AmiShare).default([]) })
-          .strict(),
       })
       .strict(),
     identity: z
@@ -161,14 +150,12 @@ export const OrganizationConfig = z
       cfg.foundation.orgInfra.accountName,
       cfg.foundation.source.accountName,
       cfg.foundation.dns.accountName,
-      cfg.foundation.images.accountName,
     ];
     const emails: string[] = [];
     // Derived foundation emails join the uniqueness net (same formula the
-    // bootstrap stack uses). dns/images join only when enabled (created).
+    // bootstrap stack uses). DNS joins only when enabled (created).
     const foundationAccounts = [cfg.foundation.orgInfra, cfg.foundation.source];
     if (cfg.foundation.dns.enabled) foundationAccounts.push(cfg.foundation.dns);
-    if (cfg.foundation.images.enabled) foundationAccounts.push(cfg.foundation.images);
     for (const account of foundationAccounts) {
       const derived = foundationEmail(cfg.accountEmail, account.accountName);
       const parsed = accountEmailSchema.safeParse(derived);
@@ -188,9 +175,6 @@ export const OrganizationConfig = z
         names.push(e.accountName);
         emails.push(e.email);
       }
-      if (p.environments.prod?.enabled && !p.pipeline.requireProductionApproval) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `project ${p.key}: prod requires approval contract` });
-      }
       if (typeof p.repository === 'string') repos.push(p.repository);
     }
     if (new Set(names).size !== names.length) {
@@ -201,30 +185,6 @@ export const OrganizationConfig = z
     }
     if (new Set(repos).size !== repos.length) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'duplicate repository' });
-    }
-    const shareNames = cfg.foundation.images.amiShares.map((s) => s.name);
-    if (new Set(shareNames).size !== shareNames.length) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'duplicate ami share name' });
-    }
-    for (const share of cfg.foundation.images.amiShares) {
-      if (!cfg.foundation.images.enabled) ctx.addIssue({ code: 'custom', message: 'AMI shares require enabled images' });
-      for (const key of share.projects) {
-        if (!keys.includes(key)) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `ami share '${share.name}' references unknown project '${key}'` });
-        }
-        const recipient = cfg.projects.find((p) => p.key === key);
-        if (recipient && ![recipient.environments.beta, recipient.environments.prod, ...(recipient.environments.sandbox ?? [])].some((env) => env?.enabled)) ctx.addIssue({ code: 'custom', message: `ami share '${share.name}' has no enabled recipient account for '${key}'` });
-      }
-    }
-    // Check complete generated names before any topology mutation, not just raw
-    // project length; environment and region are part of the identity.
-    for (const project of cfg.projects) {
-      const envs = [ ...(project.environments.beta ? [{ label: 'Beta', ...project.environments.beta }] : []),
-        ...(project.environments.prod ? [{ label: 'Prod', ...project.environments.prod }] : []),
-        ...(project.environments.sandbox ?? []).map((s) => ({ label: `Sandbox${s.name}`, ...s })) ];
-      const roles = [projectPipelineRoleName(project.key), appGitReadRoleName(project.key),
-        ...envs.flatMap((env) => (env.deployRegions?.length ? env.deployRegions : [cfg.homeRegion]).map((region) => projectBuildRoleName(project.key, env.label, region)))];
-      if (roles.some((name) => !/^[A-Za-z0-9+=,.@_-]{1,64}$/.test(name)) || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(projectArtifactBucketName(cfg.organizationName, project.key))) ctx.addIssue({ code: 'custom', message: 'derived IAM/S3 name exceeds its service contract' });
     }
     if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(organizationArtifactBucketName(cfg.organizationName))) ctx.addIssue({ code: 'custom', message: 'derived organization bucket violates S3 naming' });
   });

@@ -36,8 +36,6 @@ test('docs cover manual steps, costs, and recovery', () => {
   expect(readme, 'README names manual nameserver step').toMatch(/nameserver/i);
   expect(quickstart + architecture, 'docs name createHostedZone').toContain('createHostedZone');
   expect(readme, 'README names ECR publishing').toMatch(/docker push|push.*ECR|ECR.*push/i);
-  expect(quickstart + architecture, 'docs name AMI sharing').toMatch(/AMI|amiShares/i);
-  expect(quickstart, 'QUICKSTART describes managed-only sharing cleanup').toMatch(/unmarked.*(?:preserved|untouched)|preserv[^.]*unmarked/i);
   for (const stale of ['delegated child', 'dns mode', 'DNS without a parent', 'topLevelAlias', 'autoDelegate']) {
     expect(readme, `README drops ${stale}`).not.toContain(stale);
     expect(quickstart, `QUICKSTART drops ${stale}`).not.toContain(stale);
@@ -52,7 +50,7 @@ test('docs cover manual steps, costs, and recovery', () => {
   expect(architecture, 'ARCHITECTURE needs no separate application-state backend').toMatch(/no separate[^.]*backend/i);
   expect(recovery, 'inactive resources retain ownership rather than being orphaned').toMatch(/inactive[^.]*ownership|ownership[^.]*inactive/i);
   for (const state of ['closure-requested', 'already-requested', 'already-closed', '--decommissioned']) expect(recovery).toContain(state);
-  expect(readme).toContain('ParentZoneNameservers'); expect(readme).toContain('runtimePullRoleNames');
+  expect(readme).toContain('ParentZoneNameservers');
   expect(architecture).toContain('control-plane structure verified'); expect(architecture).toContain('live acceptance');
   expect(readme).toContain('org-forge:package');
   expect(readme, 'README covers delegated administration as automated by bootstrap').toMatch(/delegated administration/i);

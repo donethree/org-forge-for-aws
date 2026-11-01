@@ -8,14 +8,14 @@ test('native member composition uses the shared manifest, with account/region-sp
   const f = nativeContext(); const manifest = buildDeploymentManifest({ ...f, previous: [] });
   const templates = synthesizeMemberTemplates({ ...f, manifest });
   const baseline = templates['member/666666666666/us-west-2/MemberBaselineStack'];
-  expect(JSON.stringify(baseline)).toContain('OrgForgeProjectBuildRolePaymentsBetaEuWest1');
-  expect(templates['member/222222222222/us-west-2/OrgForgeProjectPipelinePayments119c1dcba898']).toBeTruthy();
+  expect(JSON.stringify(baseline)).toContain('role/OrgForgeDeployBuildRole');
+  expect(Object.keys(templates).some((key) => key.includes('ProjectPipeline'))).toBe(false);
   expect(Object.values(templates).every((t) => Object.keys(t.Resources).length > 0)).toBe(true);
   const accountOnly = nativeContext(false, false);
   const accountManifest = buildDeploymentManifest({ ...accountOnly, previous: [] });
   const accountTemplates = synthesizeMemberTemplates({ ...accountOnly, manifest: accountManifest });
   expect(Object.keys(accountTemplates).some((key) => key.endsWith('/AppReposStack') || key.endsWith('/OrgForgeProjectPipelinePayments'))).toBe(false);
-  expect(JSON.stringify(accountTemplates['member/666666666666/us-west-2/MemberBaselineStack'])).toContain('Deny');
+  expect(JSON.stringify(accountTemplates['member/666666666666/us-west-2/MemberBaselineStack'])).toContain('role/OrgForgeDeployBuildRole');
 });
 
 test('management assignments are synthesized only from live decoded group IDs and named owned set ARNs', () => {

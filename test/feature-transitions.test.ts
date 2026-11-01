@@ -18,7 +18,7 @@ const targets = [
   target('member', '222222222222', 'OrgForgeAccessMemberAssignmentsStack', 'assignments'),
   target('management', '111111111111', 'OrgForgeAccessAssignmentsStack', 'assignments'),
   target('member', '333333333333', 'AppReposStack', 'source'),
-  { ...target('member', '222222222222', 'OrgForgeProjectPipelinePayments', 'pipeline'), projectKey: 'payments' },
+  { ...target('member', '666666666666', 'MemberBaselineStack', 'baseline'), projectKey: 'payments' },
 ];
 function manifest(enabled: boolean): DeploymentManifest {
   return { installationId, identityWork: enabled ? 'manage' : 'cleanup', targets: targets.map((t) => ({ ...t,
@@ -28,12 +28,9 @@ function templates(): Record<string, CfnTemplate> {
   return Object.fromEntries(targets.map((t) => [t.key, { Resources:
     t.purpose === 'identity-resources' ? { Reusable: { Type: t.kind === 'management' ? 'AWS::SSO::PermissionSet' : 'AWS::IdentityStore::Group', Properties: { Name: 'owned-identity' } } }
       : t.purpose === 'assignments' ? { Assignment: { Type: 'AWS::SSO::Assignment', Properties: { TargetId: '666666666666' } } }
-      : t.purpose === 'source' ? { Repo: { Type: 'AWS::CodeCommit::Repository', DeletionPolicy: 'Retain', Properties: { RepositoryName: 'payments' } },
-        ReadRole: { Type: 'AWS::IAM::Role', Properties: { RoleName: 'AppGitReadRolePayments', AssumeRolePolicyDocument: { Statement: [{ Effect: 'Allow', Action: 'sts:AssumeRole', Principal: { AWS: 'arn:aws:iam::222222222222:root' } }] } } },
-        Rule: { Type: 'AWS::Events::Rule', Properties: { State: 'ENABLED' } } }
-        : { Pipeline: { Type: 'AWS::CodePipeline::Pipeline', DeletionPolicy: 'Retain', Properties: { Name: 'Payments', Stages: [{ Name: 'Source' }, { Name: 'Beta' }, { Name: 'Approval' }, { Name: 'Prod' }] } },
-          Artifacts: { Type: 'AWS::S3::Bucket', DeletionPolicy: 'Retain', Properties: { BucketName: 'retained-payments-artifacts' } },
-          Rule: { Type: 'AWS::Events::Rule', Properties: { State: 'ENABLED' } } },
+       : t.purpose === 'source' ? { Repo: { Type: 'AWS::CodeCommit::Repository', DeletionPolicy: 'Retain', Properties: { RepositoryName: 'payments' } } }
+         : { Access: { Type: 'AWS::IAM::Role', Properties: { RoleName: 'OrgForgeMemberDeployRole', AssumeRolePolicyDocument: { Statement: [{ Effect: 'Allow', Action: 'sts:AssumeRole', Principal: { AWS: 'arn:aws:iam::222222222222:root' } }] } } },
+           Rule: { Type: 'AWS::Events::Rule', Properties: { State: 'ENABLED' } } },
   } as CfnTemplate]));
 }
 
@@ -49,7 +46,6 @@ function cloudFixture() {
   const nativePath = (key: string) => join(dir, `${encodeURIComponent(key)}.json`);
   const events: string[] = [];
   let crash = false;
-  let running: string[] = [];
   const readRoot = (): OwnedStackSnapshot => JSON.parse(readFileSync(rootPath, 'utf8'));
   const readTarget = async (t: DeploymentTarget): Promise<OwnedStackSnapshot | null> => {
     try { return JSON.parse(readFileSync(nativePath(t.key), 'utf8')); } catch (error) {
@@ -81,8 +77,7 @@ function cloudFixture() {
     },
     async deleteTarget(t: DeploymentTarget) { events.push(`delete:${t.stackName}`); rmSync(nativePath(t.key), { force: true }); },
     async waitDeleted(t: DeploymentTarget) { events.push(`wait:${t.stackName}`); },
-    async runningExecutions() { return running; },
-    async reconcileImages() { events.push('images-cleanup'); },
+    async runningExecutions() { return []; },
   };
   async function fromFreshWorkspace(deployment: DeploymentManifest, freshTemplates: Record<string, CfnTemplate>) {
     const workspace = mkdtempSync(join(tmpdir(), 'org-forge-codezip-transition-'));
@@ -93,7 +88,7 @@ function cloudFixture() {
     } finally { rmSync(workspace, { recursive: true }); }
   }
   return { dir, original, deps, events, readTarget, readRoot, fromFreshWorkspace,
-    crashNext() { crash = true; }, setRunning(ids: string[]) { running = ids; } };
+    crashNext() { crash = true; } };
 }
 
 test('install, disable/remove and reenable across fresh CODE_ZIP workspaces retain native resource identities and clean assignments', async () => {
@@ -101,23 +96,22 @@ test('install, disable/remove and reenable across fresh CODE_ZIP workspaces reta
   try {
     await c.fromFreshWorkspace(manifest(true), templates());
     const groupId = (await c.readTarget(targets[1]))!.physicalIds.Reusable;
-    const pipelineBefore = (await c.readTarget(targets[5]))!.template;
+    const baselineId = (await c.readTarget(targets[5]))!.physicalIds.Reusable;
     c.events.length = 0;
     await c.fromFreshWorkspace(manifest(false), {});
-    expect(c.events[0]).toBe('images-cleanup');
     expect(await c.readTarget(targets[2])).toBeNull(); expect(await c.readTarget(targets[3])).toBeNull();
     expect(c.events).toContain('wait:OrgForgeAccessMemberAssignmentsStack');
     expect(c.events).toContain('wait:OrgForgeAccessAssignmentsStack');
     expect((await c.readTarget(targets[1]))!.physicalIds.Reusable).toBe(groupId);
-    expect((await c.readTarget(targets[5]))!.template.Resources.Artifacts).toEqual(pipelineBefore.Resources.Artifacts);
-    expect(JSON.stringify((await c.readTarget(targets[4]))!.template.Resources.ReadRole)).toContain('Deny');
+    expect((await c.readTarget(targets[5]))!.physicalIds.Reusable).toEqual(baselineId);
+    expect(JSON.stringify((await c.readTarget(targets[5]))!.template.Resources.Access)).toContain('Deny');
+    expect((await c.readTarget(targets[4]))!.template.Resources.Repo).toEqual(templates()[targets[4].key].Resources.Repo);
     const afterOff = parseInventoryManifest(c.readRoot().template.Metadata!.OrgForgeInventory);
     expect(afterOff.accounts).toEqual(c.original.accounts);
     expect(afterOff.stacks.OrgForgeAccessAssignmentsStack).toBeUndefined();
     await c.fromFreshWorkspace(manifest(true), templates());
     expect((await c.readTarget(targets[1]))!.physicalIds.Reusable).toBe(groupId);
-    expect((await c.readTarget(targets[5]))!.template.Resources.Pipeline.Properties!.DisableInboundStageTransitions).toBeUndefined();
-    expect((await c.readTarget(targets[4]))!.template.Resources.ReadRole).toEqual(templates()[targets[4].key].Resources.ReadRole);
+    expect((await c.readTarget(targets[5]))!.template.Resources.Access).toEqual(templates()[targets[5].key].Resources.Access);
   } finally { rmSync(c.dir, { recursive: true }); }
 });
 
@@ -129,16 +123,6 @@ test('fresh retry recovers a stack created before process failure without repeat
     await c.fromFreshWorkspace(manifest(true), templates());
     expect(c.events.filter((e) => e === `create:${targets[0].stackName}`)).toHaveLength(1);
     expect(parseInventoryManifest(c.readRoot().template.Metadata!.OrgForgeInventory).targets).toHaveLength(targets.length);
-  } finally { rmSync(c.dir, { recursive: true }); }
-});
-
-test('a running app execution blocks deactivation before image cleanup or any native mutation', async () => {
-  const c = cloudFixture();
-  try {
-    await c.fromFreshWorkspace(manifest(true), templates());
-    c.events.length = 0; c.setRunning(['active-execution']);
-    await expect(c.fromFreshWorkspace(manifest(false), {})).rejects.toThrow(/running|execution|wait/i);
-    expect(c.events).toEqual([]);
   } finally { rmSync(c.dir, { recursive: true }); }
 });
 
@@ -225,7 +209,7 @@ test('already-applied account inventory records native ownership without resubmi
   } finally { rmSync(c.dir, { recursive: true }); }
 });
 
-test('foreign-account target coordinates refuse before even managed image reconciliation', async () => {
+test('foreign-account target coordinates refuse before native reconciliation', async () => {
   const c = cloudFixture();
   try {
     const foreign = target('member', '999999999999', 'AppReposStack', 'source');
@@ -247,7 +231,7 @@ test('a deliberately empty never-created stack is absent from effective readines
   } finally { rmSync(c.dir, { recursive: true }); }
 });
 
-test('a root fingerprint conflict refuses before image cleanup or native changes', async () => {
+test('a root fingerprint conflict refuses before native changes', async () => {
   const c = cloudFixture();
   try {
     await expect(applyDeploymentManifest(c.deps, { manifest: manifest(true), freshTemplates: templates(), expectedRootFingerprint: '0'.repeat(64) }))

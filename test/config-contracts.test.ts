@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { resolveAccessAssignments } from '../lib/access/resolve-access.js';
 import { runPhase2 } from '../lib/pipeline/phase2.js';
@@ -36,8 +36,6 @@ test.each([
   ['infinite budget', (c: any) => { c.billing.monthlyThresholdsUsd = [Infinity]; }],
   ['sub-cent budget', (c: any) => { c.billing.monthlyThresholdsUsd = [1.001]; }],
   ['unsafe integer cents', (c: any) => { c.billing.monthlyThresholdsUsd = [Number.MAX_SAFE_INTEGER]; }],
-  ['shares with disabled images', (c: any) => { c.foundation.images.enabled = false; c.foundation.images.amiShares = [{ name: 'base', amiIds: ['ami-0123'], projects: ['example'] }]; }],
-  ['shares with no enabled recipients', (c: any) => { c.projects[0].environments.beta.enabled = false; c.projects[0].environments.prod.enabled = false; c.foundation.images.amiShares = [{ name: 'base', amiIds: ['ami-0123'], projects: ['example'] }]; }],
 ])('rejects unsupported config before deployment: %s', (_, corrupt) => {
   const config = structuredClone(example); corrupt(config);
   expect(() => validateOrganizationConfig(config)).toThrow();

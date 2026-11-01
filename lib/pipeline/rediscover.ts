@@ -68,7 +68,6 @@ export function rediscoverGenerated(input: RediscoverInput): GeneratedConfig {
       orgInfra: bootstrapOrPrevious(bootstrap, input.previous.accountIds.orgInfra, 'OrgForgeBootstrapStack', 'OrgInfraAccountId'),
       source: bootstrapOrPrevious(bootstrap, input.previous.accountIds.source, 'OrgForgeBootstrapStack', 'SourceAccountId'),
       ...(config.foundation.dns.enabled ? { dns: required(foundation, 'OrgForgeFoundationStack', 'DnsAccountId') } : {}),
-      ...(config.foundation.images.enabled ? { images: required(foundation, 'OrgForgeFoundationStack', 'ImagesAccountId') } : {}),
       projects,
     },
     identityCenter: withOwnedPermissionSetArns(

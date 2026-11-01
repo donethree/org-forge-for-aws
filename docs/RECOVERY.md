@@ -36,13 +36,13 @@ Original account names/emails and project/environment identity bindings are immu
 
 ## Disable/remove/reenable and interrupted assignment cleanup
 
-Inactive accounts and retained repositories, keys, buckets, pipelines and zones keep native ownership. Removing config never authorizes account closure. Dormant automation loses role trust/grants, rules are disabled, and every non-source pipeline stage has an inbound transition fence. Relevant app executions must finish first; wait and retry rather than removing credentials under running work. Reenable uses original owned resources and IDs.
+Inactive accounts and retained platform repositories, keys, buckets and zones keep native ownership. Removing config never authorizes account closure. Org-forge no longer owns external application pipeline stacks and must not edit their stages or artifacts. Scoped project initialization/shutdown is still being implemented; do not treat this intermediate branch as deployment-ready. Reenable uses original owned resources and IDs; application decommissioning remains separate.
 
 Identity disable deletes/waits only assignment-only stacks and preserves reusable groups/sets. An interrupted DELETE_IN_PROGRESS resumes its waiter; reenable finishes the recorded deletion before recreating assignments. No empty-resource template or inventory DeleteStack is used for cleanup. The V2 QUEUED pipeline serializes its own runs only: exclude concurrent bootstrap, phase-2, retirement, app transitions and manual permission/tag edits.
 
 ## Closing an account (90-day window)
 
-Retirement reads live CloudFormation account inventory, checks the management caller and organization, and requires a known, inactive project account in the organization's paginated membership list. Historical foundation accounts remain protected even if their DNS/images feature is disabled or removed. Decommissioning is operator work: the required `--decommissioned` flag acknowledges it, not proof that workloads are gone.
+Retirement reads live CloudFormation account inventory, checks the management caller and organization, and requires a known, inactive project account in the organization's paginated membership list. Historical foundation accounts remain protected even if their DNS feature is disabled or removed. Decommissioning is operator work: the required `--decommissioned` flag acknowledges it, not proof that workloads are gone.
 
 Removing config never closes anything. To retire: deactivate the environment, decommission workloads/DNS/assignments, then run `pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --decommissioned --profile management`. An accepted API request reports `closure-requested`, not immediate closure; PENDING_CLOSURE reports `already-requested`, CLOSED reports `already-closed`, and SUSPENDED/unknown states are refused for inspection. Closed accounts remain in the 90-day post-closure window (reopenable via AWS Support, residual bills possible) before permanent removal. Their original inventory identity remains reserved. Management and foundation accounts are protected and always refused.
 
@@ -50,21 +50,12 @@ Removing config never closes anything. To retire: deactivate the environment, de
 
 Turning dns.createHostedZone off preserves the owned zone template/resources; it does not orphan them. ParentZoneNameservers outputs join the actual NameServers list; ParentZoneId outputs are API IDs, not nameservers. Plan record migration and registrar changes explicitly, verify DNS, and do not manually delete still-owned zones without a reviewed ownership migration.
 
-## Interrupted AMI sharing or images disable
-
-Sharing manages only recipient tuples recorded with `org-forge:sharing-owner` and `org-forge:share:<account-id>` EC2 tags. Existing unmarked grants (including public access) are not adopted or removed. Snapshot consumers are the union of all declared AMI consumers. Disabling images reconciles an empty desired set in the historical images account before phase 2 reports success; it does not delete that account.
-
-Serialize executions for each installation. The tag journal detects some changed ownership but is not an atomic lock. Do not edit its tags or permissions while reconciliation runs. After an interruption, rerun phase 2: `pending-add` and `pending-remove` record unfinished work. Keep the markers until the corresponding permissions are repaired. Ensure there is tag capacity (50 user tags), and use unencrypted, self-owned images and snapshots in the configured home region.
-
-Missing, deregistered, or inaccessible resources can prevent automatic completion. Inspect the exact AMI/snapshot and EC2 permissions with management-approved images-account credentials. Remove missing AMIs from desired config; independent snapshot discovery can then clean up surviving, marked snapshots. If a resource or its markers cannot be read, inspect and repair it explicitly rather than deleting tags to force a green run. Authorization, pagination, ownership, or encryption failures abort reconciliation; a retry alone does not guarantee recovery.
-
 ## Structural verification versus live acceptance
 
 Local contract tests and read-only native/Get/Describe service checks are separate
 evidence layers. A failed earlier phase never reports readiness success. The label
 control-plane structure verified includes an explicit unverified list: real source
-events, cross-account KMS artifacts, project deployment, runtime ECR use and AMI
-launch/use need separately authorized disposable-organization acceptance. Runtime
-pull declarations admit exact execution-role paths, but app CDK still owns caller
-IAM policies and role creation. Do not infer effective live authorization from a
+events, KMS artifacts, project deployment and runtime ECR use need separately
+authorized disposable-organization acceptance. Application CDK owns caller IAM,
+repositories and role creation. Do not infer effective live authorization from a
 repository policy or a green local suite alone.

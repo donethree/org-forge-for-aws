@@ -8,10 +8,13 @@ export const deploymentTargetSchema = z.object({
   region: z.string().min(1),
   stackName: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,127}$/),
   action: z.enum(['deploy', 'preserve', 'deactivate', 'delete']),
-  purpose: z.enum(['inventory', 'identity-resources', 'assignments', 'source', 'images', 'dns', 'pipeline', 'artifacts', 'billing', 'policy', 'baseline']),
+  purpose: z.enum(['inventory', 'identity-resources', 'assignments', 'source', 'dns', 'pipeline', 'artifacts', 'billing', 'policy', 'baseline']),
   projectKey: z.string().min(1).optional(),
 }).strict().superRefine((target, ctx) => {
   if (target.key !== `${target.kind}/${target.accountId}/${target.region}/${target.stackName}`) ctx.addIssue({ code: 'custom', message: 'target key disagrees with native coordinates' });
+  if (target.purpose === 'pipeline' && (target.stackName !== 'OrganizationPipelineStack' || target.projectKey)) {
+    ctx.addIssue({ code: 'custom', message: 'only the organization pipeline is platform-owned; external project pipelines cannot be native mutation targets' });
+  }
   if (target.action === 'delete' && (target.purpose !== 'assignments' || ![MGMT_ASSIGNMENTS_STACK, MEMBER_ASSIGNMENTS_STACK].includes(target.stackName))) {
     ctx.addIssue({ code: 'custom', message: 'only known assignment-only stacks may be deleted' });
   }

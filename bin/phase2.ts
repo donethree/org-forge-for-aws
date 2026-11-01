@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
 import { App } from 'aws-cdk-lib';
 import { CloudFormationClient, CreateChangeSetCommand, DescribeStacksCommand, ExecuteChangeSetCommand } from '@aws-sdk/client-cloudformation';
 import { CodePipelineClient } from '@aws-sdk/client-codepipeline';
@@ -12,7 +11,6 @@ import { KMSClient } from '@aws-sdk/client-kms';
 import { ECRClient } from '@aws-sdk/client-ecr';
 import { AttachPolicyCommand, DescribeOrganizationCommand, DescribePolicyCommand, ListRootsCommand, OrganizationsClient } from '@aws-sdk/client-organizations';
 import { ListInstancesCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
-import { EC2Client } from '@aws-sdk/client-ec2';
 import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { assumeMemberCredentials } from '../lib/bootstrap/member-account-credentials.js';
 import { identityWorkFromInventory, runPreflight } from '../lib/bootstrap/preflight.js';
@@ -38,7 +36,6 @@ import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.
 import { runPhase2 } from '../lib/pipeline/phase2.js';
 import { formatGeneratedConfig } from '../lib/config/generate.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
-import { createSharingAdapter } from '../lib/images/ec2-sharing-adapter.js';
 
 const args = process.argv.slice(2);
 const profileIndex = args.indexOf('--profile');
@@ -134,11 +131,6 @@ async function main() {
     async persist(context) {
       writeFileSync('config/organization.generated.ts', formatGeneratedConfig(context.generated));
       writeFileSync(path, JSON.stringify(context), { mode: 0o600 }); process.env.ORG_FORGE_LIVE_CONTEXT = path;
-    },
-    async imagesEc2(accountId) {
-      const env = await memberEnv(accountId);
-      return createSharingAdapter(new EC2Client({ region, credentials: { accessKeyId: env.AWS_ACCESS_KEY_ID!, secretAccessKey: env.AWS_SECRET_ACCESS_KEY!, sessionToken: env.AWS_SESSION_TOKEN } }),
-        { imagesAccountId: accountId, installationTag: createHash('sha256').update(initial.manifest.installation.installationId).digest('hex').slice(0, 16) });
     },
     async verifyOrg(manifest) { const result = await verifyDeployment(readiness, manifest); console.log(JSON.stringify(result)); return result; },
     async describePolicy(policyId) { return JSON.parse((await orgs.send(new DescribePolicyCommand({ PolicyId: policyId }))).Policy?.Content ?? '{}'); },

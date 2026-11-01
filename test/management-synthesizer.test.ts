@@ -1,6 +1,6 @@
 import { App } from 'aws-cdk-lib';
 import { expect, test } from 'vitest';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
 import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
 import { OrgForgeFoundationStack } from '../lib/management/org-forge-foundation-stack.js';

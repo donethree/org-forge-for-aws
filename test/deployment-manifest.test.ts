@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { generatedFromInventory, type LiveContext } from '../lib/config/live-context.js';
 import { parseInventoryManifest, type InventorySnapshot } from '../lib/inventory/types.js';
@@ -10,9 +10,9 @@ import { templateFingerprint } from '../lib/inventory/manifest.js';
 
 function fixture(options: { repository?: string | false; enabled?: boolean; identity?: boolean } = {}) {
   const config = validateOrganizationConfig({ ...example, identity: { ...example.identity, enabled: options.identity ?? false },
-    foundation: { ...example.foundation, dns: { ...example.foundation.dns, enabled: false }, images: { ...example.foundation.images, enabled: false } },
+    foundation: { ...example.foundation, dns: { ...example.foundation.dns, enabled: false } },
     projects: [{ key: 'payments', repository: options.repository ?? 'payments', environments: { beta: { enabled: options.enabled ?? true,
-      accountName: 'payments-beta', email: 'AWS+payments-beta@Example.com', deployRegions: ['eu-west-1'] } }, pipeline: { requireProductionApproval: false } }] });
+      accountName: 'payments-beta', email: 'AWS+payments-beta@Example.com', deployRegions: ['eu-west-1'] } } }] });
   const { manifest, snapshots } = inventorySnapshots();
   Object.assign(snapshots.OrgForgeBootstrapStack.outputs, { RootId: 'r-example', InfrastructureOuId: 'ou-infra', ApplicationsOuId: 'ou-apps' });
   snapshots.OrgForgeBootstrapStack.template.Resources.ApplicationsOU = { Type: 'AWS::Organizations::OrganizationalUnit', Properties: { Name: 'Applications', ParentId: 'r-example' } };
@@ -24,11 +24,11 @@ function fixture(options: { repository?: string | false; enabled?: boolean; iden
   return { config, context };
 }
 
-test.each(['account-only', 'no-envs'])('manifest/composer selection creates no repo, read-role or pipeline targets for %s project', (mode) => {
+test.each(['account-only', 'no-envs'])('repositories exist independently of workload account readiness for %s projects', (mode) => {
   const f = fixture(mode === 'account-only' ? { repository: false } : { enabled: false });
   const manifest = buildDeploymentManifest({ ...f, previous: [] });
-  expect(manifest.targets.some((t) => t.stackName === 'AppReposStack')).toBe(false);
-  expect(manifest.targets.some((t) => t.stackName === 'OrgForgeProjectPipelinePayments')).toBe(false);
+  expect(manifest.targets.some((t) => t.stackName === 'AppReposStack')).toBe(mode !== 'account-only');
+  expect(manifest.targets.filter((t) => t.purpose === 'pipeline').map((t) => t.stackName)).toEqual(['OrganizationPipelineStack']);
   expect(manifest.targets.some((t) => t.stackName === 'OrgForgeProjectPaymentsStack' && t.purpose === 'inventory')).toBe(true);
 });
 
@@ -49,14 +49,14 @@ test('prior inactive targets get explicit lifecycle actions rather than disappea
       stackName: 'OrgForgeAccessAssignmentsStack', action: 'deploy', purpose: 'assignments' },
     { key: 'member/222222222222/us-west-2/OrgForgeAccessStack', kind: 'member', accountId: '222222222222', region: 'us-west-2',
       stackName: 'OrgForgeAccessStack', action: 'deploy', purpose: 'identity-resources' },
-    { key: 'member/222222222222/us-west-2/OrgForgeProjectPipelinePayments', kind: 'member', accountId: '222222222222', region: 'us-west-2',
-      stackName: 'OrgForgeProjectPipelinePayments', action: 'deploy', purpose: 'pipeline', projectKey: 'payments' },
+    { key: 'member/333333333333/us-west-2/AppReposStack', kind: 'member', accountId: '333333333333', region: 'us-west-2',
+      stackName: 'AppReposStack', action: 'deploy', purpose: 'source' },
   ];
   const manifest = buildDeploymentManifest({ ...f, previous });
   expect(manifest.identityWork).toBe('cleanup');
   expect(manifest.targets.find((t) => t.stackName === 'OrgForgeAccessAssignmentsStack')?.action).toBe('delete');
   expect(manifest.targets.find((t) => t.stackName === 'OrgForgeAccessStack')?.action).toBe('preserve');
-  expect(manifest.targets.find((t) => t.stackName === 'OrgForgeProjectPipelinePayments')?.action).toBe('deactivate');
+  expect(manifest.targets.find((t) => t.stackName === 'AppReposStack')?.action).toBe('deactivate');
 });
 
 test('deployment target records are durable through the native root manifest/revision update, not a separate backend', async () => {

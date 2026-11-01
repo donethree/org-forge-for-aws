@@ -7,7 +7,6 @@ import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.
 import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
 import { buildDeploymentManifest, desiredMemberTargets } from '../lib/pipeline/deployment-manifest.js';
 import { composeMemberStacks } from '../lib/pipeline/member-composition.js';
-import { projectBuildRoleArns } from '../lib/infrastructure/project-pipeline-stack.js';
 import { MemberBaselineStack } from '../lib/members/member-baseline-stack.js';
 
 const app = new cdk.App();
@@ -26,11 +25,8 @@ composeMemberStacks(app, { config: resolved.input, generated: resolved.generated
   active: liveContext?.active, installationId: liveContext?.inventory.manifest.installation.installationId,
   bootstrapOnly: !!app.node.tryGetContext('orgForgeBootstrap') });
 new MemberBaselineStack(app, 'MemberBaselineStack', {
-  initializationMode: app.node.tryGetContext('initializationMode') ?? (app.node.tryGetContext('projectKey') ? 'project' : 'foundation'),
-  projectKey: app.node.tryGetContext('projectKey'),
+  initializationMode: app.node.tryGetContext('initializationMode') ?? 'foundation',
   orgInfraAccountId: resolved.generated?.accountIds.orgInfra ?? '',
-  buildRoleArnsByProject: discovered ? Object.fromEntries(resolved.input.projects.map((p) => [p.key, projectBuildRoleArns(p, discovered.accountIds.orgInfra, homeRegion)])) : undefined,
-  imagesAccountId: resolved.generated?.accountIds.images ?? '', imagesRegion: homeRegion,
 });
 new OrgForgeBillingStack(app, 'OrgForgeBillingStack', { alertEmails: resolved.input.billing.alertEmails,
   thresholdsUsd: resolved.input.billing.monthlyThresholdsUsd });

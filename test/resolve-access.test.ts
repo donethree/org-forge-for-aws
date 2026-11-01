@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { resolveAccessAssignments } from '../lib/access/resolve-access.js';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import { validateOrganizationConfig, type OrganizationConfig } from '../lib/config/schema.js';
 import type { GeneratedConfig } from '../lib/config/generate.js';
 
@@ -22,7 +22,6 @@ function generated(): GeneratedConfig {
       orgInfra: '222222222222',
       source: '333333333333',
       dns: '444444444444',
-      images: '555555555555',
       projects: { example: { beta: '666666666666', prod: '777777777777', 'dev-alice': '888888888888' } },
     },
     identityCenter: { instanceArn: 'arn:old', identityStoreId: 'd-old' },
@@ -58,7 +57,7 @@ test('org admins hold OrganizationAdmin on every enabled project env account', (
   const { member } = resolveAccessAssignments({ config: configWithSandbox(), generated: generated() });
   const admin = member.filter((a) => a.group === 'OrgAdmins' && a.permissionSet === 'OrganizationAdmin');
   const ids = admin.map((a) => a.accountId).sort();
-  expect(ids).toEqual(['222222222222', '333333333333', '444444444444', '555555555555', '666666666666', '777777777777', '888888888888']);
+  expect(ids).toEqual(['222222222222', '333333333333', '444444444444', '666666666666', '777777777777', '888888888888']);
 });
 
 test('management list holds OrganizationAdmin only', () => {

@@ -109,7 +109,7 @@ const identitySchema = z.object({
   accountId: accountId.optional(),
 }).strict().superRefine((value, ctx) => {
   const valid = value.kind === 'foundation'
-    ? /^foundation\/(org-infra|source|dns|images)$/.test(value.key) && !value.projectKey && !value.envKey
+    ? /^foundation\/(org-infra|source|dns)$/.test(value.key) && !value.projectKey && !value.envKey
     : !!value.projectKey && !!value.envKey && value.key === `project/${value.projectKey}/${value.envKey}`;
   if (!valid) ctx.addIssue({ code: 'custom', message: 'account identity key and classification disagree' });
 });

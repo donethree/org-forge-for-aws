@@ -1,5 +1,4 @@
 import { App, type Stack } from 'aws-cdk-lib';
-import { createHash } from 'node:crypto';
 import { OrgForgeProjectStack, projectStackName } from '../management/org-forge-project-stack.js';
 import { OrgForgeFoundationStack } from '../management/org-forge-foundation-stack.js';
 import { OrgForgeAccessResourcesStack } from '../access/access-stack.js';
@@ -7,7 +6,6 @@ import { DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK } 
 import { MANAGEMENT_PERMISSION_SET } from '../access/resolve-access.js';
 import { ensureAdoptedAttachment, verifyAdoptedContent } from '../access/deploy-access.js';
 import { managementSynthesizer } from '../management/management-synthesizer.js';
-import { syncAmiShares, type ShareAmisDeps } from '../images/share-amis.js';
 import type { GeneratedConfig } from '../config/generate.js';
 import { validateOrganizationConfig, type OrganizationConfig } from '../config/schema.js';
 import { generatedFromInventory, type LiveContext } from '../config/live-context.js';
@@ -30,9 +28,8 @@ export interface Phase2Deps {
   deployInventoryStack: InventoryTopologyDeps['deploy'];
   discover(): Promise<{ organizationId: string; rootId: string; instances: { instanceArn: string; identityStoreId: string }[] }>;
   persist(context: LiveContext): Promise<void>;
-  deployment: Omit<DeploymentApplyDeps, 'loadInventory' | 'persistInventory' | 'reconcileImages'>;
+  deployment: Omit<DeploymentApplyDeps, 'loadInventory' | 'persistInventory'>;
   verifyOrg(manifest: DeploymentManifest, context: LiveContext): Promise<ReadinessResult>;
-  imagesEc2?: (imagesAccountId: string) => Promise<ShareAmisDeps>;
   describePolicy?: (policyId: string) => Promise<unknown>;
   attachmentOps?: { listTargets(policyId: string): Promise<string[]>; attachPolicy(policyId: string, targetId: string): Promise<void> };
 }
@@ -116,25 +113,16 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   // IDs. Their deployment is a second checkpointed wave, never a set fallback.
   const managementAssignments = manifest.targets.find((t) => t.stackName === MGMT_ASSIGNMENTS_STACK && t.action === 'deploy');
   const firstWave = { ...manifest, targets: manifest.targets.filter((t) => t.key !== managementAssignments?.key) };
-  let effective = await applyDeploymentManifest({ ...deps.deployment, loadInventory: deps.loadInventory, persistInventory: deps.persistInventory,
-    async reconcileImages() {
-      const imagesAccountId = context.inventory.accounts['foundation/images']?.accountId;
-      if (!imagesAccountId) return;
-      if (!deps.imagesEc2) throw new Error('imagesEc2 native wiring is required for active shares or historical cleanup');
-      const installationTag = createHash('sha256').update(context.inventory.manifest.installation.installationId).digest('hex').slice(0, 16);
-      await syncAmiShares(await deps.imagesEc2(imagesAccountId), { installationTag, imagesAccountId,
-        shares: (config.foundation.images.enabled ? config.foundation.images.amiShares : []).map((share) => ({ name: share.name, amiIds: [...share.amiIds],
-          accountIds: share.projects.flatMap((p) => Object.values(context.generated.accountIds.projects?.[p] ?? {})) })) });
-    },
-  }, { manifest: firstWave, freshTemplates, expectedRootFingerprint: templateFingerprint(inventory.stacks[ROOT_INVENTORY_STACK].template) });
+  let effective = await applyDeploymentManifest({ ...deps.deployment, loadInventory: deps.loadInventory, persistInventory: deps.persistInventory },
+    { manifest: firstWave, freshTemplates, expectedRootFingerprint: templateFingerprint(inventory.stacks[ROOT_INVENTORY_STACK].template) });
   context = contextOf(await deps.loadInventory(), identityCenter);
   if (managementAssignments) {
     const groupsTarget = effective.targets.find((t) => t.stackName === DELEGATED_ACCESS_STACK && t.action === 'deploy');
     const groups = groupsTarget && await deps.deployment.readTarget(groupsTarget);
     if (!groups) throw new Error('delegated group ownership is missing after resource deployment');
     const template = synthesizeManagementAssignments({ config, context, groupOutputs: groups.outputs })!;
-    const second = await applyDeploymentManifest({ ...deps.deployment, loadInventory: deps.loadInventory, persistInventory: deps.persistInventory,
-      async reconcileImages() {} }, { manifest: { ...manifest, targets: [managementAssignments] }, freshTemplates: { [managementAssignments.key]: template },
+    const second = await applyDeploymentManifest({ ...deps.deployment, loadInventory: deps.loadInventory, persistInventory: deps.persistInventory },
+      { manifest: { ...manifest, targets: [managementAssignments] }, freshTemplates: { [managementAssignments.key]: template },
       expectedRootFingerprint: templateFingerprint(context.inventory.stacks[ROOT_INVENTORY_STACK].template) });
     effective = { ...effective, targets: [...effective.targets, ...second.targets] };
     context = contextOf(await deps.loadInventory(), identityCenter);

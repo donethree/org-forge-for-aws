@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import example from '../config/organization.config.example.js';
+import example from './fixtures/config.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { reconcileTopology, assertImmutableIdentities } from '../lib/inventory/reconcile.js';
 import { parseInventoryManifest, type InventorySnapshot } from '../lib/inventory/types.js';
@@ -10,8 +10,8 @@ import { defaultSynthStacks } from '../lib/pipeline/phase2.js';
 function setup() {
   const { manifest, snapshots } = inventorySnapshots();
   const config = validateOrganizationConfig({ ...example, foundation: { ...example.foundation,
-    dns: { ...example.foundation.dns, enabled: false }, images: { ...example.foundation.images, enabled: false } },
-    projects: [{ key: 'payments', repository: 'payments', pipeline: { requireProductionApproval: true },
+    dns: { ...example.foundation.dns, enabled: false } },
+    projects: [{ key: 'payments', repository: 'payments',
       environments: { beta: { enabled: true, accountName: 'payments-beta', email: 'AWS+payments-beta@Example.com' } } }] });
   const inventory: InventorySnapshot = { manifest: parseInventoryManifest(manifest), stacks: snapshots,
     accounts: parseInventoryManifest(manifest).accounts,
@@ -27,8 +27,7 @@ function setup() {
 test('removing a project preserves its native account ownership without activating its workloads', () => {
   const { manifest, snapshots } = inventorySnapshots();
   const config = validateOrganizationConfig({ ...example, projects: [],
-    foundation: { ...example.foundation, dns: { ...example.foundation.dns, enabled: false },
-      images: { ...example.foundation.images, enabled: false } } });
+    foundation: { ...example.foundation, dns: { ...example.foundation.dns, enabled: false } } });
   const inventory: InventorySnapshot = {
     manifest: parseInventoryManifest(manifest), stacks: snapshots,
     accounts: parseInventoryManifest(manifest).accounts,
@@ -95,7 +94,7 @@ test('preserves serialized dependency closure when both project accounts are rem
 
 test('never-enabled accounts create nothing and empty templates are not submitted', () => {
   const { config, inventory } = setup();
-  config.projects.push({ key: 'new', repository: false, pipeline: { requireProductionApproval: false },
+  config.projects.push({ key: 'new', repository: false, delivery: { enabled: false, branch: 'main' },
     environments: { beta: { accountName: 'new-beta', email: 'aws+new-beta@example.com', enabled: false } } });
   const result = reconcileTopology({ config, inventory, freshTemplates: { OrgForgeFoundationStack: { Resources: {} } } });
   expect(result.templates.OrgForgeFoundationStack).toBeUndefined();
@@ -104,7 +103,7 @@ test('never-enabled accounts create nothing and empty templates are not submitte
 
 test('new native account binding is recorded but not activated before physical discovery', () => {
   const { config, inventory } = setup();
-  config.projects.push({ key: 'new', repository: false, pipeline: { requireProductionApproval: false },
+  config.projects.push({ key: 'new', repository: false, delivery: { enabled: false, branch: 'main' },
     environments: { beta: { accountName: 'new-beta', email: 'aws+new-beta@example.com', enabled: true } } });
   const result = reconcileTopology({ config, inventory, freshTemplates: { OrgForgeProjectNewStack588af071acab: {
     Resources: { BetaAccount: { Type: 'AWS::Organizations::Account', Properties: { AccountName: 'new-beta', Email: 'aws+new-beta@example.com' }, DeletionPolicy: 'Retain' } },
@@ -138,9 +137,9 @@ test('does not submit undeclared accounts or a template exceeding direct API cap
   } } })).toThrow(/capacity/i);
 });
 
-test('disabled historical images and DNS identities stay protected but are not initialized', () => {
+test('disabled historical DNS identity stays protected but is not initialized', () => {
   const { config, inventory } = setup();
-  for (const [key, id] of [['dns', '444444444444'], ['images', '555555555555']]) {
+  for (const [key, id] of [['dns', '444444444444']]) {
     const identity = { key: `foundation/${key}`, kind: 'foundation' as const, stackName: 'OrgForgeFoundationStack',
       logicalId: `${key}Account`, outputKey: `${key}Id`, accountName: key, email: `aws+${key}@example.com`, accountId: id };
     inventory.accounts[identity.key] = identity;
@@ -153,9 +152,8 @@ test('disabled historical images and DNS identities stay protected but are not i
     inventory.stacks.OrgForgeFoundationStack.template.Outputs![identity.outputKey] = { Value: { 'Fn::GetAtt': [identity.logicalId, 'AccountId'] } };
   }
   const result = reconcileTopology({ config, inventory, freshTemplates: {} });
-  expect(result.identities.filter((a) => ['foundation/dns', 'foundation/images'].includes(a.key)).map((a) => a.accountId).sort())
-    .toEqual(['444444444444', '555555555555']);
-  expect(result.active.some((a) => ['foundation/dns', 'foundation/images'].includes(a.key))).toBe(false);
+  expect(result.identities.filter((a) => a.key === 'foundation/dns').map((a) => a.accountId)).toEqual(['444444444444']);
+  expect(result.active.some((a) => a.key === 'foundation/dns')).toBe(false);
 });
 
 test('real management synthesis consumes historical ownership instead of dropping disabled accounts', () => {

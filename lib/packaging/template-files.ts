@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 const roots = new Set(['README.md', 'LICENSE', 'NOTICE', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'cdk.json', '.gitignore']);
-const config = new Set(['config/organization.config.example.ts', 'config/projects/example.project.ts']);
+const config = new Set(['config/organization.config.example.ts']);
 const extensions = /\.(?:[cm]?[jt]sx?|json|ya?ml|md|txt|sh|svg|png|jpe?g)$/i;
 
 /** Fixed path allowlist, not a security scan of arbitrary approved source text. */

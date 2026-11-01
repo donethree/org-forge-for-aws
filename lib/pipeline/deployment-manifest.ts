@@ -7,7 +7,7 @@ import { parseInventoryManifest, ROOT_INVENTORY_STACK, type InventorySnapshot } 
 import { persistManifest } from '../inventory/manifest.js';
 import { projectStackName } from '../management/org-forge-project-stack.js';
 import { DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, MEMBER_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
-import { activePipelineProjects, APP_REPOS_STACK, CENTRAL_STACK, IMAGES_STACK, projectPipelineStackName, shouldProvisionCentralZone } from './target-selection.js';
+import { activeRepositoryProjects, APP_REPOS_STACK, CENTRAL_STACK, shouldProvisionCentralZone } from './target-selection.js';
 import { deploymentTargetSchema, type DeploymentTarget } from './deployment-target.js';
 export type { DeploymentTarget } from './deployment-target.js';
 
@@ -26,7 +26,7 @@ function target(kind: DeploymentTarget['kind'], accountId: string, region: strin
 /** Shared active selection for composer, deployment and later readiness checks. */
 export function desiredMemberTargets(input: { config: OrganizationConfig; generated: GeneratedConfig }): DeploymentTarget[] {
   const { config, generated } = input;
-  const { orgInfra, source, dns, images } = generated.accountIds;
+  const { orgInfra, source, dns } = generated.accountIds;
   const region = config.homeRegion;
   const targets = [target('member', source, region, 'SourceInfrastructureStack', 'source'),
     target('member', orgInfra, region, 'OrganizationPipelineStack', 'pipeline')];
@@ -35,12 +35,8 @@ export function desiredMemberTargets(input: { config: OrganizationConfig; genera
     target('member', orgInfra, region, MEMBER_ASSIGNMENTS_STACK, 'assignments'),
   );
   if (shouldProvisionCentralZone(input)) targets.push(target('member', dns!, region, CENTRAL_STACK, 'dns'));
-  const projects = activePipelineProjects(config, generated);
+  const projects = activeRepositoryProjects(config, generated);
   if (projects.length) targets.push(target('member', source, region, APP_REPOS_STACK, 'source'));
-  if (config.foundation.images.enabled && images && Object.values(generated.accountIds.projects ?? {}).some((ids) => Object.keys(ids).length)) {
-    targets.push(target('member', images, region, IMAGES_STACK, 'images'));
-  }
-  for (const project of projects) targets.push(target('member', orgInfra, region, projectPipelineStackName(project.key), 'pipeline', project.key));
   return targets;
 }
 
@@ -55,7 +51,7 @@ export function buildDeploymentManifest(input: { config: OrganizationConfig; con
   const targets: DeploymentTarget[] = [];
   const inventoryStacks = new Set([ROOT_INVENTORY_STACK, ...Object.values(inventory.accounts).map((a) => a.stackName),
     ...config.projects.map((p) => Object.values(inventory.accounts).find((a) => a.projectKey === p.key)?.stackName ?? projectStackName(p.key)),
-    ...(config.foundation.dns.enabled || config.foundation.images.enabled ? ['OrgForgeFoundationStack'] : [])]);
+    ...(config.foundation.dns.enabled ? ['OrgForgeFoundationStack'] : [])]);
   for (const stack of inventoryStacks) targets.push(target('management', installation.managementAccountId, config.homeRegion, stack, 'inventory'));
   targets.push(target('management', installation.managementAccountId, config.homeRegion, 'OrgForgePoliciesStack', 'policy'),
     target('management', installation.managementAccountId, config.homeRegion, 'OrgForgeBillingStack', 'billing'));
@@ -73,7 +69,7 @@ export function buildDeploymentManifest(input: { config: OrganizationConfig; con
     const old = deploymentTargetSchema.parse(raw);
     if (selected.has(old.key)) continue;
     const action = old.purpose === 'assignments' ? 'delete'
-      : ['pipeline', 'source', 'images'].includes(old.purpose) || old.purpose === 'baseline' && old.kind === 'member' ? 'deactivate' : 'preserve';
+      : ['pipeline', 'source'].includes(old.purpose) || old.purpose === 'baseline' && old.kind === 'member' ? 'deactivate' : 'preserve';
     selected.set(old.key, { ...old, action });
   }
   const result = [...selected.values()];
