@@ -41,7 +41,21 @@ Serialize manual commands with pipeline runs. A changed template fingerprint, un
 
 ## Missing Identity Center delegation
 
+Initial preflight uses `org-forge:preflight -- --profile management --bootstrap`;
+plain preflight requires the installed native root and steady delegation. Both
+are read-only. An absent organization needs separate bootstrap consent through
+`--create-organization`, never an automatic preflight mutation. A denied/unknown
+read, billing-only organization or member-account caller is not an absence case.
+
 Delegation checks are filtered to `sso.amazonaws.com` and read every page; delegation for other AWS services is unrelated. Bootstrap may repair a missing SSO delegate after org-infra discovery and registers it before delegated deployments. Steady-state management or assignment cleanup requires the correct existing delegate and refuses foreign SSO delegation. Fresh identity-disabled installations perform no Identity Center/delegation reads; disabling previously managed identity still requires the cleanup preflight. Run bootstrap to repair a missing delegate rather than bypassing the steady-state check.
+
+`awaiting-prerequisites`/`awaiting-approval` JSON and exit 3 mean a resumable human
+step. Follow the exact console-region or pipeline-execution instructions; do not
+treat them as overall verification OK or delete stacks to force progress. The
+first approval can need the org-infra administrator path before Identity Center
+sets/groups exist. Resolve a current approval pause before starting more runs.
+`control-plane-installed` covers only the completed initial organization run;
+human enrollment, registrar changes and live/project acceptance remain separate.
 
 ## Placeholder-root synth
 

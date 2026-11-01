@@ -7,11 +7,7 @@ import {
   GetTemplateCommand,
   UpdateTerminationProtectionCommand,
 } from '@aws-sdk/client-cloudformation';
-import {
-  CodePipelineClient,
-  GetPipelineExecutionCommand,
-  StartPipelineExecutionCommand,
-} from '@aws-sdk/client-codepipeline';
+import { CodePipelineClient } from '@aws-sdk/client-codepipeline';
 import {
   DescribeOrganizationCommand,
   EnableAWSServiceAccessCommand,
@@ -33,7 +29,10 @@ import { deployTemplate } from '../lib/pipeline/deploy-topology.js';
 import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';
 import { persistManifest, templateFingerprint } from '../lib/inventory/manifest.js';
 import { assertBootstrapGitPrerequisites, assertCommittedBootstrapSource, commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
-import { verifyPipelineHandoff } from '../lib/bootstrap/pipeline-handoff.js';
+import { createHandoffClient, verifyPipelineHandoff } from '../lib/bootstrap/pipeline-handoff.js';
+import { createManagementPreparationClients, prepareManagement } from '../lib/bootstrap/prepare-management.js';
+import { parseInstallationArgs } from '../lib/bootstrap/installation-args.js';
+import type { BootstrapOutcome } from '../lib/bootstrap/outcome.js';
 import { identityWorkFromInventory, runPreflight } from '../lib/bootstrap/preflight.js';
 import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
@@ -44,28 +43,27 @@ import { generatedFromInventory } from '../lib/config/live-context.js';
 import { formatGeneratedConfig, writeDiscoveredGenerated, type GeneratedConfig } from '../lib/config/generate.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 
-const USAGE = `usage: pnpm org-forge:bootstrap -- [--profile <name>]
+const USAGE = `usage: pnpm org-forge:bootstrap -- [--profile <name>] [--create-organization]
 
-One-time control-plane bootstrap. Runs preflight + rename gate first and
-aborts before any change on failure.`;
+One-time management-account installation. Organization creation with ALL features
+is a separate explicit mutation requiring --create-organization. No workload
+account adoption. Stack changes require preflight and native ownership checks.
+Pending prerequisites/approval emit a resumable JSON outcome and exit 3.`;
 
-const args = process.argv.slice(2);
-if (args.includes('--help') || args.includes('-h')) {
+let options: ReturnType<typeof parseInstallationArgs>;
+try { options = parseInstallationArgs(process.argv.slice(2), 'bootstrap'); }
+catch (error) { console.error(error instanceof Error ? error.message : 'invalid arguments'); console.error(USAGE); process.exit(2); }
+if (options.help) {
   console.log(USAGE);
   process.exit(0);
 }
-const profileIndex = args.indexOf('--profile');
-const profile = profileIndex >= 0 ? args[profileIndex + 1] : 'management';
-if (profileIndex >= 0 && !profile) {
-  console.error(USAGE);
-  process.exit(2);
-}
+const profile = options.profile;
 
 function credentialError(error: unknown, action: string): Error {
   return toCredentialError(error, profile, action);
 }
 
-async function main() {
+async function main(): Promise<BootstrapOutcome> {
   const expectedSourceFingerprint = await assertBootstrapGitPrerequisites({ run: runCommand }, { workdir: process.cwd() });
   const { default: input } = await import('../config/organization.config.js');
   const { default: generated } = await import('../config/organization.generated.js');
@@ -77,6 +75,8 @@ async function main() {
   const orgs = new OrganizationsClient({ credentials, region });
   const sso = new SSOAdminClient({ credentials, region });
   const cfnClient = new CloudFormationClient({ credentials, region });
+  const preparation = await prepareManagement(createManagementPreparationClients({ orgs, sts }), { allowCreateOrganization: options.createOrganization });
+  if (preparation.created) console.log(`organization ${preparation.organizationId} explicitly created with ALL features; stack installation is a separate phase`);
   // A native bootstrap owns its synth context; do not inherit an unrelated
   // prior pipeline workspace's temporary context path.
   delete process.env.ORG_FORGE_LIVE_CONTEXT;
@@ -129,9 +129,10 @@ async function main() {
     throw credentialError(error, 'preflight');
   });
   for (const w of preflight.warnings) console.warn(`warning: ${w}`);
+  if (!preflight.failures.length && preflight.pending?.length) return { status: 'awaiting-prerequisites', pending: preflight.pending };
   if (!preflight.ok) {
     for (const f of preflight.failures) console.error(`failure: ${f}`);
-    throw new Error('preflight failed: fix the items above, then re-run (no changes were made)');
+    throw new Error(`preflight failed before stack mutation: fix the items above, then rerun${preparation.created ? `; organization ${preparation.organizationId} was already explicitly created` : ' (no changes were made)'}`);
   }
   const callerAccountId = preflight.callerAccountId!;
   const rootId = preflight.rootId!;
@@ -141,6 +142,7 @@ async function main() {
   const orgPre = await orgs.send(new DescribeOrganizationCommand({})).catch((error) => {
     throw credentialError(error, 'describe organization');
   });
+  if (orgPre.Organization?.Id !== preparation.organizationId || orgPre.Organization.MasterAccountId !== preparation.managementAccountId) throw new Error('organization management identity changed during bootstrap preparation');
   if (existingProjection) writeFileSync('config/organization.generated.ts', formatGeneratedConfig(existingProjection));
   else writeDiscoveredGenerated('config/organization.generated.ts', {
     managementAccountId: callerAccountId,
@@ -282,39 +284,21 @@ async function main() {
 
   const codepipelineClient = new CodePipelineClient({ region, credentials: memberProvider(ids.accountIds.orgInfra, region) });
 
-  await verifyPipelineHandoff(
-    {
-      codepipeline: {
-        async startExecution(pipelineName: string) {
-          try {
-            const out = await codepipelineClient.send(new StartPipelineExecutionCommand({ name: pipelineName }));
-            return { executionId: out.pipelineExecutionId ?? '' };
-          } catch (error) {
-            throw credentialError(error, 'start pipeline execution');
-          }
-        },
-        async getExecution(pipelineName: string, executionId: string) {
-          try {
-            const out = await codepipelineClient.send(new GetPipelineExecutionCommand({ pipelineName, pipelineExecutionId: executionId }));
-            return { status: out.pipelineExecution?.status ?? '' };
-          } catch (error) {
-            throw credentialError(error, 'poll pipeline execution');
-          }
-        },
-      },
-    },
-    { pipelineName: 'OrgForgeOrganizationPipeline' },
-  );
+  const outcome = await verifyPipelineHandoff({ codepipeline: createHandoffClient(codepipelineClient) }, { pipelineName: 'OrgForgeOrganizationPipeline' });
 
-  console.log(`bootstrap complete:
+  console.log(`bootstrap ${outcome.status}:
   org-infra: ${ids.accountIds.orgInfra}
   source: ${ids.accountIds.source}
   repository: ${repoUrl}
   pipeline: OrgForgeOrganizationPipeline
-pending (manual): Identity Center instance enablement (if warned above), registrar steps for any domains.`);
+live acceptance remains unverified.`);
+  return { ...outcome, pending: [...outcome.pending,
+    ...(config.identity.enabled ? [`Enroll users/group memberships in Identity Center (${region}) after the pipeline provisions OrgAdmins, Developers and ReleaseApprovers; MFA is a human prerequisite.`] : []),
+    ...(config.dns.createHostedZone ? ['Apply actual parent-zone nameservers at the registrar and verify DNS manually.'] : []),
+  ] };
 }
 
-main().catch((error) => {
+main().then((outcome) => { console.log(JSON.stringify(outcome)); if (outcome.status !== 'control-plane-installed') process.exitCode = 3; }).catch((error) => {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });

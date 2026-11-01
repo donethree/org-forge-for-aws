@@ -50,15 +50,38 @@ bootstrap is running; its committed fingerprint is rechecked before seeding.
 
 ## 3. Preflight and bootstrap (after deployment sign-off only)
 
-`org-forge:preflight -- --profile management` is a read-only steady-state check.
-An initially missing SSO delegate can be repaired by `org-forge:bootstrap --
---profile management`, although steady-state preflight rejects it. Foreign SSO
-delegation refuses. Initial-install preparation/status semantics are being
-improved as part of this redesign; this branch is not yet an unattended install.
+If the authorized management account has no organization, bootstrap's explicit
+`--create-organization` flag creates one with ALL features as a separate mutation.
+It never upgrades an existing billing-only organization or adopts member accounts.
+An unreadable/denied organization is not treated as absent. First invocation:
 
-Approval actions are assigned on org-infra for the organization pipeline. Use
-authorized human credentials, including separately provisioned access if identity
-is disabled. Bootstrap seeds the exact committed HEAD to remote refs/heads/main
+```bash
+# Only after deployment authorization, with committed source and secured credentials:
+pnpm org-forge:bootstrap -- --profile management --create-organization
+```
+
+If enabled Identity Center is missing, JSON `awaiting-prerequisites` names the
+management console and home region; exit 3 means incomplete, not failed deployment
+or success. Enable the organization instance there, then rerun without needing
+the creation flag. No stack mutations precede this prerequisite check. An explicitly
+created organization is not rolled back if later checks fail.
+
+`org-forge:preflight -- --profile management --bootstrap` is read-only initial
+preflight. It permits an absent native root and missing SSO delegation that
+bootstrap can repair. Without `--bootstrap`, preflight requires steady ownership
+and delegation. Foreign SSO delegation always refuses. Preflight never accepts
+`--create-organization` and makes no mutations.
+
+Approval actions are assigned on org-infra for the organization pipeline. JSON
+`awaiting-approval` and exit 3 identify the exact pipeline/execution. A rerun reports
+an existing native approval pause instead of queuing another run behind it. Use
+authorized human org-infra administrator credentials for the first approval if
+Identity Center groups/sets are not provisioned yet; the management administrator
+can assume that new account's OrganizationAccountAccessRole. Enroll users/group
+memberships after the pipeline creates the supported groups. Identity-disabled
+installs still need authorized human approval. `control-plane-installed` means the
+initial organization pipeline succeeded, not human enrollment or application
+acceptance. Bootstrap seeds the exact committed HEAD to remote refs/heads/main
 without force; current seeding uses scoped member-session Git helpers. Native
 failed/nonterminal/conflicting ownership requires inspection, not blind retries.
 

@@ -166,6 +166,17 @@ test('missing identity instance fails when identity is enabled', async () => {
   expect(result.failures.join('\n')).toMatch(/identity center/i);
 });
 
+test('initial missing Identity Center is a resumable exact-region console prerequisite, not successful readiness or auto-creation', async () => {
+  const f = fakes({ instances: [], delegated: [] });
+  const result = await runPreflight(example, f.clients, { mode: 'bootstrap' });
+  expect(result.ok).toBe(false);
+  expect(result.failures).toEqual([]);
+  expect(result.pending).toEqual([expect.stringMatching(/Identity Center.*management console.*us-west-2/i)]);
+  expect(f.calls.some((c) => /Create|Enable|Register/.test(c))).toBe(false);
+  const ready = fakes({ delegated: [] });
+  expect((await runPreflight(example, ready.clients, { mode: 'bootstrap' })).ok).toBe(true);
+});
+
 test('performs zero mutating calls', async () => {
   const { clients, calls } = fakes();
   await runPreflight(example, clients, { generated: validGenerated() });

@@ -25,6 +25,8 @@ not silently ignored.
 - Secure the management account: **root MFA**, recovery email, payment/contact
   details and an authorized CLI session. Automation cannot enroll humans or MFA.
 - AWS Organizations must have **ALL features**, not consolidated billing only.
+  If no organization exists, bootstrap can create one only with explicit
+  `--create-organization` consent. Read-only preflight never creates it.
   Existing workload/member-account adoption is unsupported; managed project
   accounts are newly created. Unrelated organization resources are not adopted.
 - Prepare unique deliverable account emails; plus-addressing must work with your
@@ -52,12 +54,22 @@ pnpm synth
 pnpm org-forge:package -- --output dist/org-forge-template.zip
 ```
 
-After separate deployment authorization, `pnpm org-forge:preflight -- --profile
-management` performs read-only steady-state checks and `pnpm org-forge:bootstrap
--- --profile management` performs installation/repair. Initial SSO delegation may
-be absent and repaired by bootstrap even though steady-state preflight refuses it.
-Management preparation/status reporting is being redesigned; do not interpret
-this intermediate branch as an unattended-install acceptance result.
+After separate deployment authorization, use `pnpm org-forge:preflight --
+--profile management --bootstrap` for read-only initial-install checks (an absent
+root/missing SSO delegation is repairable). Without `--bootstrap`, preflight
+requires steady native ownership/delegation. `pnpm org-forge:bootstrap --
+--profile management [--create-organization]` performs explicit installation/repair;
+never pass the creation flag to preflight. Existing billing-only organizations
+are not silently upgraded, and member callers are refused.
+
+Bootstrap emits JSON `awaiting-prerequisites`, `awaiting-approval`, or
+`control-plane-installed`. The first two exit **3** and require a human step,
+not blind retry or a claim of success. Missing Identity Center gives the exact
+management-console region and stops before stack changes. Enable it and rerun.
+The first approval needs authorized org-infra admin credentials if the pipeline
+has not yet created Identity Center groups/sets. Enroll users/group memberships
+after provisioning; MFA/registrar work remains human. Installed means the initial
+organization pipeline succeeded, not project delivery or live acceptance.
 
 New projects declare stable keys, repositories (or `false` for account-only),
 explicit account names/emails and enabled beta/prod/sandbox environments. A

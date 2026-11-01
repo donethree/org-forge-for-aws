@@ -1,52 +1,47 @@
 import { createPreflightClients, identityWorkFromInventory, runPreflight } from '../lib/bootstrap/preflight.js';
-import { fromIni } from '@aws-sdk/credential-providers';
 import { OrganizationsClient } from '@aws-sdk/client-organizations';
 import { STSClient } from '@aws-sdk/client-sts';
 import { CloudFormationClient } from '@aws-sdk/client-cloudformation';
+import { createCredentialProvider } from '../lib/bootstrap/credentials.js';
+import { createManagementPreparationClients, prepareManagement } from '../lib/bootstrap/prepare-management.js';
+import { parseInstallationArgs } from '../lib/bootstrap/installation-args.js';
+import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
 import { generatedFromInventory } from '../lib/config/live-context.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 
-const USAGE = `usage: pnpm org-forge:preflight -- [--profile <name>]
+const USAGE = `usage: pnpm org-forge:preflight -- [--profile <name>] [--bootstrap]
 
-Read-only dry run: validates config, STS identity, organization features,
-root ID, and Identity Center presence. Makes zero changes. Clients target
-the configured homeRegion, not the shell's AWS_REGION.`;
+Read-only checks; never creates an organization or enables Identity Center.
+--bootstrap permits an absent installation root and repairable missing SSO
+delegation. Without it, steady native ownership/delegation is required.
+Organization creation is bootstrap-only explicit --create-organization consent.`;
 
-const args = process.argv.slice(2);
-if (args.includes('--help') || args.includes('-h')) {
-  console.log(USAGE);
-  process.exit(0);
+let options: ReturnType<typeof parseInstallationArgs>;
+try { options = parseInstallationArgs(process.argv.slice(2), 'preflight'); }
+catch (error) { console.error(error instanceof Error ? error.message : 'invalid arguments'); console.error(USAGE); process.exit(2); }
+if (options.help) { console.log(USAGE); process.exit(0); }
+
+async function main() {
+  const { default: input } = await import('../config/organization.config.js');
+  const { default: generated } = await import('../config/organization.generated.js');
+  const config = validateOrganizationConfig(input);
+  const credentials = createCredentialProvider({ base: { kind: 'profile', profile: options.profile }, roles: [] });
+  const sts = new STSClient({ region: config.homeRegion, credentials });
+  const orgs = new OrganizationsClient({ region: config.homeRegion, credentials });
+  await prepareManagement(createManagementPreparationClients({ orgs, sts }), { allowCreateOrganization: false });
+  const inventory = await loadLiveInventory({
+    cfn: new CloudFormationClient({ region: config.homeRegion, credentials }), orgs, sts,
+    organizationName: config.organizationName, homeRegion: config.homeRegion, mode: options.bootstrap ? 'bootstrap' : 'steady',
+  });
+  const result = await runPreflight(config, createPreflightClients({ region: config.homeRegion, profile: options.profile, credentials: () => credentials }), {
+    generated: inventory ? generatedFromInventory({ config, inventory, identityCenter: generated.identityCenter }) : undefined,
+    identityWork: identityWorkFromInventory(config, inventory), mode: options.bootstrap ? 'bootstrap' : 'steady',
+  });
+  for (const w of result.warnings) console.warn(`warning: ${w}`);
+  for (const f of result.failures) console.error(`failure: ${f}`);
+  for (const p of result.pending ?? []) console.log(`pending prerequisite: ${p}`);
+  if (result.ok) console.log(`preflight OK (${options.bootstrap ? 'bootstrap prerequisites' : 'steady state'}; caller ${result.callerAccountId}, root ${result.rootId}; live acceptance unverified)`);
+  else process.exitCode = result.pending?.length && !result.failures.length ? 3 : 1;
 }
-const profileIndex = args.indexOf('--profile');
-const profile = profileIndex >= 0 ? args[profileIndex + 1] : 'management';
-if (profileIndex >= 0 && !profile) {
-  console.error(USAGE);
-  process.exit(2);
-}
-
-// Config resolves FIRST so client region comes from the configuration, not
-// from ambient environment variables.
-const { default: input } = await import('../config/organization.config.js');
-const { default: generated } = await import('../config/organization.generated.js');
-const config = validateOrganizationConfig(input);
-const credentials = fromIni({ profile });
-const inventory = await loadLiveInventory({
-  cfn: new CloudFormationClient({ region: config.homeRegion, credentials }),
-  orgs: new OrganizationsClient({ region: config.homeRegion, credentials }),
-  sts: new STSClient({ region: config.homeRegion, credentials }),
-  organizationName: config.organizationName, homeRegion: config.homeRegion, mode: 'bootstrap',
-});
-
-const result = await runPreflight(config, createPreflightClients({ region: config.homeRegion, profile }), {
-  generated: inventory ? generatedFromInventory({ config, inventory, identityCenter: generated.identityCenter }) : undefined,
-  identityWork: identityWorkFromInventory(config, inventory),
-});
-
-for (const w of result.warnings) console.warn(`warning: ${w}`);
-for (const f of result.failures) console.error(`failure: ${f}`);
-if (result.ok) {
-  console.log(`preflight OK (caller ${result.callerAccountId}, root ${result.rootId})`);
-} else {
-  process.exitCode = 1;
-}
+main().catch((error) => { console.error(toCredentialError(error, options.profile, 'preflight').message); process.exitCode = 1; });

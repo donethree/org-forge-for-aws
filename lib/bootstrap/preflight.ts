@@ -85,6 +85,7 @@ export interface PreflightResult {
   ok: boolean;
   warnings: string[];
   failures: string[];
+  pending?: string[];
   callerAccountId?: string;
   rootId?: string;
 }
@@ -97,6 +98,7 @@ export async function runPreflight(
 ): Promise<PreflightResult> {
   const warnings: string[] = [];
   const failures: string[] = [];
+  const pending: string[] = [];
 
   let input;
   try {
@@ -146,7 +148,10 @@ export async function runPreflight(
   const identityWork = opts.identityWork ?? (input.identity.enabled ? 'manage' : 'none');
   if (identityWork !== 'none') {
     const instances = await clients.sso.listInstances();
-    if (instances.length === 0) failures.push('no Identity Center organization instance found: enable it in the management console in homeRegion before deployment (never auto-created)');
+    if (instances.length === 0) {
+      const message = `Enable the Identity Center organization instance in the management console in ${input.homeRegion}, then rerun bootstrap (never auto-created)`;
+      if (opts.mode === 'bootstrap') pending.push(message); else failures.push(message);
+    }
     const delegated = await clients.orgs.listDelegatedAdministrators();
     const infraId = resolved.generated?.accountIds.orgInfra ?? '';
     if (delegated.some((id) => id !== infraId)) {
@@ -168,5 +173,5 @@ export async function runPreflight(
     }
   }
 
-  return { ok: failures.length === 0, warnings, failures, callerAccountId, rootId: roots.RootId || undefined };
+  return { ok: failures.length === 0 && pending.length === 0, warnings, failures, ...(pending.length ? { pending } : {}), callerAccountId, rootId: roots.RootId || undefined };
 }
