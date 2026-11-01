@@ -66,7 +66,7 @@ test.each(['delegation', 'source-deploy', 'seed', 'pipeline-deploy'])('later boo
     const submissions: CfnTemplate[] = [];
     writeFileSync(join(dir, 'OrgForgeBootstrapStack.template.json'), JSON.stringify(fresh));
     const cfn = {
-      async describeStacks() { return { Stacks: [{ StackStatus: 'UPDATE_COMPLETE', Outputs: outputs }] }; },
+      async describeStacks() { return { Stacks: [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'UPDATE_COMPLETE', EnableTerminationProtection: true, Outputs: outputs }] }; },
       async getTemplate() { return { TemplateBody: JSON.stringify(live) }; },
       async createChangeSet(input: Record<string, unknown>) { submissions.push(JSON.parse(input.TemplateBody as string)); },
       async executeChangeSet() { live = submissions.at(-1)!; }, async waitFor() {},
@@ -96,7 +96,7 @@ test('initial CREATE retains bootstrap-root trust until the explicit handoff', a
     let reads = 0;
     const submitted: CfnTemplate[] = [];
     await ensureManagementStack({ synthDir: dir, run: async () => ({ stdout: '', exitCode: 0 }), cfn: {
-      async describeStacks() { return { Stacks: reads++ ? [{ StackStatus: 'CREATE_COMPLETE', Outputs: outputs }] : [] }; },
+      async describeStacks() { return { Stacks: reads++ ? [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'CREATE_COMPLETE', EnableTerminationProtection: true, Outputs: outputs }] : [] }; },
       async createChangeSet(input) { submitted.push(JSON.parse(input.TemplateBody as string)); }, async executeChangeSet() {}, async waitFor() {},
     } }, { config, rootId: 'r-example', installation: inventoryFixture().installation });
     expect(role(submitted[0]).Properties!.AssumeRolePolicyDocument).toEqual(role(fresh).Properties!.AssumeRolePolicyDocument);
@@ -109,7 +109,7 @@ test('late handoff refuses changed native ownership immediately before change-se
   let reads = 0;
   const createChangeSet = vi.fn();
   await expect(ensureDeploymentTrust({
-    async describeStacks() { return { Stacks: [{ StackStatus: 'UPDATE_COMPLETE', Outputs: outputs }] }; },
+    async describeStacks() { return { Stacks: [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'UPDATE_COMPLETE', EnableTerminationProtection: true, Outputs: outputs }] }; },
     async getTemplate() { return { TemplateBody: JSON.stringify(reads++ ? { ...deployed, Description: 'concurrent ownership' } : deployed) }; },
     createChangeSet, async executeChangeSet() {}, async waitFor() {},
   }, 'OrgForgeBootstrapStack', BUILD)).rejects.toThrow(/changed|concurrent/i);
@@ -120,7 +120,7 @@ test.each(['UPDATE_IN_PROGRESS', 'UPDATE_ROLLBACK_COMPLETE'])('handoff refuses n
   const { deployed } = fixture();
   const createChangeSet = vi.fn();
   await expect(ensureDeploymentTrust({
-    async describeStacks() { return { Stacks: [{ StackStatus: status, Outputs: outputs }] }; },
+    async describeStacks() { return { Stacks: [{ StackName: 'OrgForgeBootstrapStack', StackStatus: status, EnableTerminationProtection: true, Outputs: outputs }] }; },
     async getTemplate() { return { TemplateBody: JSON.stringify(deployed) }; },
     createChangeSet, async executeChangeSet() {}, async waitFor() {},
   }, 'OrgForgeBootstrapStack', BUILD)).rejects.toThrow(/native stack|recovery/i);
@@ -132,7 +132,7 @@ test('late handoff always rereads native ownership, and an already narrowed role
   const live = JSON.parse(buildDeploymentTrustTemplate(JSON.stringify(deployed), BUILD));
   const createChangeSet = vi.fn();
   await expect(ensureDeploymentTrust({ async getTemplate() { return { TemplateBody: JSON.stringify(live) }; },
-    async describeStacks() { return { Stacks: [{ StackStatus: 'UPDATE_COMPLETE', Outputs: outputs }] }; },
+    async describeStacks() { return { Stacks: [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'UPDATE_COMPLETE', EnableTerminationProtection: true, Outputs: outputs }] }; },
     createChangeSet, async executeChangeSet() {}, async waitFor() {},
   }, 'OrgForgeBootstrapStack', BUILD)).resolves.toBe('unchanged');
   expect(createChangeSet).not.toHaveBeenCalled();
@@ -146,7 +146,7 @@ test('concurrent native template changes abort before a trust write', async () =
     let reads = 0;
     const createChangeSet = vi.fn();
     await expect(ensureManagementStack({ synthDir: dir, run: async () => ({ stdout: '', exitCode: 0 }), cfn: {
-      async describeStacks() { return { Stacks: [{ StackStatus: 'UPDATE_COMPLETE', Outputs: outputs }] }; },
+      async describeStacks() { return { Stacks: [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'UPDATE_COMPLETE', EnableTerminationProtection: true, Outputs: outputs }] }; },
       async getTemplate() { return { TemplateBody: JSON.stringify(reads++ ? { ...deployed, Description: 'concurrent writer' } : deployed) }; },
       createChangeSet, async executeChangeSet() {}, async waitFor() {},
     } }, { config, rootId: 'r-example', installation: inventoryFixture().installation })).rejects.toThrow(/changed|concurrent/i);

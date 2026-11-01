@@ -119,7 +119,7 @@ test('initial native stack creation stamps authority and stack ownership tags be
     let reads = 0;
     const creates: Record<string, unknown>[] = [];
     await ensureManagementStack({ synthDir: dir, run: async () => ({ stdout: '', exitCode: 0 }), cfn: {
-      async describeStacks() { return { Stacks: reads++ === 0 ? [] : [{ StackStatus: 'CREATE_COMPLETE', Outputs: [
+      async describeStacks() { return { Stacks: reads++ === 0 ? [] : [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'CREATE_COMPLETE', EnableTerminationProtection: true, Outputs: [
         { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' }, { OutputKey: 'SourceAccountId', OutputValue: '333333333333' },
         { OutputKey: 'InfrastructureOuId', OutputValue: 'ou-example-infra' }, { OutputKey: 'ApplicationsOuId', OutputValue: 'ou-example-apps' },
       ] }] }; },
@@ -144,7 +144,7 @@ test('bootstrap update keeps existing inventory and narrowed trust instead of re
     const changes: Record<string, unknown>[] = [];
     await ensureManagementStack({ synthDir: dir, run: async () => ({ stdout: '', exitCode: 0 }), cfn: {
       async getTemplate() { return { TemplateBody: JSON.stringify(deployed) }; },
-      async describeStacks() { return { Stacks: [{ StackStatus: 'UPDATE_COMPLETE', Outputs: [
+      async describeStacks() { return { Stacks: [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'UPDATE_COMPLETE', EnableTerminationProtection: true, Outputs: [
         { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' }, { OutputKey: 'SourceAccountId', OutputValue: '333333333333' },
         { OutputKey: 'InfrastructureOuId', OutputValue: 'ou-example-infra' }, { OutputKey: 'ApplicationsOuId', OutputValue: 'ou-example-apps' },
       ] }] }; },
@@ -163,7 +163,7 @@ test('late handoff updates the live template rather than overwriting inventory f
   const changes: Record<string, unknown>[] = [];
   await ensureDeploymentTrust({
     async getTemplate() { return { TemplateBody: JSON.stringify(deployed) }; },
-    async describeStacks() { return { Stacks: [{ StackStatus: 'UPDATE_COMPLETE', Outputs: [
+    async describeStacks() { return { Stacks: [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'UPDATE_COMPLETE', EnableTerminationProtection: true, Outputs: [
       { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' }, { OutputKey: 'SourceAccountId', OutputValue: '333333333333' },
       { OutputKey: 'InfrastructureOuId', OutputValue: 'ou-infra' }, { OutputKey: 'ApplicationsOuId', OutputValue: 'ou-apps' },
     ] }] }; },

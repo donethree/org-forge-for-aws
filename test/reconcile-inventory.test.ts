@@ -17,7 +17,7 @@ function setup() {
     accounts: parseInventoryManifest(manifest).accounts,
     accountStates: { '222222222222': 'ACTIVE', '333333333333': 'ACTIVE', '666666666666': 'ACTIVE' } };
   const project = snapshots.OrgForgeProjectPaymentsStack.template;
-  project.Resources.ProjectOU = { Type: 'AWS::Organizations::OrganizationalUnit', Properties: { Name: 'Payments', ParentId: 'ou-apps' }, DeletionPolicy: 'Retain' };
+  project.Resources.ProjectOU = { Type: 'AWS::Organizations::OrganizationalUnit', Properties: { Name: 'Payments', ParentId: 'ou-apps' }, DeletionPolicy: 'Retain', UpdateReplacePolicy: 'Retain' };
   project.Resources.BetaAccountC789.Properties!.ParentIds = [{ Ref: 'ProjectOU' }];
   project.Resources.BetaAccountC789.DeletionPolicy = 'Retain';
   project.Outputs = { BetaAccountId: { Value: { 'Fn::GetAtt': ['BetaAccountC789', 'AccountId'] } } };
@@ -86,10 +86,16 @@ test('preserves serialized dependency closure when both project accounts are rem
   project.Resources.ProdAccount = { Type: 'AWS::Organizations::Account', DeletionPolicy: 'Retain', DependsOn: ['BetaAccountC789'],
     Properties: { AccountName: identity.accountName, Email: identity.email, ParentIds: [{ Ref: 'ProjectOU' }] } };
   project.Outputs!.ProdAccountId = { Value: { 'Fn::GetAtt': ['ProdAccount', 'AccountId'] } };
+  delete project.Resources.ProjectOU.DeletionPolicy; // pre-fix native defaults must not survive a new reconciliation
   config.projects = [];
   const result = reconcileTopology({ config, inventory, freshTemplates: {} });
   expect(result.templates.OrgForgeProjectPaymentsStack.Resources.ProdAccount.DependsOn).toEqual(['BetaAccountC789']);
   expect(Object.keys(result.templates.OrgForgeProjectPaymentsStack.Resources).sort()).toEqual(['BetaAccountC789', 'ProdAccount', 'ProjectOU']);
+  for (const resource of Object.values(result.templates.OrgForgeProjectPaymentsStack.Resources)) {
+    expect(resource.DeletionPolicy).toBe('Retain');
+    expect(resource.UpdateReplacePolicy).toBe('Retain');
+  }
+  expect(project.Resources.ProjectOU.DeletionPolicy).toBeUndefined(); // native input is immutable
 });
 
 test('never-enabled accounts create nothing and empty templates are not submitted', () => {

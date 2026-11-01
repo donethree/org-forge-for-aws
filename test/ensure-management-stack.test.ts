@@ -58,6 +58,7 @@ function outputsStack(status = 'CREATE_COMPLETE') {
   return {
     StackName: STACK,
     StackStatus: status,
+    EnableTerminationProtection: true,
     Outputs: [
       { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' },
       { OutputKey: 'SourceAccountId', OutputValue: '333333333333' },
@@ -71,7 +72,7 @@ test('creates stack when absent and returns outputs', async () => {
   const dir = synthDirWithTemplate();
   const run = fakeRun();
   const cfn = {
-    describeStacks: vi.fn().mockResolvedValueOnce({ Stacks: [] }).mockResolvedValueOnce({ Stacks: [outputsStack()] }),
+    describeStacks: vi.fn().mockResolvedValueOnce({ Stacks: [] }).mockResolvedValue({ Stacks: [outputsStack()] }),
     createChangeSet: vi.fn().mockResolvedValue({}),
     executeChangeSet: vi.fn().mockResolvedValue({}),
     waitFor: vi.fn().mockResolvedValue({}),

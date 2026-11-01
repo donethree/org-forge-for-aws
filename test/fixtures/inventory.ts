@@ -42,7 +42,8 @@ export function inventorySnapshots() {
       status: 'UPDATE_COMPLETE', tags: { 'org-forge:installation': manifest.installation.installationId },
       template: {
         Resources: Object.fromEntries(accounts.map((account) => [account.logicalId, {
-          Type: 'AWS::Organizations::Account', Properties: { AccountName: account.accountName, Email: account.email },
+          Type: 'AWS::Organizations::Account', DeletionPolicy: 'Retain', UpdateReplacePolicy: 'Retain',
+          Properties: { AccountName: account.accountName, Email: account.email },
         }])),
         ...(name === 'OrgForgeBootstrapStack' ? { Metadata: { OrgForgeInventory: manifest } } : {}),
       },

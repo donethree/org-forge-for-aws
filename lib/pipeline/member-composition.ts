@@ -22,6 +22,9 @@ import { MemberBaselineStack } from '../members/member-baseline-stack.js';
 export function composeMemberStacks(app: App, input: { config: OrganizationConfig; generated: GeneratedConfig;
   targets?: DeploymentTarget[]; bootstrapOnly?: boolean; active?: ActiveAccount[]; installationId?: string }): Stack[] {
   const { config, generated, targets } = input;
+  if (![generated.managementAccountId, generated.accountIds.orgInfra, generated.accountIds.source].every((id) => /^\d{12}$/.test(id))) {
+    throw new Error('member/pipeline synthesis requires complete discovered management, org-infra and source account IDs');
+  }
   const selected = (name: string) => targets ? targets.some((t) => t.kind === 'member' && t.action === 'deploy' && t.stackName === name)
     : ['SourceInfrastructureStack', 'OrganizationPipelineStack'].includes(name);
   const infra = generated.accountIds.orgInfra; const source = generated.accountIds.source;

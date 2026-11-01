@@ -6,6 +6,7 @@ import { createReadyChangeSet } from './change-sets.js';
 import { initialManifest, manifestTemplate, templateFingerprint } from '../inventory/manifest.js';
 import { parseInventoryManifest, type CfnTemplate, type InstallationIdentity } from '../inventory/types.js';
 import { buildDeploymentTrustTemplate, deploymentRole, preserveDeploymentTrust, withNativeTrustBinding } from './deployment-trust.js';
+import { ensureRootProtection } from './termination-protection.js';
 export { buildDeploymentTrustTemplate, preserveDeploymentTrust } from './deployment-trust.js';
 
 export interface StackOutput {
@@ -15,6 +16,7 @@ export interface StackOutput {
 export interface StackSummary {
   StackName?: string;
   StackStatus?: string;
+  EnableTerminationProtection?: boolean;
   Outputs?: StackOutput[];
 }
 export interface CfnClient {
@@ -23,6 +25,7 @@ export interface CfnClient {
   executeChangeSet(params: Record<string, unknown>): Promise<unknown>;
   waitFor(state: string, params: Record<string, unknown>): Promise<unknown>;
   getTemplate?(params: { StackName: string }): Promise<{ TemplateBody?: string }>;
+  updateTerminationProtection?(params: { StackName: string; EnableTerminationProtection: boolean }): Promise<unknown>;
 }
 
 export interface EnsureStackDeps {
@@ -79,6 +82,20 @@ function toIds(stack: StackSummary): FoundationIds {
   };
 }
 
+async function protectRoot(cfn: CfnClient): Promise<void> {
+  await ensureRootProtection({
+    async read() {
+      const stack = await describeStackOrNull(cfn, 'OrgForgeBootstrapStack');
+      if (!stack || typeof stack.EnableTerminationProtection !== 'boolean') throw new Error('native root termination protection state is unavailable: inspect CloudFormation before continuing');
+      return { stackName: stack.StackName ?? '', status: stack.StackStatus ?? '', enabled: stack.EnableTerminationProtection };
+    },
+    async enable() {
+      if (!cfn.updateTerminationProtection) throw new Error('native root termination protection API wiring is required');
+      await cfn.updateTerminationProtection({ StackName: 'OrgForgeBootstrapStack', EnableTerminationProtection: true });
+    },
+  }, 'OrgForgeBootstrapStack');
+}
+
 /**
  * Resumable asset-free management deploy. Reads live stack state first;
  * stuck/failed states fail with a recovery pointer instead of guessing.
@@ -86,6 +103,7 @@ function toIds(stack: StackSummary): FoundationIds {
 export async function ensureManagementStack(deps: EnsureStackDeps, input: EnsureStackInput): Promise<FoundationIds> {
   const { cfn, run, synthDir = 'cdk.out' } = deps;
   const stackName = input.stackName ?? 'OrgForgeBootstrapStack';
+  if (stackName !== 'OrgForgeBootstrapStack') throw new Error('bootstrap root stack name must be OrgForgeBootstrapStack');
   await run('pnpm', ['synth', stackName, '-c', 'orgForgeBootstrap=true'], {});
   let templateBody = readTemplate(synthDir);
 
@@ -100,10 +118,13 @@ export async function ensureManagementStack(deps: EnsureStackDeps, input: Ensure
     await cfn.waitFor('StackCreateComplete', { StackName: stackName });
     const created = await describeStackOrNull(cfn, stackName);
     if (!created) throw new Error(`stack ${stackName} vanished after create: recovery: inspect CloudFormation before retrying`);
-    return toIds(created);
+    const ids = toIds(created);
+    await protectRoot(cfn);
+    return ids;
   }
 
   const status = existing.StackStatus ?? '';
+  if (existing.StackName !== stackName) throw new Error('native bootstrap root stack identity mismatch');
   if (!['CREATE_COMPLETE', 'UPDATE_COMPLETE', 'IMPORT_COMPLETE'].includes(status)) {
     throw new Error(
       `management stack is in ${status}: recovery: inspect CloudFormation events, import or delete the failed stack manually — bootstrap refuses to recreate accounts blindly`,
@@ -129,11 +150,17 @@ export async function ensureManagementStack(deps: EnsureStackDeps, input: Ensure
   if (!latest || templateFingerprint(JSON.parse(latest)) !== templateFingerprint(deployed)) {
     throw new Error('native bootstrap template changed concurrently: recovery: serialize writers, reread ownership and retry');
   }
-  if (await createReadyChangeSet(cfn, { stackName, changeSetType: 'UPDATE', templateBody }) === 'no-changes') return toIds(existing);
+  if (typeof existing.EnableTerminationProtection !== 'boolean') throw new Error('native root termination protection state is unavailable');
+  if (await createReadyChangeSet(cfn, { stackName, changeSetType: 'UPDATE', templateBody }) === 'no-changes') {
+    await protectRoot(cfn);
+    return toIds(existing);
+  }
   await cfn.waitFor('StackUpdateComplete', { StackName: stackName });
   const updated = await describeStackOrNull(cfn, stackName);
   if (!updated) throw new Error(`stack ${stackName} vanished after update: recovery: inspect CloudFormation before retrying`);
-  return toIds(updated);
+  const ids = toIds(updated);
+  await protectRoot(cfn);
+  return ids;
 }
 
 export async function ensureDeploymentTrust(
@@ -142,6 +169,7 @@ export async function ensureDeploymentTrust(
   codeBuildRoleArn: string,
   opts: { currentTemplate?: CfnTemplate } = {},
 ): Promise<'narrowed' | 'unchanged'> {
+  if (stackName !== 'OrgForgeBootstrapStack') throw new Error('trust handoff requires the native OrgForgeBootstrapStack root');
   if (!cfn.getTemplate) throw new Error('cannot narrow trust without reading the current native template');
   const stack = await describeStackOrNull(cfn, stackName);
   if (!stack || !['CREATE_COMPLETE', 'UPDATE_COMPLETE', 'IMPORT_COMPLETE'].includes(stack.StackStatus ?? '')) {
@@ -155,6 +183,7 @@ export async function ensureDeploymentTrust(
   const trust = JSON.parse(buildDeploymentTrustTemplate(JSON.stringify(verified), codeBuildRoleArn)) as CfnTemplate;
   const narrowed = structuredClone(deployed);
   deploymentRole(narrowed).AssumeRolePolicyDocument = deploymentRole(trust).AssumeRolePolicyDocument;
+  await protectRoot(cfn);
   if (templateFingerprint(narrowed) === templateFingerprint(deployed)) return 'unchanged';
   const latest = (await cfn.getTemplate({ StackName: stackName })).TemplateBody;
   if (!latest || templateFingerprint(JSON.parse(latest)) !== templateFingerprint(deployed)) throw new Error('native template changed concurrently before trust handoff');

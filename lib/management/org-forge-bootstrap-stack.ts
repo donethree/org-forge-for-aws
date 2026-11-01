@@ -34,6 +34,8 @@ export class OrgForgeBootstrapStack extends cdk.Stack {
       name: 'Applications',
       parentId: rootId,
     });
+    infraOu.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
+    appsOu.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
 
     const foundationEmailFor = (accountName: string) => foundationEmail(config.accountEmail, accountName);
 

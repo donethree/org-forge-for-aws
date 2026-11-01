@@ -130,7 +130,9 @@ function preserveAccount(target: CfnTemplate, original: CfnTemplate, identity: A
     }
     visiting.add(id);
     for (const dependency of references(resource)) copy(dependency);
-    target.Resources[id] = structuredClone(resource);
+    // Preserve immutable bindings/properties, but never perpetuate destructive
+    // pre-fix rollback/replacement defaults for retained native identity parents.
+    target.Resources[id] = { ...structuredClone(resource), DeletionPolicy: 'Retain', UpdateReplacePolicy: 'Retain' };
     visiting.delete(id); copied.add(id);
   };
   copy(identity.logicalId);

@@ -29,6 +29,7 @@ export class OrgForgeProjectStack extends cdk.Stack {
       name: title,
       parentId: props.applicationsOuId,
     });
+    ou.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
     const envs = [
       ...(props.project.environments.beta?.enabled ? [{ key: 'Beta', ...props.project.environments.beta }] : []),
       ...(props.project.environments.prod?.enabled ? [{ key: 'Prod', ...props.project.environments.prod }] : []),

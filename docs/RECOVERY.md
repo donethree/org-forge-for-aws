@@ -12,6 +12,14 @@ Subprocesses are bounded: Git commands have two-minute limits, CDK bootstrap/dep
 
 The bootstrapper refuses failed stacks and prints a `recovery:` pointer. Inspect CloudFormation events, original templates, physical IDs and installation tags. Preserve evidence and use authorized management recovery/import procedures; do not delete inventory or retained-resource stacks to force recreation. Account RETAIN alone does not preserve ownership after deleting a stack. Lost root/child inventory is a recovery failure, never permission to create replacement accounts from checked-in source IDs.
 
+Accounts and their parent OUs use Retain deletion/replacement policies. The native
+bootstrap also enables and verifies the root's actual termination-protection API
+flag after creation and on update/no-change reruns, before proceeding or handing
+off trust. This is not atomic protection at creation time. A denied, unknown or
+ineffective protection update aborts bootstrap; inspect/repair it with authorized
+management credentials, rather than bypassing the check. No pipeline root
+DeleteStack permission is added.
+
 ## Deployment trust after an interrupted bootstrap
 
 Initial creation uses management bootstrap trust. The explicit final handoff narrows admission to the native org-infra account and the exact `OrgForgeDeployBuildRole` ARN. Subsequent root updates preserve that trust even if delegation, source deployment, Git seeding or pipeline deployment later fails. Handoff reads the live template, not a stale `cdk.out`, and reports `narrowed` or `unchanged`.
@@ -24,7 +32,12 @@ Delegation checks are filtered to `sso.amazonaws.com` and read every page; deleg
 
 ## Placeholder-root synth
 
-If synth warns about a placeholder root ID, discovery has not run: run preflight, then bootstrap. Never deploy a placeholder-root template — OUs would target a nonexistent root.
+If synth warns about a placeholder root ID, discovery has not run. The default
+is explicitly management-only preview; member/pipeline artifacts are omitted.
+`orgForgeScope=all` requires complete discovered account context. Bootstrap's
+`orgForgeBootstrap=true` synth remains management-only even after discovery;
+native member deployment synthesizes its concrete targets separately. Never
+deploy a placeholder-root template — OUs would target a nonexistent root.
 
 ## Wrong account / caller mismatch (wrong account guard)
 

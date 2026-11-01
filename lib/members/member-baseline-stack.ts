@@ -11,6 +11,9 @@ export interface MemberBaselineStackProps extends cdk.StackProps {
 export class MemberBaselineStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: MemberBaselineStackProps) {
     super(scope, id, props);
+    if (!/^\d{12}$/.test(props.orgInfraAccountId) || !/^\d{12}$/.test(props.env?.account ?? '')) {
+      throw new Error('member foundations require concrete 12-digit org-infra and target account IDs');
+    }
     if (props.initializationMode !== 'foundation') throw new Error('explicit foundation initialization mode is required; project initialization is unsupported');
     if (this.node.tryGetContext('projectKey')) throw new Error('project context is not supported by the platform foundation');
     const deploy = new iam.Role(this, 'OrgForgeMemberDeployRole', {

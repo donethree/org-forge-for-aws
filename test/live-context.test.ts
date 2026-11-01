@@ -72,6 +72,8 @@ test('explicit bootstrap-only synthesis does not require not-yet-created identit
     execFileSync('pnpm', ['exec', 'tsx', 'bin/organization.ts'], {
       env: { ...env, CDK_CONTEXT_JSON: JSON.stringify({ orgForgeBootstrap: true }) }, stdio: 'pipe', timeout: 60_000,
     });
-    expect(readFileSync(join(dir, 'synth', 'SourceInfrastructureStack.template.json'), 'utf8')).toContain('OrgForgeGitReadRole');
+    const manifest = JSON.parse(readFileSync(join(dir, 'synth', 'manifest.json'), 'utf8'));
+    expect(Object.entries(manifest.artifacts).filter(([, a]: any) => a.type === 'aws:cloudformation:stack').map(([name]) => name).sort())
+      .toEqual(['OrgForgeBillingStack', 'OrgForgeBootstrapStack']);
   } finally { rmSync(dir, { recursive: true }); }
 }, 130_000);

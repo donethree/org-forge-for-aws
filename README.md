@@ -81,6 +81,11 @@ retirement uses `pnpm org-forge:retire-account -- --account-id <id> --confirm <i
 --decommissioned --profile management`; the flag acknowledges operator work,
 not an automatic workload scan. Foundation/management accounts remain protected.
 
+New accounts and parent OUs have Retain deletion/replacement policies. Native
+bootstrap enables and rereads actual root-stack termination protection after
+successful creation and on reruns, including no-change paths; a protection failure
+blocks handoff. Retain is not permission to delete a root and recover ownership.
+
 The V2 QUEUED organization pipeline serializes its own runs, not manual writers.
 Exclude concurrent bootstrap, reconciliation and retirement. Failed/nonterminal,
 missing owned or foreign stacks and fingerprint conflicts require inspection,

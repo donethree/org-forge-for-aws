@@ -6,6 +6,7 @@ import {
   DescribeStacksCommand,
   ExecuteChangeSetCommand,
   GetTemplateCommand,
+  UpdateTerminationProtectionCommand,
 } from '@aws-sdk/client-cloudformation';
 import {
   CodePipelineClient,
@@ -155,7 +156,8 @@ async function main() {
     async describeStacks(params: { StackName: string }) {
       try {
         const out = await cfnClient.send(new DescribeStacksCommand(params));
-        return { Stacks: (out.Stacks ?? []).map((s) => ({ StackName: s.StackName, StackStatus: s.StackStatus, Outputs: s.Outputs })) };
+        return { Stacks: (out.Stacks ?? []).map((s) => ({ StackName: s.StackName, StackStatus: s.StackStatus, Outputs: s.Outputs,
+          EnableTerminationProtection: s.EnableTerminationProtection })) };
       } catch (error) {
         throw credentialError(error, 'describe management stack');
       }
@@ -166,6 +168,10 @@ async function main() {
       } catch (error) {
         throw credentialError(error, 'create management change set');
       }
+    },
+    async updateTerminationProtection(params: { StackName: string; EnableTerminationProtection: boolean }) {
+      try { return await cfnClient.send(new UpdateTerminationProtectionCommand(params)); }
+      catch (error) { throw credentialError(error, 'enable native root termination protection'); }
     },
     async executeChangeSet(params: Record<string, unknown>) {
       try {
