@@ -1,0 +1,48 @@
+{
+  "retrievedAt": "2026-11-01",
+  "bundle": {"url":"https://schema.cloudformation.us-east-1.amazonaws.com/CloudformationSchema.zip","sha256":"0a5b19b7f113433232efe658ccc2af8f199cc51a0e24196685ae5cd13e04a7aa"},
+  "authorizationReference": "https://servicereference.us-east-1.amazonaws.com/v1/{service}/{service}.json",
+  "schemaHashes": {
+    "AWS::CodePipeline::Pipeline":"fee68e950012ae632fdd5d529c7a427ea90f9455740dd930e819b7433352ae19",
+    "AWS::CodeBuild::Project":"c71c40201df3d2a68f6a572e69a56f4671d244d33d5a75bf0d69c4b8f75c7f49",
+    "AWS::Events::Rule":"66d0c21eec2fb459b42b1bb4d209690c9db3592c03f661067638a57d4ea72dca",
+    "AWS::S3::Bucket":"b2f1c30da4ea3065be89563c7b04d6120f9fff47c37e6f77eb442781a9cd419b",
+    "AWS::S3::BucketPolicy":"d08297940ff85be93a54c50ea61df0832c481b1d1d3b7e0dad520cef973d68d9",
+    "AWS::KMS::Key":"41e3e32bfd5bbbe353b5675bd683a324c765862e1ab539bcec61b79b70cf77fc",
+    "AWS::KMS::Alias":"c715355fa489a30981f76f113c9f840ccc9e75a4232fb186cecee3d563c5cbc0",
+    "AWS::IAM::Role":"f43e323a6b7f7e652687bf09bd0c4c2bf986b62cfc8c466b4d5e88e88c4731a1",
+    "AWS::IAM::Policy":"558b83d6187c3ece70014a9ece2f657762bcd487e21119b2a457c3237de4aa78",
+    "AWS::IAM::ManagedPolicy":"dca5255cf325cab22457f5bdae12e1f507c46650f3a281e5a65852625e0a8e05",
+    "AWS::Logs::LogGroup":"a86156f6226d740725f827fc78151029c369cad79a375f7cb10126a9fc4ca40e"
+  },
+  "supportedCrud": {
+    "pipeline":["codepipeline:CreatePipeline","codepipeline:GetPipeline","codepipeline:GetPipelineState","codepipeline:UpdatePipeline","codepipeline:DeletePipeline","codepipeline:DisableStageTransition","codepipeline:EnableStageTransition","codepipeline:StartPipelineExecution","codepipeline:TagResource","codepipeline:UntagResource","codepipeline:ListTagsForResource"],
+    "build":["codebuild:CreateProject","codebuild:UpdateProject","codebuild:DeleteProject","codebuild:BatchGetProjects"],
+    "rule":["events:DescribeRule","events:PutRule","events:PutTargets","events:RemoveTargets","events:DeleteRule","events:ListTargetsByRule","events:TagResource","events:UntagResource","events:ListTagsForResource"],
+    "bucket":["s3:CreateBucket","s3:DeleteBucket","s3:ListBucket","s3:GetBucketAcl","s3:GetAccelerateConfiguration","s3:GetLifecycleConfiguration","s3:GetBucketPublicAccessBlock","s3:GetAnalyticsConfiguration","s3:GetBucketCORS","s3:GetEncryptionConfiguration","s3:GetInventoryConfiguration","s3:GetBucketLogging","s3:GetMetricsConfiguration","s3:GetBucketNotification","s3:GetBucketVersioning","s3:GetReplicationConfiguration","s3:GetBucketWebsite","s3:GetBucketObjectLockConfiguration","s3:GetBucketTagging","s3:ListTagsForResource","s3:GetBucketAbac","s3:GetBucketOwnershipControls","s3:GetIntelligentTieringConfiguration","s3:GetBucketMetadataTableConfiguration","s3:GetBucketDefaultStorageClass","s3:PutBucketTagging","s3:TagResource","s3:UntagResource","s3:PutEncryptionConfiguration","s3:PutBucketPublicAccessBlock","s3:PutBucketVersioning","s3:PutBucketOwnershipControls","s3:PutLifecycleConfiguration"],
+    "bucketPolicy":["s3:GetBucketPolicy","s3:PutBucketPolicy","s3:DeleteBucketPolicy"],
+    "key":["kms:CreateKey","kms:DescribeKey","kms:EnableKeyRotation","kms:DisableKeyRotation","kms:GetKeyRotationStatus","kms:EnableKey","kms:DisableKey","kms:TagResource","kms:UntagResource","kms:PutKeyPolicy","kms:GetKeyPolicy","kms:ListResourceTags","kms:UpdateKeyDescription","kms:ScheduleKeyDeletion"],
+    "alias":["kms:CreateAlias","kms:UpdateAlias","kms:DeleteAlias","kms:ListAliases"],
+    "role":["iam:CreateRole","iam:PutRolePolicy","iam:AttachRolePolicy","iam:GetRolePolicy","iam:TagRole","iam:UntagRole","iam:GetRole","iam:ListAttachedRolePolicies","iam:ListRolePolicies","iam:UpdateRole","iam:UpdateRoleDescription","iam:UpdateAssumeRolePolicy","iam:DetachRolePolicy","iam:PutRolePermissionsBoundary","iam:DeleteRolePolicy","iam:DeleteRole"],
+    "policy":["iam:GetRolePolicy","iam:PutRolePolicy","iam:DeleteRolePolicy"],
+    "managedPolicy":["iam:CreatePolicy","iam:AttachRolePolicy","iam:GetPolicy","iam:ListEntitiesForPolicy","iam:GetPolicyVersion","iam:DetachRolePolicy","iam:ListPolicyVersions","iam:CreatePolicyVersion","iam:DeletePolicyVersion","iam:DeletePolicy"],
+    "logGroup":["logs:DescribeLogGroups","logs:CreateLogGroup","logs:DeleteLogGroup","logs:PutRetentionPolicy","logs:DeleteRetentionPolicy","logs:TagResource","logs:UntagResource","logs:ListTagsForResource","logs:GetDataProtectionPolicy","logs:DescribeIndexPolicies","logs:DescribeResourcePolicies","logs:DeleteDataProtectionPolicy","logs:AssociateKmsKey","logs:DisassociateKmsKey"]
+  },
+  "excludedOptional": {
+    "pipeline":"CodeConnections PassConnection is excluded: CodeCommit-only delivery source. Provider list handlers are not invoked by CRUD.",
+    "build":"Public build visibility and webhooks are unsupported: private CodePipeline/CodeCommit builds only; UpdateProjectVisibility/CreateWebhook/UpdateWebhook/DeleteWebhook are not granted.",
+    "bucket":"No website/CORS/replication/ACL/object lock/analytics/inventory/metrics/intelligent-tiering/notifications/acceleration/metadata-tables/default-storage-class/ABAC mutations. Read reconciliation remains. Project buckets require an explicit lowercased project namespace. Optional DeleteBucket* schema names are not authorization actions; configure through the documented Put* actions.",
+    "role":"DeleteRolePermissionsBoundary is always denied. Users/groups, arbitrary role paths and role-boundary replacement are unsupported. Attaching any managed/inline policy to a generated role cannot exceed its immutable boundary.",
+    "logGroup":"No cross-service LogDelivery, account-wide resource policies, data-protection/index-policy authoring, bearer-token authentication or deletion-protection properties. Required read reconciliation remains. KMS association requires the project's key policy as well as this caller grant.",
+    "all":"Provider actions are an audited supported-property subset, not blanket grants of every optional schema action. Actual AWS acceptance remains separately authorized. Each multi-resource IAM request must be allowed for every required resource."
+  },
+  "requestSemantics": {
+    "cloudformation:CreateChangeSet":{"resource":"stack","conditionKeys":["cloudformation:RoleArn","cloudformation:ResourceTypes","aws:RequestTag/${TagKey}"],"dependencies":["iam:PassRole","cloudformation:TagResource","cloudformation:UntagResource"]},
+    "cloudformation:ExecuteChangeSet":{"resource":"stack","conditionKeys":["cloudformation:ChangeSetName"],"note":"No RoleArn condition key at execution: constrain role when creating the change set and PassRole, then bound the execution role itself."},
+    "codebuild:BatchGetBuilds":{"resource":"project","conditionKeys":[]},
+    "kms:CreateKey":{"resource":"*","conditionKeys":["aws:RequestTag/${TagKey}","aws:TagKeys"]},
+    "kms:CreateAlias":{"resources":["alias","key"]},
+    "s3:CreateBucket":{"resource":"bucket","note":"Existing API/provider creates the named project bucket before applying tags; namespace is the create fence. No blanket Resource:* create or existing-bucket grant."},
+    "iam:PassRole":{"resource":"role","conditionKeys":["iam:PassedToService"],"note":"iam:PermissionsBoundary is not a PassRole condition; generated names plus immutable CreateRole boundary and protected toolkit CFN roles provide that invariant."}
+  }
+}

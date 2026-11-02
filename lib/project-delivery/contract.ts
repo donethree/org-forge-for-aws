@@ -13,6 +13,9 @@ export function canonicalContractJson(value: unknown): string {
   return JSON.stringify(sort(value));
 }
 export const deliveryContractDigest = (contract: ProjectDeliveryContract): string => createHash('sha256').update(canonicalContractJson(contract)).digest('hex');
+/** Coordinate epoch for toolkit authorization; ready publication is not a new
+ * authorization graph. The author-role output anchor still uses the full digest. */
+export const deliveryAuthorizationDigest = (contract: ProjectDeliveryContract): string => deliveryContractDigest({ ...contract, state: 'pending' });
 
 /** Validate names and every cross-field coordinate as well as the wire shape. */
 export function parseDeliveryContract(input: unknown): ProjectDeliveryContract {
