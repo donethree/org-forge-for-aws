@@ -9,10 +9,11 @@ export interface AccessStackAssignment {
   permissionSet: string;
   targetAccountId: string;
 }
+export interface PermissionSetDefinition { sessionHours: number; policies: string[]; inlinePolicy?: Record<string, unknown> }
 export interface OrgForgeAccessResourcesStackProps extends cdk.StackProps {
   instanceArn: string;
   identityStoreId: string;
-  permissionSets: Record<string, { sessionHours: number; policies: string[] }>;
+  permissionSets: Record<string, PermissionSetDefinition>;
   groups?: string[];
 }
 
@@ -32,7 +33,8 @@ export class OrgForgeAccessResourcesStack extends cdk.Stack {
     }
     for (const [name, set] of Object.entries(props.permissionSets)) {
       const permissionSet = new sso.CfnPermissionSet(this, accessId('PermissionSet', [name]), {
-        instanceArn: props.instanceArn, name, sessionDuration: `PT${set.sessionHours}H`, managedPolicies: set.policies,
+        instanceArn: props.instanceArn, name, sessionDuration: `PT${set.sessionHours}H`, managedPolicies: set.policies.length ? set.policies : undefined,
+        inlinePolicy: set.inlinePolicy,
       });
       this.permissionSetArns[name] = permissionSet.attrPermissionSetArn;
       new cdk.CfnOutput(this, permissionSetOutputKey(name), { value: permissionSet.attrPermissionSetArn });

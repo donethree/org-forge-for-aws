@@ -10,7 +10,7 @@ const config = {
     permissionSets: {
       OrganizationAdmin: { sessionHours: 1, policies: ['arn:aws:iam::aws:policy/AdministratorAccess'] },
       PlatformOperator: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/ReadOnlyAccess'] },
-      CodeCommitDeveloper: { sessionHours: 8, policies: ['arn:aws:iam::aws:policy/AWSCodeCommitPowerUser'] },
+      CodeCommitDeveloper: { sessionHours: 8, policies: [] },
       SandboxDeveloper: { sessionHours: 8, policies: ['arn:aws:iam::aws:policy/PowerUserAccess'] },
       EnvironmentReadOnly: { sessionHours: 8, policies: ['arn:aws:iam::aws:policy/ReadOnlyAccess'] },
       ReleaseApprover: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/AWSCodePipelineApproverAccess'] },

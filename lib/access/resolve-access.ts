@@ -20,7 +20,7 @@ export const MANAGEMENT_PERMISSION_SET = 'OrganizationAdmin';
  * Locked assignment convention (spec §10): OrgAdmins hold OrganizationAdmin
  * everywhere + PlatformOperator on foundation; Developers get sandbox-deploy
  * and beta/prod read-only plus CodeCommit on source; ReleaseApprovers approve
- * on the org-infra account, where pipeline approval actions execute.
+ * on source for project pipelines and org-infra for the organization pipeline.
  * Management list is OrganizationAdmin-only.
  */
 export function resolveAccessAssignments(input: {
@@ -53,9 +53,9 @@ export function resolveAccessAssignments(input: {
   }
   if (generated.accountIds.source) {
     member.push({ group: 'Developers', permissionSet: 'CodeCommitDeveloper', accountId: generated.accountIds.source, accountName: config.foundation.source.accountName });
+    member.push({ group: 'ReleaseApprovers', permissionSet: 'ReleaseApprover', accountId: generated.accountIds.source, accountName: config.foundation.source.accountName });
   }
-  // Approval actions run on pipelines in org-infra, so the approver session
-  // must exist there — not on prod accounts where pipelines never deploy.
+  // Organization approval remains in org-infra; project approval is in source.
   if (generated.accountIds.orgInfra) {
     member.push({ group: 'ReleaseApprovers', permissionSet: 'ReleaseApprover', accountId: generated.accountIds.orgInfra, accountName: config.foundation.orgInfra.accountName });
   }
