@@ -11,6 +11,8 @@
     "SSE-S3 file assets with public-access block, versioning and TLS-only policy; no optional customer KMS key, alias or deprecated FileAssetKeyArn export.",
     "Removed generic cross-account artifact grants and Lambda/EMR service repository admission. Dedicated member delivery profiles add only their approved project-specific cross-account/service paths.",
     "PassRole limited to the one CloudFormation execution role and CloudFormation service. Source project permissions boundaries additionally constrain deployment, lookup, publishing and execution roles.",
-    "Renderer adds installation/account/region/qualifier metadata, retained deletion/replacement policies, exact ownership tags, optional immutable boundary and inactive deny fencing. All generated IAM names are service-limit checked."
+    "Renderer adds installation/account/region/qualifier metadata, retained deletion/replacement policies, exact ownership tags, optional immutable boundary and inactive deny fencing. All generated IAM names are service-limit checked.",
+    "Project profiles add protected authorization-epoch and toolkit-role tags; source profiles require bounded protected SourceExecution policy chunks and an immutable same-account boundary, never AdministratorAccess. Member deploy roles receive only project source-artifact S3/KMS paths, with corresponding source resource-policy grants left to external project CDK.",
+    "Only project-member image stores admit Lambda service image reads, fenced to their own account and region. This runtime admission remains when delivery credentials are disabled; it is not application decommissioning. No EMR or generic cross-account service access is added."
   ]
 }

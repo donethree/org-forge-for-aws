@@ -40,7 +40,7 @@ function fences(c: ProjectDeliveryContract): iam.PolicyStatement[] {
     ...Object.entries(p.requestTags).map(([key, value]) => deny(['iam:TagRole', 'kms:TagResource'], ['*'], { StringNotEqualsIfExists: { [key]: value }, Null: { [key]: 'false' } })),
     new iam.PolicyStatement({ effect: iam.Effect.DENY, notActions: ['cloudformation:Describe*', 'cloudformation:Get*', 'cloudformation:List*'], resources: p.protectedStacks }),
     deny(['iam:PassRole'], [p.role], { StringNotEquals: { 'iam:PassedToService': ['codebuild.amazonaws.com', 'codepipeline.amazonaws.com', 'events.amazonaws.com'] } }),
-    deny(['codepipeline:*', 'codebuild:*', 'events:*', 'logs:*', 'kms:*', 'cloudformation:*', 'ssm:*'], ['*'], { StringNotEquals: { 'aws:RequestedRegion': c.source.regions } }),
+    deny(['codepipeline:*', 'codebuild:*', 'events:*', 'logs:*', 'kms:*', 'cloudformation:*', 'ssm:*', 'ecr:*'], ['*'], { StringNotEquals: { 'aws:RequestedRegion': c.source.regions } }),
   ];
 }
 
@@ -106,8 +106,10 @@ export function projectBoundaryStatements(input: ProjectDeliveryContract, active
     // shared-resource ARN is admitted. Separate actor policies select APIs.
     allow(['*'], [p.regional('codepipeline', `${c.pipeline.stackPrefix}*`), p.regional('codebuild', `project/${c.pipeline.stackPrefix}*`),
       p.regional('events', `rule/${c.pipeline.stackPrefix}*`), p.regional('logs', `log-group:/aws/codebuild/${c.pipeline.stackPrefix}*`),
-      p.role, p.policy, p.bucket, p.bucket + '/*', p.stack]),
-    deny(cfnWriteWithRole, [p.stack], { StringNotEquals: { 'cloudformation:RoleArn': Object.values(c.bootstrap).map((t) => t.cfnExecutionRoleArn) } }),
+      p.role, p.policy, p.bucket, p.stack]),
+    // PassRole below separately admits only exact active regional CFN roles.
+    // Do not rely on role-tag conditions for iam:PassRole.
+    deny(cfnWriteWithRole, [p.stack], { ArnNotLike: { 'cloudformation:RoleArn': `arn:aws:iam::${c.source.accountId}:role/cdk-${p.n.qualifier}-cfn-exec-role-${c.source.accountId}-*` } }),
     allow(['logs:DescribeLogGroups', 'logs:DescribeIndexPolicies', 'logs:DescribeResourcePolicies', 'kms:ListAliases'], ['*']),
     allow(['cloudformation:DescribeStacks'], [p.foundation]),
     allow(['iam:PassRole'], Object.values(c.bootstrap).map((t) => t.cfnExecutionRoleArn), { StringEquals: { 'iam:PassedToService': 'cloudformation.amazonaws.com' } }),
@@ -119,11 +121,16 @@ export function projectBoundaryStatements(input: ProjectDeliveryContract, active
       .map((account) => `arn:aws:iam::${account}:role/cdk-${p.n.qualifier}-*-role-${account}-*`),
     { StringEquals: { 'aws:ResourceTag/org-forge:authorization-revision': deliveryAuthorizationDigest(c), 'aws:ResourceTag/org-forge:toolkit-role': ['deploy', 'file', 'image', 'lookup'] } }),
     allow(['ssm:GetParameter'], [p.regional('ssm', `parameter/cdk-bootstrap/${p.n.qualifier}/version`)]),
-    allow(['s3:GetBucketLocation', 's3:ListBucket', 's3:ListBucketMultipartUploads'], p.bootstrapBuckets),
+    allow(['s3:GetBucket*', 's3:GetEncryptionConfiguration', 's3:ListBucket*'], p.bootstrapBuckets),
     allow(['s3:GetObject*', 's3:PutObject', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts'], p.bootstrapBuckets.map((b) => b + '/*')),
-    allow(['kms:CreateKey'], ['*'], { StringEquals: p.requestTags }), allow(keyActions, [p.key], { StringEquals: p.resourceTags }),
+    allow(['kms:CreateKey'], ['*'], { StringEquals: p.requestTags }),
+    allow(['kms:DescribeKey', 'kms:*KeyPolicy', 'kms:*KeyRotation*', 'kms:EnableKey', 'kms:DisableKey', 'kms:UpdateKeyDescription', 'kms:ScheduleKeyDeletion', 'kms:ListResourceTags',
+      'kms:TagResource', 'kms:UntagResource', 'kms:Encrypt', 'kms:Decrypt', 'kms:ReEncrypt*', 'kms:GenerateDataKey*', 'kms:*Alias'], [p.key], { StringEquals: p.resourceTags }),
     allow(['kms:*Alias'], [p.alias]),
-    allow(['codecommit:GitPull', 'codecommit:Get*', 'codecommit:BatchGetCommits', 'codecommit:UploadArchive', 'codecommit:CancelUploadArchive'], [c.repository.arn]),
+    allow(['codecommit:GitPull', 'codecommit:Get*', 'codecommit:BatchGetCommits', 'codecommit:*UploadArchive*'], [c.repository.arn]),
+    allow(['ecr:GetAuthorizationToken'], ['*']),
+    allow(['ecr:PutImage', 'ecr:InitiateLayerUpload', 'ecr:UploadLayerPart', 'ecr:CompleteLayerUpload', 'ecr:BatchCheckLayerAvailability', 'ecr:DescribeRepositories', 'ecr:DescribeImages', 'ecr:BatchGetImage', 'ecr:GetDownloadUrlForLayer'],
+      [p.regional('ecr', `repository/cdk-${p.n.qualifier}-container-assets-${c.source.accountId}-*`)]),
   ];
   const size = JSON.stringify({ Version: '2012-10-17', Statement: statements.map((s) => s.toStatementJson()) }).length;
   if (size > 6144) throw new Error(`delivery boundary exceeds IAM 6144-character capacity (${size}); reduce source regions/member coordinates before provisioning`);
