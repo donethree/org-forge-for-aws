@@ -71,6 +71,12 @@ test('native deploys carry installation tags and deletion is restricted to assig
   expect(f.calls.filter((c) => c.name === 'DeleteStackCommand')).toHaveLength(1);
 });
 
+test('native project foundation change sets carry the project stack tag required by its contract reader', async () => {
+  const f = fixture(); const t = { ...target('333333333333', 'us-west-2', 'OfP000000000000-Foundation', 'source'), projectKey: 'payments' };
+  await f.adapter.deployTarget(t, { Resources: { Author: { Type: 'AWS::IAM::Role' } } });
+  expect(f.calls.find((c) => c.name === 'CreateChangeSetCommand')!.input.Tags).toContainEqual({ Key: 'org-forge:project', Value: 'payments' });
+});
+
 test('pipeline inspection exhausts read-only execution pages and includes stopping work', async () => {
   const f = fixture(); const t = target('222222222222', 'us-west-2', 'OrganizationPipelineStack', 'pipeline');
   const ids = await f.adapter.runningExecutions(t, { stackName: t.stackName, stackId: '', status: 'UPDATE_COMPLETE', outputs: {}, physicalIds: {}, tags: {},

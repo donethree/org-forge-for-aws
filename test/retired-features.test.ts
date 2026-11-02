@@ -46,7 +46,7 @@ test('application repositories precede account readiness without generating pipe
   const targets = desiredMemberTargets({ config, generated: context.generated });
   expect(targets.filter((t) => t.purpose === 'pipeline').map((t) => t.stackName)).toEqual(['OrganizationPipelineStack']);
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  const stacks = composeMemberStacks(app, { config, generated: context.generated, targets });
+  const stacks = composeMemberStacks(app, { config, generated: context.generated, targets, context });
   const repos = Template.fromStack(stacks.find((s) => s.stackName === 'AppReposStack')!);
   expect(Object.values(repos.findResources('AWS::CodeCommit::Repository')).map((r: any) => r.Properties.RepositoryName).sort()).toEqual(['analytics', 'payments']);
   for (const type of ['AWS::IAM::Role', 'AWS::Events::Rule', 'AWS::CodePipeline::Pipeline', 'AWS::ECR::Repository']) repos.resourceCountIs(type, 0);

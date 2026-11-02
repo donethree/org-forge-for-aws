@@ -19,10 +19,13 @@ import { OrganizationPipelineStack, organizationArtifactBucketName } from '../in
 import { MemberBaselineStack } from '../members/member-baseline-stack.js';
 import { platformToolkitSpec } from '../bootstrap/platform-toolkit.js';
 import { renderToolkitTemplate } from '../bootstrap/toolkit-template.js';
+import { ProjectFoundationStack } from '../project-delivery/foundation-stack.js';
+import { SourcePlatformStack } from '../project-delivery/source-platform-stack.js';
+import { buildDeliveryContract } from '../project-delivery/contract.js';
 
 /** Used by the offline CLI and native executor; no application-state reads. */
 export function composeMemberStacks(app: App, input: { config: OrganizationConfig; generated: GeneratedConfig;
-  targets?: DeploymentTarget[]; bootstrapOnly?: boolean; active?: ActiveAccount[]; installationId?: string }): Stack[] {
+  targets?: DeploymentTarget[]; bootstrapOnly?: boolean; active?: ActiveAccount[]; installationId?: string; context?: LiveContext }): Stack[] {
   const { config, generated, targets } = input;
   if (![generated.managementAccountId, generated.accountIds.orgInfra, generated.accountIds.source].every((id) => /^\d{12}$/.test(id))) {
     throw new Error('member/pipeline synthesis requires complete discovered management, org-infra and source account IDs');
@@ -39,6 +42,14 @@ export function composeMemberStacks(app: App, input: { config: OrganizationConfi
     binding, organizationName: config.organizationName, artifactBucketName: bucket,
   }));
   if (input.bootstrapOnly) return stacks;
+  if (selected('OrgForgeSourcePlatformStack')) stacks.push(new SourcePlatformStack(app, 'OrgForgeSourcePlatformStack', {
+    installationId: binding.installationId, env: { account: source, region } }));
+  for (const target of targets?.filter((t) => t.purpose === 'project-foundation' && t.action === 'deploy') ?? []) {
+    if (!input.context) throw new Error('native live context is required to synthesize a project foundation');
+    const contract = buildDeliveryContract({ config, context: input.context, projectKey: target.projectKey!, state: 'pending' });
+    if (contract.source.foundationStackName !== target.stackName || contract.source.accountId !== target.accountId || contract.source.homeRegion !== target.region) throw new Error('project foundation target/native contract mismatch');
+    stacks.push(new ProjectFoundationStack(app, target.stackName, { contract }));
+  }
   if (selected(DELEGATED_ACCESS_STACK) && !input.bootstrapOnly) {
     const access = composeDelegatedAccess(app, { config, generated });
     if (access) stacks.push(access.resources, access.assignments);
@@ -54,7 +65,7 @@ export function composeMemberStacks(app: App, input: { config: OrganizationConfi
 export function synthesizeMemberTemplates(input: { config: OrganizationConfig; context: LiveContext; manifest: DeploymentManifest }): Record<string, CfnTemplate> {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
   const stacks = composeMemberStacks(app, { config: input.config, generated: input.context.generated, targets: input.manifest.targets,
-    active: input.context.active, installationId: input.context.inventory.manifest.installation.installationId });
+    active: input.context.active, installationId: input.context.inventory.manifest.installation.installationId, context: input.context });
   const assembly = app.synth();
   const result: Record<string, CfnTemplate> = {};
   for (const target of input.manifest.targets.filter((t) => t.kind === 'bootstrap' && t.action === 'deploy')) {

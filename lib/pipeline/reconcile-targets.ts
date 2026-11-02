@@ -66,7 +66,8 @@ function mergeRetained(previous: CfnTemplate, fresh: CfnTemplate): CfnTemplate {
     const current = next.Resources[id];
     if (old.DeletionPolicy === 'Retain' && current) {
       const nameKey: Record<string, string> = { 'AWS::S3::Bucket': 'BucketName', 'AWS::CodeCommit::Repository': 'RepositoryName',
-        'AWS::ECR::Repository': 'RepositoryName', 'AWS::CodePipeline::Pipeline': 'Name', 'AWS::Route53::HostedZone': 'Name' };
+        'AWS::ECR::Repository': 'RepositoryName', 'AWS::CodePipeline::Pipeline': 'Name', 'AWS::Route53::HostedZone': 'Name',
+        'AWS::IAM::Role': 'RoleName', 'AWS::IAM::ManagedPolicy': 'ManagedPolicyName' };
       const property = nameKey[old.Type];
       if (current.Type !== old.Type || property && !isDeepStrictEqual(old.Properties?.[property], current.Properties?.[property])) {
         throw new Error(`retained resource identity changed: ${id}; explicit migration is required, never orphan and recreate`);

@@ -9,6 +9,7 @@ import { projectStackName } from '../management/org-forge-project-stack.js';
 import { DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, MEMBER_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
 import { activeRepositoryProjects, APP_REPOS_STACK, CENTRAL_STACK, shouldProvisionCentralZone } from './target-selection.js';
 import { deploymentTargetSchema, type DeploymentTarget } from './deployment-target.js';
+import { deliveryNames } from '../project-delivery/names.js';
 export type { DeploymentTarget } from './deployment-target.js';
 
 export interface DeploymentManifest {
@@ -29,7 +30,12 @@ export function desiredMemberTargets(input: { config: OrganizationConfig; genera
   const { orgInfra, source, dns } = generated.accountIds;
   const region = config.homeRegion;
   const targets = [target('member', orgInfra, region, 'OrganizationSourceStack', 'source'),
-    target('member', orgInfra, region, 'OrganizationPipelineStack', 'pipeline')];
+    target('member', orgInfra, region, 'OrganizationPipelineStack', 'pipeline'),
+    target('member', source, region, 'OrgForgeSourcePlatformStack', 'source-platform')];
+  const installationId = `org-forge:${generated.managementAccountId}:${generated.organizationId}`;
+  for (const project of config.projects.filter((p) => p.repository !== false && p.delivery.enabled)) {
+    targets.push(target('member', source, region, deliveryNames(installationId, project.key).foundationStackName, 'project-foundation', project.key));
+  }
   if (config.identity.enabled) targets.push(
     target('member', orgInfra, region, DELEGATED_ACCESS_STACK, 'identity-resources'),
     target('member', orgInfra, region, MEMBER_ASSIGNMENTS_STACK, 'assignments'),

@@ -44,11 +44,12 @@ test('stack names are deterministic', () => {
 
 test('wave1 covers access and repositories but not external application delivery', () => {
   const wave1 = buildWave1Targets({ config, generated: generated() });
-  expect(wave1.map((t) => t.stackName)).toEqual([
+  expect(wave1.filter((t) => !/^OfP[a-f0-9]{12}-Foundation$/.test(t.stackName) && t.stackName !== 'OrgForgeSourcePlatformStack').map((t) => t.stackName)).toEqual([
     'OrgForgeAccessStack',
     'AppReposStack',
   ]);
-  expect(wave1[0]).toMatchObject({ accountId: '222222222222', region: 'us-west-2' });
+  expect(wave1.find((t) => t.stackName === 'OrgForgeAccessStack')).toMatchObject({ accountId: '222222222222', region: 'us-west-2' });
+  expect(wave1.find((t) => t.stackName.endsWith('-Foundation'))).toMatchObject({ accountId: '333333333333', region: 'us-west-2' });
 });
 
 test('wave1 skips central by default', () => {

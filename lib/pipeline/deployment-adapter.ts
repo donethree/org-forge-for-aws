@@ -49,7 +49,8 @@ export function createDeploymentAdapter(input: {
         async createChangeSet(params) { return cfn.send(new CreateChangeSetCommand(params as never)); },
         async executeChangeSet(params) { return cfn.send(new ExecuteChangeSetCommand(params as never)); },
         async waitFor(state, params) { return wait(cfn, state, params); },
-      }, { stackName: target.stackName, templateBody: JSON.stringify(template), tags: { 'org-forge:installation': input.installationId } });
+      }, { stackName: target.stackName, templateBody: JSON.stringify(template), tags: { 'org-forge:installation': input.installationId,
+        ...(target.projectKey ? { 'org-forge:project': target.projectKey } : {}) } });
     },
     async deleteTarget(raw) {
       const t = assignmentOnly(raw); const { cfn } = await clients(t);

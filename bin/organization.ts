@@ -25,7 +25,7 @@ const targets = deployment?.targets ?? (discovered ? desiredMemberTargets({ conf
 
 new OrgForgeBootstrapStack(app, 'OrgForgeBootstrapStack', { config: resolved.input, rootId, terminationProtection: true });
 if (scope === 'all' && !bootstrapOnly) composeMemberStacks(app, { config: resolved.input, generated: discovered!, targets,
-  active: liveContext?.active, installationId: liveContext?.inventory.manifest.installation.installationId,
+  active: liveContext?.active, installationId: liveContext?.inventory.manifest.installation.installationId, context: liveContext,
 });
 new OrgForgeBillingStack(app, 'OrgForgeBillingStack', { alertEmails: resolved.input.billing.alertEmails,
   thresholdsUsd: resolved.input.billing.monthlyThresholdsUsd });
