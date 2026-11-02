@@ -274,8 +274,9 @@ async function main(): Promise<BootstrapOutcome> {
         if (!root) throw new Error('bootstrap root inventory vanished: recovery required'); return root;
       }, async deploy(template) { await deployTemplate(cfn, { stackName: ROOT_INVENTORY_STACK, templateBody: JSON.stringify(template) }); } }, expected, next);
     },
-    async seedSource() { await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(), remoteUrl: repoUrl,
-      sourceChain: memberChain(ids.accountIds.orgInfra, region), expectedSourceFingerprint }); },
+    async seedSource(repository) { await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(),
+      remoteUrl: `https://git-codecommit.${repository.region}.amazonaws.com/v1/repos/${repository.repositoryName}`,
+      trackingBranch: repository.branch, sourceChain: memberChain(repository.accountId, repository.region), expectedSourceFingerprint }); },
   }, { config, identityCenter: discovered.identityCenter });
 
   const deployRoleArn = `arn:aws:iam::${ids.accountIds.orgInfra}:role/OrgForgeDeployBuildRole`;

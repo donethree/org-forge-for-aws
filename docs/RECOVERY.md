@@ -35,6 +35,14 @@ DeleteStack permission is added.
 
 ## Deployment trust after an interrupted bootstrap
 
+Organization source and its self-updating pipeline are both in org-infra. The
+native foundation executor creates the pipeline only during explicit bootstrap;
+after installation, CDK self-mutation is its sole update owner. Rerunning bootstrap
+does not roll a healthy self-mutated pipeline back to a generated blueprint.
+Steady reconciliation checks installed source/pipeline ownership and status before
+topology writes. Missing owned stacks, unfinished bootstrap intent or foreign
+coordinates need recovery, not a compatibility creation fallback.
+
 Initial creation uses management bootstrap trust. The explicit final handoff narrows admission to the native org-infra account and the exact `OrgForgeDeployBuildRole` ARN. Subsequent root updates preserve that trust even if delegation, source deployment, Git seeding or pipeline deployment later fails. Handoff reads the live template, not a stale `cdk.out`, and reports `narrowed` or `unchanged`.
 
 Serialize manual commands with pipeline runs. A changed template fingerprint, unexpected role/trust document or non-terminal stack status requires inspection before retrying. Do not restore broad root trust or delete inventory stacks to bypass these guards; use authorized management recovery credentials to inspect stack events and the recorded installation.

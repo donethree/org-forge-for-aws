@@ -50,7 +50,8 @@ export async function verifyDeployment(deps: ReadinessDeps, manifest: Deployment
   }
   return { ok: !checks.some((c) => c.status === 'failed'), layer: 'deployed-structure', checks, unverified: [
     'Real source-event delivery requires a separately authorized acceptance test.',
-    'Cross-account KMS artifact transfer requires a separately authorized acceptance test.',
+    'Organization pipeline self-mutation and KMS-encrypted artifact consumption require a separately authorized acceptance test.',
+    'Project pipeline initialization is not yet integrated; project delivery is unverified.',
     'Actual project deployment requires a separately authorized acceptance test.',
     'Runtime ECR push/pull authorization requires a separately authorized acceptance test.',
   ] };

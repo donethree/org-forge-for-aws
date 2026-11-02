@@ -18,6 +18,7 @@ import { buildDeploymentManifest, type DeploymentManifest } from './deployment-m
 import { applyDeploymentManifest, type DeploymentApplyDeps } from './apply-deployment.js';
 import { synthesizeMemberTemplates, synthesizeManagementAssignments } from './member-composition.js';
 import type { ReadinessResult } from './readiness.js';
+import { verifyManifestStacks } from './verify.js';
 export { applyDeploymentManifest, type DeploymentApplyDeps } from './apply-deployment.js';
 
 export interface Phase2TopologyStack { stackName: string; templateBody: string }
@@ -77,6 +78,18 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   const initialContext = contextOf(initial, input.previous?.identityCenter ?? { instanceArn: '', identityStoreId: '' });
   const preflight = await deps.preflight(config);
   if (!preflight.ok) throw new Error(`preflight failed: ${preflight.failures.join('; ')} (no changes were made)`);
+  // This reconciler runs from an installed control plane. Detect lost/foreign
+  // source or pipeline ownership before changing account topology or policy.
+  const control = buildDeploymentManifest({ config, context: initialContext, previous: initial.manifest.targets ?? [] });
+  control.targets = control.targets.filter((t) => ['OrganizationSourceStack', 'OrganizationPipelineStack'].includes(t.stackName));
+  for (const target of control.targets) {
+    const recorded = initial.manifest.targets?.find((t) => t.key === target.key);
+    if (!recorded || recorded.updateOwner !== target.updateOwner || initial.manifest.targetStates?.[target.key]?.state !== 'owned') {
+      throw new Error(`control-plane native ownership is not installed for ${target.key}: inspect bootstrap intent before reconciliation`);
+    }
+  }
+  const presence = await verifyManifestStacks(deps.deployment, control);
+  if (!presence.ok) throw new Error(`control-plane native preflight failed: ${presence.failures.join('; ')}`);
   if (input.adoptedPolicyId) {
     if (!deps.describePolicy || !deps.attachmentOps) throw new Error('adopted policy wiring incomplete');
     verifyAdoptedContent(await deps.describePolicy(input.adoptedPolicyId));

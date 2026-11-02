@@ -9,7 +9,9 @@ import { buildDeploymentManifest, type DeploymentTarget } from '../pipeline/depl
 import { synthesizeMemberTemplates } from '../pipeline/member-composition.js';
 
 /** The bootstrap control plane uses the same journal as subsequent CODE_ZIP runs. */
-export async function applyBootstrapTargets(deps: DeploymentApplyDeps & { seedSource(): Promise<void> },
+export async function applyBootstrapTargets(deps: DeploymentApplyDeps & {
+  seedSource(repository: { accountId: string; region: string; repositoryName: 'organization'; branch: 'main' }): Promise<void>;
+},
   input: { config: OrganizationConfig; identityCenter: GeneratedConfig['identityCenter'] }): Promise<LiveContext> {
   const context = async (): Promise<LiveContext> => {
     const inventory = await deps.loadInventory();
@@ -29,7 +31,7 @@ export async function applyBootstrapTargets(deps: DeploymentApplyDeps & { seedSo
   };
   await apply((t) => t.kind === 'bootstrap' && homeAccounts.has(t.accountId) && t.region === input.config.homeRegion || t.stackName === ROOT_INVENTORY_STACK);
   await apply((t) => t.kind === 'member' && t.stackName === 'OrganizationSourceStack');
-  await deps.seedSource();
+  await deps.seedSource({ accountId: initial.generated.accountIds.orgInfra, region: input.config.homeRegion, repositoryName: 'organization', branch: 'main' });
   await apply((t) => t.kind === 'member' && t.stackName === 'OrganizationPipelineStack');
   return context();
 }
