@@ -10,7 +10,7 @@ import { inventorySnapshots } from './fixtures/inventory.js';
 
 const installationId = 'org-forge:111111111111:o-example';
 function target(kind: DeploymentTarget['kind'], accountId: string, stackName: string, purpose: DeploymentTarget['purpose']): DeploymentTarget {
-  return { key: `${kind}/${accountId}/us-west-2/${stackName}`, kind, accountId, region: 'us-west-2', stackName, purpose, action: 'deploy' };
+  return { key: `${kind}/${accountId}/us-west-2/${stackName}`, kind, accountId, region: 'us-west-2', stackName, purpose, action: 'deploy', updateOwner: 'foundation' };
 }
 const targets = [
   target('management', '111111111111', 'OrgForgeAccessOwnershipStack', 'identity-resources'),

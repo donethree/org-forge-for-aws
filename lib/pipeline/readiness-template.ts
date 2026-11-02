@@ -56,7 +56,6 @@ export function verifyNativeContracts(target: DeploymentTarget, native: OwnedSta
   }
   if (target.kind !== 'member') return;
   const props = (r: any) => resolveNativeValue(r.Properties ?? {}, target, native);
-  const infra = manifest.targets.find((t) => t.stackName === 'OrganizationPipelineStack' && t.kind === 'member');
   for (const resource of resources) {
     if (resource.Type === 'AWS::CodeBuild::Project') {
       const p = resource.Properties as any;
@@ -65,28 +64,32 @@ export function verifyNativeContracts(target: DeploymentTarget, native: OwnedSta
     if (resource.Type === 'AWS::CodePipeline::Pipeline') {
       const p = props(resource); const source = p.Stages?.find((s: any) => s.Name === 'Source')?.Actions;
       if (!Array.isArray(source) || source.length !== 1 || source[0].ActionTypeId?.Provider !== 'CodeCommit' ||
-          source[0].Configuration?.BranchName !== 'main' || source[0].Configuration?.PollForSourceChanges !== 'false' ||
-          canonicalJson(source[0].OutputArtifacts) !== canonicalJson([{ Name: 'SourceOutput' }])) throw new Error('pipeline source revision/artifact wiring is invalid');
-      const sourceTarget = manifest.targets.find((t) => t.stackName === 'SourceInfrastructureStack' && t.kind === 'member');
+          source[0].Configuration?.BranchName !== 'main' || ![false, 'false'].includes(source[0].Configuration?.PollForSourceChanges) ||
+          source[0].OutputArtifacts?.length !== 1 || !source[0].OutputArtifacts[0].Name) throw new Error('pipeline source revision/artifact wiring is invalid');
+      const sourceTarget = manifest.targets.find((t) => t.stackName === 'OrganizationSourceStack' && t.kind === 'member');
       const sourceNative = sourceTarget && snapshots.get(sourceTarget.key);
-      const readRoleName = 'OrgForgeGitReadRole';
-      if (!sourceTarget || !sourceNative || source[0].RoleArn !== `arn:aws:iam::${sourceTarget.accountId}:role/${readRoleName}` ||
-          !Object.values(sourceNative.template.Resources).some((r) => r.Type === 'AWS::IAM::Role' && r.Properties?.RoleName === readRoleName) ||
-          !Object.values(sourceNative.template.Resources).some((r) => r.Type === 'AWS::CodeCommit::Repository' && r.Properties?.RepositoryName === source[0].Configuration.RepositoryName)) throw new Error('pipeline source is not its manifest-owned repository/read role');
+      const ownedRoles = resources.filter((r) => r.Type === 'AWS::IAM::Role').map((r) => `arn:aws:iam::${target.accountId}:role/${props(r).RoleName}`);
+      if (!sourceTarget || !sourceNative || sourceTarget.accountId !== target.accountId || sourceTarget.region !== target.region ||
+          source[0].RoleArn && !ownedRoles.includes(source[0].RoleArn) ||
+          !Object.values(sourceNative.template.Resources).some((r) => r.Type === 'AWS::CodeCommit::Repository' && r.Properties?.RepositoryName === source[0].Configuration.RepositoryName)) throw new Error('pipeline source is not its colocated manifest-owned repository/role');
       const builds = p.Stages.flatMap((s: any) => s.Actions).filter((a: any) => a.ActionTypeId?.Provider === 'CodeBuild');
-      if (!builds.length || builds.some((a: any) => canonicalJson(a.InputArtifacts) !== canonicalJson([{ Name: 'SourceOutput' }]))) throw new Error('pipeline builds do not consume the current SourceOutput artifact');
+      const available = new Set<string>();
+      for (const stage of p.Stages) for (const action of [...stage.Actions].sort((a: any, b: any) => (a.RunOrder ?? 1) - (b.RunOrder ?? 1))) {
+        if ((action.InputArtifacts ?? []).some((a: any) => !available.has(a.Name))) throw new Error('pipeline input does not come from its current source/synth artifact graph');
+        for (const artifact of action.OutputArtifacts ?? []) { if (available.has(artifact.Name)) throw new Error('duplicate pipeline output artifact'); available.add(artifact.Name); }
+      }
+      if (!builds.length || builds.some((a: any) => !a.InputArtifacts?.length) || !builds.some((a: any) => /SelfMutat/i.test(a.Name))) throw new Error('pipeline lacks source-backed self-mutation builds');
+      const synth = builds.find((a: any) => a.Name === 'Synth');
+      const reconcile = builds.find((a: any) => a.Name === 'Reconcile');
+      const mutation = builds.find((a: any) => /SelfMutat/i.test(a.Name));
+      if (!synth || !reconcile || !mutation || synth.OutputArtifacts?.length !== 1 ||
+          canonicalJson(synth.InputArtifacts) !== canonicalJson(source[0].OutputArtifacts) ||
+          canonicalJson(reconcile.InputArtifacts) !== canonicalJson(source[0].OutputArtifacts) ||
+          canonicalJson(mutation.InputArtifacts) !== canonicalJson(synth.OutputArtifacts)) throw new Error('synth/reconciliation must consume the original revision and self-mutation its synthesized assembly');
       const buildNames = Object.entries(native.template.Resources).filter(([, r]) => r.Type === 'AWS::CodeBuild::Project').map(([id]) => native.physicalIds[id]);
       if (builds.some((a: any) => !buildNames.includes(a.Configuration?.ProjectName))) throw new Error('pipeline references a build project outside its native ownership');
       const expectedRole = 'OrgForgePipelineRole';
       if (p.RoleArn !== `arn:aws:iam::${target.accountId}:role/${expectedRole}` || !resources.some((r) => r.Type === 'AWS::IAM::Role' && r.Properties?.RoleName === expectedRole)) throw new Error('pipeline execution role is outside its manifest ownership');
-      if (target.action === 'deploy') {
-        const role = Object.values(sourceNative.template.Resources).find((r) => r.Type === 'AWS::IAM::Role' && r.Properties?.RoleName === readRoleName)!;
-        const policy = resolveNativeValue(role.Properties?.AssumeRolePolicyDocument, sourceTarget, sourceNative);
-        const list = (value: any) => Array.isArray(value) ? value : [value];
-        const allows = list(policy?.Statement).filter((s) => s?.Effect === 'Allow');
-        if (allows.length !== 1 || canonicalJson(list(allows[0].Principal?.AWS)) !== canonicalJson([`arn:aws:iam::${target.accountId}:root`]) ||
-            canonicalJson(list(allows[0].Condition?.StringEquals?.['aws:PrincipalArn'])) !== canonicalJson([p.RoleArn])) throw new Error('source read-role trust lacks the exact owning pipeline principal fence');
-      }
       const bucket = p.ArtifactStore?.Location; const keyArn = p.ArtifactStore?.EncryptionKey?.Id;
       if (p.ArtifactStore?.Type !== 'S3' || p.ArtifactStore?.EncryptionKey?.Type !== 'KMS' || !String(keyArn).startsWith(`arn:aws:kms:${target.region}:${target.accountId}:key/`) ||
           !resources.some((r) => r.Type === 'AWS::KMS::Alias' && props(r).AliasName === `alias/${bucket}` && (props(r).TargetKeyId === keyArn || String(keyArn).endsWith('/' + props(r).TargetKeyId)))) throw new Error('pipeline artifact store must use its owned key ARN and matching bucket alias');
@@ -96,9 +99,8 @@ export function verifyNativeContracts(target: DeploymentTarget, native: OwnedSta
       const p = props(resource); const destinations = p.Targets ?? [];
       if (!destinations.length) throw new Error('event forwarding/receiving rule has no target');
       for (const destination of destinations) {
-        const bus = infra && `arn:aws:events:${infra.region}:${infra.accountId}:event-bus/org-forge-org-bus`;
         const pipelineArns = resources.filter((r) => r.Type === 'AWS::CodePipeline::Pipeline').map((r) => `arn:aws:codepipeline:${target.region}:${target.accountId}:${props(r).Name}`);
-        if (target.purpose === 'source' ? destination.Arn !== bus : !pipelineArns.includes(destination.Arn)) throw new Error('event forwarding/receiving target disagrees with manifest coordinates');
+        if (p.EventBusName && p.EventBusName !== 'default' || !pipelineArns.includes(destination.Arn)) throw new Error('local source event target disagrees with manifest coordinates');
       }
     }
   }

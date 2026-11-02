@@ -1,14 +1,14 @@
 # F[ORG]E — Architecture
 
 **Redesign in progress — no real AWS use approved.** Removal of generated
-application delivery precedes organization-source relocation, project-isolated
-bootstraps and initialization. The latter integrations are not yet complete.
+application delivery and organization-source relocation are implemented;
+project-isolated bootstraps and initialization are not yet complete.
 
 ## Account map
 
 - **Management**: native toolkit/asset-free accounts/OUs, policies, budgets and
   management-owned permission set resources; no workload stores or pipelines.
-- **org-infra**: organization GitOps pipeline and artifacts, delegated Identity
+- **org-infra**: organization repository, self-updating GitOps pipeline and artifacts, delegated Identity
   Center resources and foundation reconciliation.
 - **source**: application repositories; each external project will own its
   delivery pipeline, local source triggers, jobs and artifacts alongside them.
@@ -18,8 +18,14 @@ bootstraps and initialization. The latter integrations are not yet complete.
 - **Project accounts**: newly provisioned beta/prod/named sandbox accounts. The
   platform creates regional bootstrap/access foundations; projects own workloads.
 
-The organization repository still uses the old source wiring in this intermediate
-phase; it moves beside its pipeline in org-infra during the control-plane cutover.
+The organization repository and its local source trigger live beside its pipeline
+in org-infra; there is no cross-account organization Git role or forwarding bus.
+CDK Pipelines synthesizes only the organization pipeline, self-mutates, then gates
+native foundation reconciliation on approval. Reconciliation consumes the original
+source revision, assumes only the bound management deployment role, and does not
+deploy a management CDK stage or use a management toolkit. Bootstrap creates the
+pipeline once; steady foundation reconciliation inspects/preserves its native
+template rather than competing with self-mutation as an update owner.
 No centralized images account, AMI journal or application ECR-sharing layer remains.
 
 ## Native authority and retained safety

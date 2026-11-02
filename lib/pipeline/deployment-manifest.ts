@@ -20,7 +20,7 @@ export interface DeploymentManifest {
 function target(kind: DeploymentTarget['kind'], accountId: string, region: string, stackName: string,
   purpose: DeploymentTarget['purpose'], projectKey?: string): DeploymentTarget {
   return deploymentTargetSchema.parse({ key: `${kind}/${accountId}/${region}/${stackName}`, kind, accountId, region, stackName,
-    action: 'deploy', purpose, ...(projectKey ? { projectKey } : {}) });
+    action: 'deploy', purpose, updateOwner: purpose === 'pipeline' ? 'cdk-self-mutation' : 'foundation', ...(projectKey ? { projectKey } : {}) });
 }
 
 /** Shared active selection for composer, deployment and later readiness checks. */
@@ -28,7 +28,7 @@ export function desiredMemberTargets(input: { config: OrganizationConfig; genera
   const { config, generated } = input;
   const { orgInfra, source, dns } = generated.accountIds;
   const region = config.homeRegion;
-  const targets = [target('member', source, region, 'SourceInfrastructureStack', 'source'),
+  const targets = [target('member', orgInfra, region, 'OrganizationSourceStack', 'source'),
     target('member', orgInfra, region, 'OrganizationPipelineStack', 'pipeline')];
   if (config.identity.enabled) targets.push(
     target('member', orgInfra, region, DELEGATED_ACCESS_STACK, 'identity-resources'),

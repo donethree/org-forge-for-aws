@@ -46,11 +46,11 @@ test('prior inactive targets get explicit lifecycle actions rather than disappea
   const f = fixture({ repository: false });
   const previous: DeploymentTarget[] = [
     { key: 'management/111111111111/us-west-2/OrgForgeAccessAssignmentsStack', kind: 'management', accountId: '111111111111', region: 'us-west-2',
-      stackName: 'OrgForgeAccessAssignmentsStack', action: 'deploy', purpose: 'assignments' },
+      stackName: 'OrgForgeAccessAssignmentsStack', action: 'deploy', purpose: 'assignments', updateOwner: 'foundation' },
     { key: 'member/222222222222/us-west-2/OrgForgeAccessStack', kind: 'member', accountId: '222222222222', region: 'us-west-2',
-      stackName: 'OrgForgeAccessStack', action: 'deploy', purpose: 'identity-resources' },
+      stackName: 'OrgForgeAccessStack', action: 'deploy', purpose: 'identity-resources', updateOwner: 'foundation' },
     { key: 'member/333333333333/us-west-2/AppReposStack', kind: 'member', accountId: '333333333333', region: 'us-west-2',
-      stackName: 'AppReposStack', action: 'deploy', purpose: 'source' },
+      stackName: 'AppReposStack', action: 'deploy', purpose: 'source', updateOwner: 'foundation' },
   ];
   const manifest = buildDeploymentManifest({ ...f, previous });
   expect(manifest.identityWork).toBe('cleanup');

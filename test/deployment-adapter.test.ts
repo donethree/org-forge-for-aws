@@ -10,7 +10,7 @@ import type { CfnTemplate } from '../lib/inventory/types.js';
 const installationId = 'org-forge:111111111111:o-example';
 function target(accountId: string, region = 'us-west-2', stackName = 'OrgForgeAccessMemberAssignmentsStack', purpose: DeploymentTarget['purpose'] = 'assignments'): DeploymentTarget {
   const kind = accountId === '111111111111' ? 'management' : 'member';
-  return { key: `${kind}/${accountId}/${region}/${stackName}`, kind, accountId, region, stackName, purpose, action: 'deploy' };
+  return { key: `${kind}/${accountId}/${region}/${stackName}`, kind, accountId, region, stackName, purpose, action: 'deploy', updateOwner: 'foundation' };
 }
 function fixture() {
   const calls: { account: string; region: string; name: string; input: any }[] = [];

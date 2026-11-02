@@ -10,7 +10,7 @@ export interface MemberDeployTarget { name: string; accountId: string; region: s
 /** Resource wave; assignment-only stages run after these native resources. */
 export function buildWave1Targets(input: { config: OrganizationConfig; generated: GeneratedConfig }): MemberDeployTarget[] {
   return desiredMemberTargets(input).filter((t) => t.purpose !== 'assignments' &&
-    !['SourceInfrastructureStack', 'OrganizationPipelineStack'].includes(t.stackName)).map((t) => ({
+    !['OrganizationSourceStack', 'OrganizationPipelineStack'].includes(t.stackName)).map((t) => ({
     name: t.stackName === ACCESS_STACK ? 'access' : t.stackName === CENTRAL_STACK ? 'dns-central'
       : t.stackName === APP_REPOS_STACK ? 'app-repos' : t.stackName,
     accountId: t.accountId, region: t.region, stackName: t.stackName,

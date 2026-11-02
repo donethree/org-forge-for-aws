@@ -124,7 +124,7 @@ test('identity work derives cleanup from native history, never from stale genera
   inventory.manifest.targets = [];
   expect(identityWorkFromInventory(config, inventory)).toBe('none');
   inventory.manifest.targets = [{ key: 'management/111111111111/us-west-2/OrgForgeAccessAssignmentsStack', kind: 'management',
-    accountId: '111111111111', region: 'us-west-2', stackName: 'OrgForgeAccessAssignmentsStack', action: 'delete', purpose: 'assignments' }];
+    accountId: '111111111111', region: 'us-west-2', stackName: 'OrgForgeAccessAssignmentsStack', action: 'delete', purpose: 'assignments', updateOwner: 'foundation' }];
   expect(identityWorkFromInventory(config, inventory)).toBe('cleanup');
   expect(identityWorkFromInventory(validateOrganizationConfig(example), inventory)).toBe('manage');
 });

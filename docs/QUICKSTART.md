@@ -1,8 +1,9 @@
 # F[ORG]E — Quickstart — first install and first project
 
 **Redesign implementation is in progress; real AWS use is not approved.** Scoped
-project foundations/initialization and the organization pipeline cutover are not
-complete. These are operator instructions, not live acceptance results.
+project foundations/initialization are not complete. Organization source and its
+self-updating pipeline now live together in org-infra. These are operator
+instructions, not live acceptance results.
 
 ## 1. Instantiate and configure
 
@@ -81,7 +82,8 @@ can assume that new account's OrganizationAccountAccessRole. Enroll users/group
 memberships after the pipeline creates the supported groups. Identity-disabled
 installs still need authorized human approval. `control-plane-installed` means the
 initial organization pipeline succeeded, not human enrollment or application
-acceptance. Bootstrap seeds the exact committed HEAD to remote refs/heads/main
+acceptance. Bootstrap seeds the org-infra organization repository with the exact
+committed HEAD to remote refs/heads/main
 without force; current seeding uses scoped member-session Git helpers. Native
 failed/nonterminal/conflicting ownership requires inspection, not blind retries.
 

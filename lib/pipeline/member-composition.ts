@@ -14,7 +14,7 @@ import { MGMT_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
 import { managementSynthesizer } from '../management/management-synthesizer.js';
 import { CentralDomainStack } from '../dns/central-domain-stack.js';
 import { AppReposStack } from '../source/app-repos-stack.js';
-import { SourceInfrastructureStack } from '../source/source-infrastructure-stack.js';
+import { OrganizationSourceStack } from '../infrastructure/organization-source-stack.js';
 import { OrganizationPipelineStack, organizationArtifactBucketName } from '../infrastructure/organization-pipeline-stack.js';
 import { MemberBaselineStack } from '../members/member-baseline-stack.js';
 import { platformToolkitSpec } from '../bootstrap/platform-toolkit.js';
@@ -28,19 +28,15 @@ export function composeMemberStacks(app: App, input: { config: OrganizationConfi
     throw new Error('member/pipeline synthesis requires complete discovered management, org-infra and source account IDs');
   }
   const selected = (name: string) => targets ? targets.some((t) => t.kind === 'member' && t.action === 'deploy' && t.stackName === name)
-    : ['SourceInfrastructureStack', 'OrganizationPipelineStack'].includes(name);
+    : ['OrganizationSourceStack', 'OrganizationPipelineStack'].includes(name);
   const infra = generated.accountIds.orgInfra; const source = generated.accountIds.source;
   const region = config.homeRegion; const bucket = organizationArtifactBucketName(config.organizationName);
-  const bus = `arn:aws:events:${region}:${infra}:event-bus/org-forge-org-bus`;
+  const binding = { version: 1 as const, installationId: input.installationId ?? `org-forge:${generated.managementAccountId}:${generated.organizationId}`,
+    managementAccountId: generated.managementAccountId, orgInfraAccountId: infra, homeRegion: region, repositoryName: 'organization' as const };
   const stacks: Stack[] = [];
-  if (selected('SourceInfrastructureStack')) stacks.push(new SourceInfrastructureStack(app, 'SourceInfrastructureStack', {
-    organizationName: config.organizationName, orgInfraEventBusArn: bus, orgInfraAccountId: infra,
-    artifactBucketArn: `arn:aws:s3:::${bucket}`, orgInfraRegion: region,
-  }));
+  if (selected('OrganizationSourceStack')) stacks.push(new OrganizationSourceStack(app, 'OrganizationSourceStack', { binding }));
   if (selected('OrganizationPipelineStack')) stacks.push(new OrganizationPipelineStack(app, 'OrganizationPipelineStack', {
-    gitReadRoleArn: `arn:aws:iam::${source}:role/OrgForgeGitReadRole`, repositoryArn: `arn:aws:codecommit:${region}:${source}:organization`,
-    sourceAccountId: source, managementAccountId: generated.managementAccountId, organizationName: config.organizationName,
-    artifactBucketName: bucket, busName: 'org-forge-org-bus',
+    binding, organizationName: config.organizationName, artifactBucketName: bucket,
   }));
   if (input.bootstrapOnly) return stacks;
   if (selected(DELEGATED_ACCESS_STACK) && !input.bootstrapOnly) {

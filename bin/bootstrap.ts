@@ -275,7 +275,7 @@ async function main(): Promise<BootstrapOutcome> {
       }, async deploy(template) { await deployTemplate(cfn, { stackName: ROOT_INVENTORY_STACK, templateBody: JSON.stringify(template) }); } }, expected, next);
     },
     async seedSource() { await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(), remoteUrl: repoUrl,
-      sourceChain: memberChain(ids.accountIds.source, region), expectedSourceFingerprint }); },
+      sourceChain: memberChain(ids.accountIds.orgInfra, region), expectedSourceFingerprint }); },
   }, { config, identityCenter: discovered.identityCenter });
 
   const deployRoleArn = `arn:aws:iam::${ids.accountIds.orgInfra}:role/OrgForgeDeployBuildRole`;

@@ -3,9 +3,10 @@
 *An AWS organization/account/repository/access foundation, managed through GitOps.*
 
 **Redesign in progress — not approved for real AWS use.** Org-forge is being
-separated from external project-owned application delivery. Scoped project access,
-automatic first-pipeline installation and organization pipeline self-update are
-not yet complete. Local tests are not a deployment or security certification.
+separated from external project-owned application delivery. Scoped project access
+and automatic first-project-pipeline installation are not yet complete. The
+organization pipeline now self-updates in org-infra. Local tests are not a
+deployment or security certification.
 
 ## Responsibility boundary
 

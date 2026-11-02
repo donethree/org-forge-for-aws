@@ -10,8 +10,10 @@ import { OrgForgePoliciesStack } from '../../lib/management/org-forge-policies-s
 import { nativeContext } from './native-context.js';
 import { verifyDeployment } from '../../lib/pipeline/readiness.js';
 import type { DeploymentManifest } from '../../lib/pipeline/deployment-manifest.js';
+import { desiredMemberTargets } from '../../lib/pipeline/deployment-manifest.js';
+import { synthesizeMemberTemplates } from '../../lib/pipeline/member-composition.js';
 
-export function nativePhase2Fixture(identity = false) {
+export function nativePhase2Fixture(identity = false, controlPlaneInstalled = true) {
   const f = nativeContext(identity); const installation = f.context.inventory.manifest.installation;
   const native = new Map<string, OwnedStackSnapshot>(Object.values(f.context.inventory.stacks).map((s) => [`management/111111111111/us-west-2/${s.stackName}`, structuredClone(s)]));
   const rootKey = 'management/111111111111/us-west-2/OrgForgeBootstrapStack';
@@ -20,8 +22,7 @@ export function nativePhase2Fixture(identity = false) {
   const root = () => native.get(rootKey)!;
   const readTarget = async (t: DeploymentTarget) => structuredClone(native.get(t.key) ?? null);
   let accountNumber = 777777777777;
-  const deploy = async (t: DeploymentTarget, template: CfnTemplate) => {
-    writes.push(`deploy:${t.stackName}`);
+  const installNative = (t: DeploymentTarget, template: CfnTemplate) => {
     const old = native.get(t.key); const physicalIds = { ...old?.physicalIds };
     for (const [id, resource] of Object.entries(template.Resources)) if (!physicalIds[id]) {
       const hash = createHash('sha256').update(`${t.key}/${id}`).digest('hex');
@@ -41,6 +42,16 @@ export function nativePhase2Fixture(identity = false) {
       outputs: Object.fromEntries(Object.entries(template.Outputs ?? {}).map(([key, output]: [string, any]) => [key, resolve(output.Value)])),
       tags: { 'org-forge:installation': installation.installationId } });
   };
+  const deploy = async (t: DeploymentTarget, template: CfnTemplate) => { writes.push(`deploy:${t.stackName}`); installNative(t, template); };
+  // Phase 2 runs inside the already bootstrapped organization pipeline, not
+  // from an account-only cloud missing the very pipeline that invokes it.
+  const controlTargets = controlPlaneInstalled ? desiredMemberTargets({ config: f.config, generated: f.context.generated })
+    .filter((t) => ['OrganizationSourceStack', 'OrganizationPipelineStack'].includes(t.stackName)) : [];
+  const controlTemplates = synthesizeMemberTemplates({ config: f.config, context: f.context,
+    manifest: { installationId: installation.installationId, identityWork: 'none', targets: controlTargets } });
+  for (const t of controlTargets) installNative(t, controlTemplates[t.key]);
+  root().template = manifestTemplate(root().template, { ...f.context.inventory.manifest, targets: controlTargets,
+    targetStates: Object.fromEntries(controlTargets.map((t) => [t.key, { state: 'owned' as const }])) });
   const loadNative = async (): Promise<InventorySnapshot> => {
     const reader = { async readStack(name: string) { return structuredClone(native.get(`management/111111111111/us-west-2/${name}`) ?? null); },
       async listOwnedStackNames() { return [...native.entries()].filter(([key]) => key.startsWith('management/')).map(([, value]) => value.stackName); } };
@@ -53,7 +64,7 @@ export function nativePhase2Fixture(identity = false) {
     async persistInventory(next: InventoryManifest) { writes.push('checkpoint'); root().template = manifestTemplate(root().template, next); },
     async deployInventoryStack(input: { stackName: string; templateBody: string }) {
       await deploy({ key: `management/111111111111/us-west-2/${input.stackName}`, kind: 'management', accountId: '111111111111',
-        region: 'us-west-2', stackName: input.stackName, purpose: 'inventory', action: 'deploy' }, JSON.parse(input.templateBody));
+        region: 'us-west-2', stackName: input.stackName, purpose: 'inventory', action: 'deploy', updateOwner: 'foundation' }, JSON.parse(input.templateBody));
     },
     async preflight() { return { ok: true, failures: [] as string[], warnings: [] as string[] }; },
     async discover() { return { organizationId: installation.organizationId, rootId: 'r-example',

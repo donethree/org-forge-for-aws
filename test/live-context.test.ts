@@ -55,8 +55,10 @@ test('real offline CDK composer uses the disposable context rather than stale ch
       env: { ...process.env, ORG_FORGE_LIVE_CONTEXT: path, CDK_OUTDIR: join(dir, 'synth'), AWS_EC2_METADATA_DISABLED: 'true' },
       stdio: 'pipe', timeout: 60_000,
     });
-    const template = readFileSync(join(dir, 'synth', 'SourceInfrastructureStack.template.json'), 'utf8');
-    expect(template).toContain('222222222222:root');
+    const manifest = JSON.parse(readFileSync(join(dir, 'synth', 'manifest.json'), 'utf8'));
+    expect(manifest.artifacts.OrganizationSourceStack.environment).toBe('aws://222222222222/us-west-2');
+    const template = readFileSync(join(dir, 'synth', 'OrganizationSourceStack.template.json'), 'utf8');
+    expect(template).toContain('organization');
   } finally { rmSync(dir, { recursive: true }); }
 }, 65_000);
 

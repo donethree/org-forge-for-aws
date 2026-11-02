@@ -3,7 +3,7 @@ import { createReadinessAdapter } from '../lib/pipeline/readiness-adapter.js';
 import type { DeploymentTarget } from '../lib/pipeline/deployment-manifest.js';
 
 const installationId = 'org-forge:111111111111:o-example';
-const t: DeploymentTarget = { key: 'member/222222222222/us-west-2/OrganizationPipelineStack', kind: 'member', accountId: '222222222222', region: 'us-west-2', stackName: 'OrganizationPipelineStack', purpose: 'pipeline', action: 'deploy' };
+const t: DeploymentTarget = { key: 'member/222222222222/us-west-2/OrganizationPipelineStack', kind: 'member', accountId: '222222222222', region: 'us-west-2', stackName: 'OrganizationPipelineStack', purpose: 'pipeline', action: 'deploy', updateOwner: 'cdk-self-mutation' };
 const key = 'arn:aws:kms:us-west-2:222222222222:key/12345678-1234-1234-1234-123456789012';
 const role = 'arn:aws:iam::222222222222:role/PipelineRole';
 const buildRole = 'arn:aws:iam::222222222222:role/BuildRole';

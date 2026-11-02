@@ -42,7 +42,7 @@ function order(target: DeploymentTarget): number {
 
 /** A sequence of native per-stack transactions, never an aggregate success checkpoint. */
 export async function applyDeploymentManifest(deps: DeploymentApplyDeps, input: {
-  manifest: DeploymentManifest; freshTemplates: Record<string, CfnTemplate>; expectedRootFingerprint: string;
+  manifest: DeploymentManifest; freshTemplates: Record<string, CfnTemplate>; expectedRootFingerprint: string; allowSelfMutationBootstrap?: boolean;
 }): Promise<DeploymentManifest> {
   let live = await deps.loadInventory();
   let expectedRoot = input.expectedRootFingerprint;
@@ -58,6 +58,8 @@ export async function applyDeploymentManifest(deps: DeploymentApplyDeps, input: 
   const keys = new Set<string>();
   for (const raw of input.manifest.targets) {
     const target = deploymentTargetSchema.parse(raw);
+    const recorded = live.manifest.targets?.find((t) => t.key === target.key);
+    if (recorded && recorded.updateOwner !== target.updateOwner) throw new Error(`native update owner changed for ${target.key}: explicit migration is required`);
     if (!knownAccounts.has(target.accountId) || (target.kind === 'management') !== (target.accountId === live.manifest.installation.managementAccountId)) {
       throw new Error(`target account is not authorized by native inventory: ${target.key}`);
     }
@@ -96,6 +98,7 @@ export async function applyDeploymentManifest(deps: DeploymentApplyDeps, input: 
     const native = await deps.readTarget(target);
     if (!native) {
       if (state?.state === 'owned') throw new Error(`missing owned native target ${target.key}: recovery required`);
+      if (target.updateOwner === 'cdk-self-mutation' && !input.allowSelfMutationBootstrap) throw new Error('self-mutation pipeline creation requires explicit bootstrap; steady foundation reconciliation is not its update owner');
       if (target.action === 'preserve' || target.action === 'deactivate') {
         if (state?.state === 'pending') { abandoned.push(target); continue; }
         throw new Error(`missing prior owned target ${target.key}`);
@@ -116,9 +119,16 @@ export async function applyDeploymentManifest(deps: DeploymentApplyDeps, input: 
   const recreating = applicable.filter((t) => live.manifest.targetStates?.[t.key]?.state === 'deleting' && t.action !== 'delete');
   if (recreating.some((t) => t.action !== 'deploy')) throw new Error('a recorded assignment deletion must finish before another lifecycle action');
   const firstPass = applicable.map((t) => recreating.some((r) => r.key === t.key) ? live.manifest.targets!.find((old) => old.key === t.key)! : t);
+  const freshTemplates = { ...input.freshTemplates };
+  for (const target of applicable) if (target.updateOwner === 'cdk-self-mutation' && previous[target.key]) {
+    // A live, registered pipeline is now written only by its CDK self-mutation.
+    // Pending intent was checked against native state above; never replace it
+    // or a subsequent self-updated body with a separately generated blueprint.
+    freshTemplates[target.key] = previous[target.key].template;
+  }
   const plans = [
     ...reconcileTargets({ manifest: { ...input.manifest, targets: firstPass.filter((t) => t.purpose !== 'inventory') },
-      previousTemplates: Object.fromEntries(Object.entries(previous).map(([key, native]) => [key, native.template])), freshTemplates: input.freshTemplates }),
+      previousTemplates: Object.fromEntries(Object.entries(previous).map(([key, native]) => [key, native.template])), freshTemplates }),
     ...applicable.filter((t) => t.purpose === 'inventory').map((target) => ({ target, template: previous[target.key]?.template })),
     ...reconcileTargets({ manifest: { ...input.manifest, targets: recreating }, previousTemplates: {}, freshTemplates: input.freshTemplates }),
   ];

@@ -10,7 +10,7 @@ import { AppReposStack } from '../lib/source/app-repos-stack.js';
 function target(stackName: string, purpose: DeploymentTarget['purpose'], action: DeploymentTarget['action'] = 'deploy'): DeploymentTarget {
   const kind = stackName === 'OrgForgeAccessAssignmentsStack' ? 'management' : 'member';
   const accountId = kind === 'management' ? '111111111111' : '222222222222';
-  return { key: `${kind}/${accountId}/us-west-2/${stackName}`, kind, accountId, region: 'us-west-2', stackName, purpose, action };
+  return { key: `${kind}/${accountId}/us-west-2/${stackName}`, kind, accountId, region: 'us-west-2', stackName, purpose, action, updateOwner: 'foundation' };
 }
 function manifest(...targets: DeploymentTarget[]): DeploymentManifest {
   return { installationId: 'org-forge:111111111111:o-example', identityWork: 'none', targets };

@@ -23,11 +23,12 @@ export async function applyBootstrapTargets(deps: DeploymentApplyDeps & { seedSo
     const live = await context();
     const scoped = { ...manifest, targets: manifest.targets.filter(select) };
     await applyDeploymentManifest(deps, { manifest: scoped,
+      allowSelfMutationBootstrap: true,
       freshTemplates: synthesizeMemberTemplates({ config: input.config, context: live, manifest: scoped }),
       expectedRootFingerprint: templateFingerprint(live.inventory.stacks[ROOT_INVENTORY_STACK].template) });
   };
   await apply((t) => t.kind === 'bootstrap' && homeAccounts.has(t.accountId) && t.region === input.config.homeRegion || t.stackName === ROOT_INVENTORY_STACK);
-  await apply((t) => t.kind === 'member' && t.stackName === 'SourceInfrastructureStack');
+  await apply((t) => t.kind === 'member' && t.stackName === 'OrganizationSourceStack');
   await deps.seedSource();
   await apply((t) => t.kind === 'member' && t.stackName === 'OrganizationPipelineStack');
   return context();

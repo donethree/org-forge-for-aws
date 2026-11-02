@@ -25,7 +25,7 @@ test('successful complete native structure includes explicit unverified live acc
   expect(result.ok).toBe(true); expect(result.layer).toBe('deployed-structure');
   expect(result.unverified.join(' ')).toMatch(/event.*KMS.*project.*ECR/i);
 });
-test.each(['OrgForgeBillingStack', 'SourceInfrastructureStack', 'OrgForgeAccessMemberAssignmentsStack'])('missing %s is failed, never not-applicable', async (name) => {
+test.each(['OrgForgeBillingStack', 'OrganizationSourceStack', 'OrgForgeAccessMemberAssignmentsStack'])('missing %s is failed, never not-applicable', async (name) => {
   const d = deps(); const result = await verifyDeployment({ ...d, async readStack(t) { return t.stackName === name ? null : d.readStack(t); } }, manifest);
   expect(result.ok).toBe(false); expect(result.checks.some((c) => c.targetKey.endsWith('/' + name) && c.status === 'failed')).toBe(true);
 });
@@ -36,7 +36,7 @@ test('denied target reads and missing enabled assignment-manifest records fail c
   expect((await verifyDeployment(deps(), missing)).ok).toBe(false);
 });
 test('an expected DNS target cannot be omitted just because it has no outputs or was not found', async () => {
-  const image: DeploymentTarget = { key: 'member/444444444444/us-west-2/CentralDomainStack', kind: 'member', accountId: '444444444444', region: 'us-west-2', stackName: 'CentralDomainStack', purpose: 'dns', action: 'deploy' };
+  const image: DeploymentTarget = { key: 'member/444444444444/us-west-2/CentralDomainStack', kind: 'member', accountId: '444444444444', region: 'us-west-2', stackName: 'CentralDomainStack', purpose: 'dns', action: 'deploy', updateOwner: 'foundation' };
   const result = await verifyDeployment(deps(), { ...manifest, targets: [...manifest.targets, image] });
   expect(result.ok).toBe(false); expect(result.checks.some((c) => c.targetKey === image.key && c.status === 'failed')).toBe(true);
 });
@@ -53,17 +53,20 @@ test('silently omitted service inspection is not structural verification', async
   const result = await verifyDeployment({ ...deps(), async inspectControlPlane() { return []; } }, manifest);
   expect(result.ok).toBe(false); expect(result.checks.some((c) => /inspect|service/i.test(c.detail) && c.status === 'failed')).toBe(true);
 });
-test.each(['source-artifact', 'build-mode', 'artifact-key', 'receiving-target', 'foreign-build', 'foreign-pipeline-role', 'source-trust'])('native %s contract damage fails even if the service repeats the bad definition', async (damage) => {
+test.each(['source-artifact', 'build-mode', 'artifact-key', 'receiving-target', 'foreign-build', 'foreign-pipeline-role', 'source-repository', 'reconcile-source', 'self-source'])('native %s contract damage fails even if the service repeats the bad definition', async (damage) => {
   const d = deps();
   const result = await verifyDeployment({ ...d, async readStack(t) {
     const native = await d.readStack(t);
-    if (native && t.stackName === 'SourceInfrastructureStack' && damage === 'source-trust') {
-      for (const resource of Object.values(native.template.Resources)) if (resource.Properties?.RoleName === 'OrgForgeGitReadRole') delete (resource.Properties.AssumeRolePolicyDocument as any).Statement[0].Condition;
+    if (native && t.stackName === 'OrganizationSourceStack' && damage === 'source-repository') {
+      for (const resource of Object.values(native.template.Resources)) if (resource.Type === 'AWS::CodeCommit::Repository') resource.Properties!.RepositoryName = 'foreign';
     }
     if (native && t.stackName === 'OrganizationPipelineStack') {
       for (const resource of Object.values(native.template.Resources)) {
         const p = resource.Properties as any;
         if (resource.Type === 'AWS::CodePipeline::Pipeline') {
+          const actions = p.Stages.flatMap((s: any) => s.Actions);
+          if (damage === 'reconcile-source') actions.find((a: any) => /Reconcile/.test(a.Name)).InputArtifacts = p.Stages[1].Actions[0].OutputArtifacts;
+          if (damage === 'self-source') actions.find((a: any) => /SelfMutat/.test(a.Name)).InputArtifacts = p.Stages[0].Actions[0].OutputArtifacts;
           if (damage === 'source-artifact') p.Stages[0].Actions[0].OutputArtifacts = [{ Name: 'WrongOutput' }];
           if (damage === 'artifact-key') p.ArtifactStore.EncryptionKey.Id = 'arn:aws:kms:us-west-2:222222222222:alias/not-a-key';
           if (damage === 'foreign-build') p.Stages[1].Actions[0].Configuration.ProjectName = 'ForeignProject';

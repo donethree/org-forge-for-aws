@@ -3,13 +3,13 @@ import { applyBootstrapTargets } from '../lib/bootstrap/apply-targets.js';
 import { nativePhase2Fixture } from './fixtures/native-phase2.js';
 
 test('bootstrap journals toolkits and source before seeding, then the org pipeline, using the same native lifecycle executor', async () => {
-  const f = nativePhase2Fixture();
+  const f = nativePhase2Fixture(false, false);
   let seeds = 0;
   const context = await applyBootstrapTargets({ ...f.deps.deployment, loadInventory: f.loadNative, persistInventory: f.deps.persistInventory,
     async seedSource() {
       seeds++;
       const live = await f.loadNative();
-      expect(live.manifest.targetStates?.['member/333333333333/us-west-2/SourceInfrastructureStack']).toEqual({ state: 'owned' });
+      expect(live.manifest.targetStates?.['member/222222222222/us-west-2/OrganizationSourceStack']).toEqual({ state: 'owned' });
       expect(live.manifest.targetStates?.['bootstrap/222222222222/us-west-2/CDKToolkit']).toEqual({ state: 'owned' });
       expect(live.manifest.targetStates?.['bootstrap/333333333333/us-west-2/CDKToolkit']).toEqual({ state: 'owned' });
       expect(f.native.has('member/222222222222/us-west-2/OrganizationPipelineStack')).toBe(false);
@@ -24,7 +24,7 @@ test('bootstrap journals toolkits and source before seeding, then the org pipeli
 });
 
 test('an interrupted source apply recovers its recorded native success on a fresh bootstrap without recreating toolkits/source', async () => {
-  const f = nativePhase2Fixture();
+  const f = nativePhase2Fixture(false, false);
   let crash = true; let seeds = 0;
   const deps = { ...f.deps.deployment, loadInventory: f.loadNative, persistInventory: f.deps.persistInventory,
     async deployTarget(...args: Parameters<typeof f.deps.deployment.deployTarget>) {
@@ -38,6 +38,6 @@ test('an interrupted source apply recovers its recorded native success on a fres
   expect(seeds).toBe(0);
   await applyBootstrapTargets(deps, input);
   expect(seeds).toBe(1);
-  expect(f.writes.filter((w) => w === 'deploy:SourceInfrastructureStack')).toHaveLength(1);
+  expect(f.writes.filter((w) => w === 'deploy:OrganizationSourceStack')).toHaveLength(1);
   expect(f.writes.filter((w) => w === 'deploy:CDKToolkit')).toHaveLength(2);
 });
