@@ -23,3 +23,5 @@ export const projectDeliveryContractSchema = z.object({
 export type DeliveryToolkit = z.infer<typeof deliveryToolkitSchema>;
 export type ProjectDeliveryContract = z.infer<typeof projectDeliveryContractSchema>;
 export interface DeliveryContractTarget { installationId: string; projectKey: string; accountId: string; region: string; stackName: string }
+export interface InitializationRequest { reason: 'source-push' | 'foundation-ready'; projectKey: string; commitId?: string }
+export interface InitializationResult { status: 'awaiting-source' | 'superseded' | 'installed' | 'already-installed' | 'pipeline-started' | 'inactive'; projectKey: string; commitId?: string }
