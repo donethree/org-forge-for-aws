@@ -44,7 +44,7 @@ test('stack names are deterministic', () => {
 
 test('wave1 covers access and repositories but not external application delivery', () => {
   const wave1 = buildWave1Targets({ config, generated: generated() });
-  expect(wave1.filter((t) => !/^OfP[a-f0-9]{12}-Foundation$/.test(t.stackName) && t.stackName !== 'OrgForgeSourcePlatformStack').map((t) => t.stackName)).toEqual([
+  expect(wave1.filter((t) => !/^OfP[a-f0-9]{12}-Foundation$/.test(t.stackName)).map((t) => t.stackName)).toEqual([
     'OrgForgeAccessStack',
     'AppReposStack',
   ]);

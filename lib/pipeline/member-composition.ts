@@ -20,7 +20,6 @@ import { MemberBaselineStack } from '../members/member-baseline-stack.js';
 import { platformToolkitSpec } from '../bootstrap/platform-toolkit.js';
 import { renderToolkitTemplate } from '../bootstrap/toolkit-template.js';
 import { ProjectFoundationStack } from '../project-delivery/foundation-stack.js';
-import { SourcePlatformStack } from '../project-delivery/source-platform-stack.js';
 import { buildDeliveryContract } from '../project-delivery/contract.js';
 
 /** Used by the offline CLI and native executor; no application-state reads. */
@@ -42,8 +41,6 @@ export function composeMemberStacks(app: App, input: { config: OrganizationConfi
     binding, organizationName: config.organizationName, artifactBucketName: bucket,
   }));
   if (input.bootstrapOnly) return stacks;
-  if (selected('OrgForgeSourcePlatformStack')) stacks.push(new SourcePlatformStack(app, 'OrgForgeSourcePlatformStack', {
-    installationId: binding.installationId, env: { account: source, region } }));
   for (const target of targets?.filter((t) => t.purpose === 'project-foundation' && t.action === 'deploy') ?? []) {
     if (!input.context) throw new Error('native live context is required to synthesize a project foundation');
     const contract = buildDeliveryContract({ config, context: input.context, projectKey: target.projectKey!, state: 'pending' });

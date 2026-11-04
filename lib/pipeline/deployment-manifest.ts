@@ -30,8 +30,7 @@ export function desiredMemberTargets(input: { config: OrganizationConfig; genera
   const { orgInfra, source, dns } = generated.accountIds;
   const region = config.homeRegion;
   const targets = [target('member', orgInfra, region, 'OrganizationSourceStack', 'source'),
-    target('member', orgInfra, region, 'OrganizationPipelineStack', 'pipeline'),
-    target('member', source, region, 'OrgForgeSourcePlatformStack', 'source-platform')];
+    target('member', orgInfra, region, 'OrganizationPipelineStack', 'pipeline')];
   const installationId = `org-forge:${generated.managementAccountId}:${generated.organizationId}`;
   for (const project of config.projects.filter((p) => p.repository !== false && p.delivery.enabled)) {
     targets.push(target('member', source, region, deliveryNames(installationId, project.key).foundationStackName, 'project-foundation', project.key));
