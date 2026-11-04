@@ -43,7 +43,7 @@ export function composeMemberStacks(app: App, input: { config: OrganizationConfi
   if (input.bootstrapOnly) return stacks;
   for (const target of targets?.filter((t) => t.purpose === 'project-foundation' && t.action === 'deploy') ?? []) {
     if (!input.context) throw new Error('native live context is required to synthesize a project foundation');
-    const contract = buildDeliveryContract({ config, context: input.context, projectKey: target.projectKey!, state: 'pending' });
+    const contract = buildDeliveryContract({ config, context: input.context, projectKey: target.projectKey!, state: 'active' });
     if (contract.source.foundationStackName !== target.stackName || contract.source.accountId !== target.accountId || contract.source.homeRegion !== target.region) throw new Error('project foundation target/native contract mismatch');
     stacks.push(new ProjectFoundationStack(app, target.stackName, { contract }));
   }

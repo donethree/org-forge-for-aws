@@ -7,7 +7,6 @@ import { DELEGATED_ACCESS_STACK, MEMBER_ASSIGNMENTS_STACK } from './permission-s
 import { MANAGEMENT_PERMISSION_SET, resolveAccessAssignments } from './resolve-access.js';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { developerRepositoryStatements, permissionSetInlinePolicy } from '../project-delivery/repository-permissions.js';
-import { deliveryNames } from '../project-delivery/names.js';
 
 export function composeDelegatedAccess(scope: Construct, input: { config: OrganizationConfig; generated: GeneratedConfig }) {
   const { config, generated } = input;
@@ -15,9 +14,7 @@ export function composeDelegatedAccess(scope: Construct, input: { config: Organi
   const ownedArn = generated.identityCenter.permissionSetArns?.[MANAGEMENT_PERMISSION_SET];
   if (!ownedArn) throw new Error(`missing management-owned permission-set ARN '${MANAGEMENT_PERMISSION_SET}'`);
   const repositories = config.projects.flatMap((p) => p.repository === false ? [] : [{ arn: `arn:aws:codecommit:${config.homeRegion}:${generated.accountIds.source}:${p.repository}`, branch: p.delivery.branch }]);
-  const installationId = `org-forge:${generated.managementAccountId}:${generated.organizationId}`;
-  const pipelines = [`arn:aws:codepipeline:${config.homeRegion}:${generated.accountIds.orgInfra}:OrgForgeOrganizationPipeline`,
-    ...config.projects.filter((p) => p.repository !== false && p.delivery.enabled).map((p) => `arn:aws:codepipeline:${config.homeRegion}:${generated.accountIds.source}:${deliveryNames(installationId, p.key).pipelineName}`)];
+  const pipelines = [`arn:aws:codepipeline:${config.homeRegion}:${generated.accountIds.orgInfra}:OrgForgeOrganizationPipeline`];
   const actions = pipelines.map((p) => p + '/*/*');
   const approval = permissionSetInlinePolicy([
     new iam.PolicyStatement({ actions: ['codepipeline:GetPipeline', 'codepipeline:GetPipelineState', 'codepipeline:GetPipelineExecution', 'codepipeline:ListPipelineExecutions', 'codepipeline:ListActionExecutions'], resources: pipelines }),

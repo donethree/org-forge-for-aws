@@ -20,7 +20,6 @@ export class ProjectAuthorBridgeStack extends Stack {
     role.assumeRolePolicyDocument = trust.toJSON();
     bridge.applyRemovalPolicy(RemovalPolicy.RETAIN);
     bridge.addToPolicy(new iam.PolicyStatement({ effect: c.state === 'inactive' ? iam.Effect.DENY : iam.Effect.ALLOW,
-      actions: ['sts:AssumeRole'], resources: [`arn:aws:iam::${c.source.accountId}:role/${n.authorRoleName}`,
-        ...Object.values(c.bootstrap).flatMap((t) => [t.deployRoleArn, t.fileRoleArn, t.imageRoleArn, t.lookupRoleArn])] }));
+      actions: ['sts:AssumeRole'], resources: [`arn:aws:iam::${c.source.accountId}:role/${n.authorRoleName}`] }));
   }
 }

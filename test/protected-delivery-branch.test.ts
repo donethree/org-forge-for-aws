@@ -69,7 +69,6 @@ test('real delegated permission sets use generated inline developer/approval pol
   const assignments = resolveAccessAssignments({ config: f.config, generated: f.context.generated }).member;
   expect(assignments.filter((a) => a.group === 'ReleaseApprovers').map((a) => a.accountId).sort()).toEqual(['222222222222', '333333333333']);
   const approver = sets.find((s) => s.Properties.Name === 'ReleaseApprover').Properties.InlinePolicy.Statement;
-  expect(policyDecision(approver, 'codepipeline:PutApprovalResult', `arn:aws:codepipeline:us-west-2:333333333333:${f.contract.pipeline.name}/Release/Approve`)).toBe('allow');
   expect(policyDecision(approver, 'codepipeline:PutApprovalResult', 'arn:aws:codepipeline:us-west-2:222222222222:OrgForgeOrganizationPipeline/Foundation/ApproveFoundation')).toBe('allow');
   expect(policyDecision(approver, 'codepipeline:PutApprovalResult', 'arn:aws:codepipeline:us-west-2:333333333333:ForeignPipeline/Release/Approve')).toBe('deny');
 });

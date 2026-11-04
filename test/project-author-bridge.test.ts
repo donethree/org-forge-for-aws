@@ -19,8 +19,8 @@ test.each(['beta', 'prod'])('native %s bridge admits only its intended administr
   const statements = Object.values(t.findResources('AWS::IAM::Policy')).flatMap((p: any) => p.Properties.PolicyDocument.Statement);
   const n = deliveryNames(c.installationId, c.projectKey);
   expect(policyDecision(statements, 'sts:AssumeRole', `arn:aws:iam::333333333333:role/${n.authorRoleName}`)).toBe('allow');
-  expect(policyDecision(statements, 'sts:AssumeRole', c.bootstrap['us-west-2'].deployRoleArn)).toBe('allow');
-  expect(policyDecision(statements, 'sts:AssumeRole', deliveryFixture('other').contract.bootstrap['us-west-2'].deployRoleArn)).not.toBe('allow');
+  expect(policyDecision(statements, 'sts:AssumeRole', 'arn:aws:iam::333333333333:role/SomeForeignRole')).not.toBe('allow');
+  expect(policyDecision(statements, 'sts:AssumeRole', 'arn:aws:iam::222222222222:role/SomeForeignRole')).not.toBe('allow');
   expect(r.DeletionPolicy).toBe('Retain');
 });
 
