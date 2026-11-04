@@ -79,7 +79,7 @@ export async function commitGeneratedFile(deps: Runner, input: { workdir: string
   await at(['commit', '--only', '-m', 'chore: refresh organization.generated.ts from AWS', '--', file]);
 }
 
-/** Sanitized Git child environment; reused by the delivery initializer checkout. */
+/** Sanitized Git child environment for repository seeding runs. */
 export function sourceGitEnv(input: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env = { ...input };
   for (const key of Object.keys(env)) {
