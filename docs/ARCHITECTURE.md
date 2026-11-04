@@ -60,7 +60,9 @@ Repository creation does not depend on an enabled/discovered account. A
 application pipeline/support stacks as update/delete targets. Platform-side
 delivery fencing dissolved with the controller: project pipelines are built and
 authorized entirely by project CDK under the deploying admin's authority;
-application decommissioning remains project-owned.
+application decommissioning remains project-owned. Project pipeline approvals
+are likewise project-owned — the platform `ReleaseApprover` permission set
+approves only the organization pipeline.
 
 ## Trust and verification boundaries
 
