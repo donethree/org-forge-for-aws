@@ -47,6 +47,7 @@ test('docs cover manual steps, costs, and recovery', () => {
   expect(architecture, 'ARCHITECTURE scopes the platform toolkit to org-infra only').toMatch(/platform toolkit covers org-infra only/);
   expect(readme, 'README documents the admin-run first install').toMatch(/admin-run first install/i);
   expect(readme, 'README says the platform provisions no project toolkits').toContain('provisions no project CDK toolkits');
+  expect(readme, 'README runbook includes cross-account bootstrap trust').toContain('--trust');
   expect(recovery, 'RECOVERY covers native authority in CODE_ZIP').toMatch(/CODE_ZIP/);
   expect(recovery, 'RECOVERY treats native ownership as durable authority').toMatch(/CloudFormation[^.]*authorit/i);
   expect(architecture, 'ARCHITECTURE needs no separate application-state backend').toMatch(/no separate[^.]*backend/i);

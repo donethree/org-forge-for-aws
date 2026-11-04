@@ -107,10 +107,13 @@ there. Project code must never run with organization-management credentials.
 
 The first install is admin-run, once per project: assume the admin session in
 the source account, push the project CDK through the protected branch, run
-`npx cdk bootstrap` in the source account and each member account/region the
-pipeline targets, then `npx cdk deploy` the pipeline stack. From then on the
-project's own pipeline self-updates on every push; do not work around the
-protected-branch rules with shared-source administrator permissions.
+`npx cdk bootstrap` in the source account, then in each member account/region
+the pipeline targets run
+`npx cdk bootstrap --trust <source-account-id> --cloudformation-execution-policies arn:aws:iam::aws:policy/AdministratorAccess`
+(standard CDK Pipelines cross-account bootstrap), and finally `npx cdk deploy`
+the pipeline stack. From then on the project's own pipeline self-updates on
+every push; do not work around the protected-branch rules with shared-source
+administrator permissions.
 
 Project CDK owns application DNS. Optional `dns.createHostedZone` creates bare
 parent zones only. Retain inactive ownership and use actual ParentZoneNameservers

@@ -89,8 +89,11 @@ admin session — no platform permission grants are needed:
    `OrganizationAccountAccessRole`) in the project's source account.
 2. Clone the project repository through the author path and add the project's
    CDK app; push through the protected-branch rules.
-3. Run `npx cdk bootstrap` once in the source account and once per member
-   account/region the pipeline deploys to (standard CDK bootstrap).
+3. Run `npx cdk bootstrap` once in the source account. In each member
+   account/region the pipeline deploys to, run
+   `npx cdk bootstrap --trust <source-account-id> --cloudformation-execution-policies arn:aws:iam::aws:policy/AdministratorAccess`
+   so the source pipeline roles may deploy there (standard CDK Pipelines
+   cross-account bootstrap).
 4. Run `npx cdk deploy` for the project's pipeline stack. The project's own
    self-updating CDK pipeline takes over from the first push onward; org-forge
    never deploys project code again.

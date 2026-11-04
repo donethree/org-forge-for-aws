@@ -20,7 +20,9 @@ import { MemberBaselineStack } from '../members/member-baseline-stack.js';
 import { platformToolkitSpec } from '../bootstrap/platform-toolkit.js';
 import { renderToolkitTemplate } from '../bootstrap/toolkit-template.js';
 import { ProjectFoundationStack } from '../project-delivery/foundation-stack.js';
+import { ProjectAuthorBridgeStack } from '../project-delivery/author-bridge-stack.js';
 import { buildDeliveryContract } from '../project-delivery/contract.js';
+import type { ProjectDeliveryContract } from '../project-delivery/types.js';
 
 /** Used by the offline CLI and native executor; no application-state reads. */
 export function composeMemberStacks(app: App, input: { config: OrganizationConfig; generated: GeneratedConfig;
@@ -41,11 +43,22 @@ export function composeMemberStacks(app: App, input: { config: OrganizationConfi
     binding, organizationName: config.organizationName, artifactBucketName: bucket,
   }));
   if (input.bootstrapOnly) return stacks;
-  for (const target of targets?.filter((t) => t.purpose === 'project-foundation' && t.action === 'deploy') ?? []) {
+  const contracts = new Map<string, ProjectDeliveryContract>();
+  for (const target of targets?.filter((t) => ['project-foundation', 'author-bridge'].includes(t.purpose) && t.action === 'deploy') ?? []) {
     if (!input.context) throw new Error('native live context is required to synthesize a project foundation');
-    const contract = buildDeliveryContract({ config, context: input.context, projectKey: target.projectKey!, state: 'active' });
-    if (contract.source.foundationStackName !== target.stackName || contract.source.accountId !== target.accountId || contract.source.homeRegion !== target.region) throw new Error('project foundation target/native contract mismatch');
-    stacks.push(new ProjectFoundationStack(app, target.stackName, { contract }));
+    const projectKey = target.projectKey!;
+    const contract = contracts.get(projectKey) ?? buildDeliveryContract({ config, context: input.context, projectKey, state: 'active' });
+    contracts.set(projectKey, contract);
+    if (target.purpose === 'project-foundation') {
+      if (contract.source.foundationStackName !== target.stackName || contract.source.accountId !== target.accountId || contract.source.homeRegion !== target.region) throw new Error('project foundation target/native contract mismatch');
+      stacks.push(new ProjectFoundationStack(app, target.stackName, { contract }));
+    } else {
+      const entry = Object.entries(contract.members).find(([, m]) => m.accountId === target.accountId);
+      if (!entry?.[1].authorBridgeRoleArn) throw new Error('author bridge target has no active beta/prod contract member');
+      stacks.push(new ProjectAuthorBridgeStack(app, `${target.stackName}-${target.accountId}`, { contract, envKey: entry[0],
+        stackName: target.stackName, identityCenterEnabled: Boolean(input.context.generated.identityCenter.instanceArn),
+        env: { account: target.accountId, region: target.region } }));
+    }
   }
   if (selected(DELEGATED_ACCESS_STACK) && !input.bootstrapOnly) {
     const access = composeDelegatedAccess(app, { config, generated });
@@ -70,7 +83,8 @@ export function synthesizeMemberTemplates(input: { config: OrganizationConfig; c
       installationId: input.context.inventory.manifest.installation.installationId, orgInfraAccountId: input.context.generated.accountIds.orgInfra }));
   }
   for (const stack of stacks) {
-    const target = input.manifest.targets.find((t) => t.kind === 'member' && t.stackName === stack.stackName && t.action === 'deploy');
+    const candidates = input.manifest.targets.filter((t) => t.kind === 'member' && t.stackName === stack.stackName && t.action === 'deploy');
+    const target = candidates.find((t) => t.accountId === stack.account) ?? (candidates.length === 1 ? candidates[0] : undefined);
     if (target) result[target.key] = assembly.getStackArtifact(stack.artifactId).template as CfnTemplate;
   }
   for (const target of input.manifest.targets.filter((t) => t.kind === 'member' && t.purpose === 'baseline' && t.action === 'deploy')) {

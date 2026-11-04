@@ -34,6 +34,13 @@ export function desiredMemberTargets(input: { config: OrganizationConfig; genera
   const installationId = `org-forge:${generated.managementAccountId}:${generated.organizationId}`;
   for (const project of config.projects.filter((p) => p.repository !== false && p.delivery.enabled)) {
     targets.push(target('member', source, region, deliveryNames(installationId, project.key).foundationStackName, 'project-foundation', project.key));
+    // The scoped author path for beta/prod admins: a retained bridge role in
+    // each member account that may assume only this project's author role.
+    const members = generated.accountIds.projects?.[project.key] ?? {};
+    for (const envKey of ['beta', 'prod'] as const) {
+      const accountId = members[envKey];
+      if (accountId) targets.push(target('member', accountId, region, `${deliveryNames(installationId, project.key).stackPrefix}AuthorBridge`, 'author-bridge', project.key));
+    }
   }
   if (config.identity.enabled) targets.push(
     target('member', orgInfra, region, DELEGATED_ACCESS_STACK, 'identity-resources'),
@@ -78,7 +85,7 @@ export function buildDeploymentManifest(input: { config: OrganizationConfig; con
     const old = deploymentTargetSchema.parse(raw);
     if (selected.has(old.key)) continue;
     const action = old.purpose === 'assignments' ? 'delete'
-      : ['pipeline', 'source'].includes(old.purpose) || old.purpose === 'baseline' && old.kind === 'member' ? 'deactivate' : 'preserve';
+      : ['pipeline', 'source', 'project-foundation', 'author-bridge'].includes(old.purpose) || old.purpose === 'baseline' && old.kind === 'member' ? 'deactivate' : 'preserve';
     selected.set(old.key, { ...old, action });
   }
   const result = [...selected.values()];
