@@ -1,5 +1,17 @@
 import { expect, test } from 'vitest';
 import { CommandFailed, runCommand } from '../lib/bootstrap/run-command.js';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+test('cwd applies only to the child; the controller never changes its process working directory', async () => {
+  const parent = process.cwd(); const dir = mkdtempSync(join(tmpdir(), 'org-forge-command-cwd-'));
+  try {
+    writeFileSync(join(dir, 'input.txt'), 'private project bytes');
+    const result = await runCommand(process.execPath, ['-e', "console.log(process.cwd()); console.log(require('node:fs').readFileSync('input.txt','utf8'))"], { cwd: dir });
+    expect(result.stdout).toContain(realpathSync(dir)); expect(result.stdout).toContain('private project bytes'); expect(process.cwd()).toBe(parent);
+  } finally { rmSync(dir, { recursive: true }); }
+});
 
 test('timeout kills a child that ignores SIGTERM and reports a bounded timeout error', async () => {
   const start = Date.now();

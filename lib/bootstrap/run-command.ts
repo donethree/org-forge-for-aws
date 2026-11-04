@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 
 export interface RunCommandOpts {
+  /** Child-only working directory; the controller's process cwd is never changed. */
+  cwd?: string;
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
   maxOutputBytes?: number;
@@ -26,7 +28,7 @@ function applyRedact(text: string, redact: RegExp[] | undefined): string {
 
 /** Checked subprocess execution. Throws redacted `CommandFailed` on nonzero exit. */
 export function runCommand(cmd: string, args: string[], opts: RunCommandOpts): Promise<{ stdout: string; exitCode: number }> {
-  const { env, timeoutMs = 300_000, maxOutputBytes = 10 * 1024 * 1024, redact } = opts;
+  const { cwd, env, timeoutMs = 300_000, maxOutputBytes = 10 * 1024 * 1024, redact } = opts;
   const childEnv = env ? { ...process.env, ...env } : process.env;
   const secrets = Object.entries(childEnv).filter(([key, value]) => /AWS_ACCESS_KEY_ID|SECRET|TOKEN|PASSWORD/i.test(key) && value && value.length >= 4)
     .map(([, value]) => value!);
@@ -37,7 +39,7 @@ export function runCommand(cmd: string, args: string[], opts: RunCommandOpts): P
   return new Promise((resolve, reject) => {
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(cmd, args, { env: childEnv, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
+      child = spawn(cmd, args, { ...(cwd !== undefined ? { cwd } : {}), env: childEnv, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (error) {
       reject(new CommandFailed(safe(`spawn ${cmd} failed: ${error instanceof Error ? error.message : error}`), -1));
       return;
