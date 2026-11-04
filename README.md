@@ -3,8 +3,9 @@
 *An AWS organization/account/repository/access foundation, managed through GitOps.*
 
 **Redesign in progress — not approved for real AWS use.** Org-forge is being
-separated from external project-owned application delivery. Scoped project access
-and automatic first-project-pipeline installation are not yet complete. The
+separated from external project-owned application delivery. Scoped project
+access is provisioned automatically; each project's first pipeline install is a
+documented admin-run `cdk bootstrap` + `cdk deploy` (see below). The
 organization pipeline now self-updates in org-infra. Local tests are not a
 deployment or security certification.
 
@@ -75,9 +76,24 @@ organization pipeline succeeded, not project delivery or live acceptance.
 New projects declare stable keys, repositories (or `false` for account-only),
 explicit account names/emails and enabled beta/prod/sandbox environments. A
 repository may receive source before any workload account is ready. Delivery
-defaults to enabled on branch `main` for repositories. Org-forge no longer
-generates application pipelines; the scoped automatic initializer contract is
-forthcoming, not a manual shared-source administrator workaround.
+defaults to enabled on branch `main` for repositories. Org-forge does not
+generate application pipelines and provisions no project CDK toolkits.
+
+## Admin-run first install (per project, once)
+
+The platform stops at accounts, the protected repository and access. A beta or
+prod account admin performs the standard CDK first install from their normal
+admin session — no platform permission grants are needed:
+
+1. Assume the admin session (Identity Center `OrganizationAdmin` or
+   `OrganizationAccountAccessRole`) in the project's source account.
+2. Clone the project repository through the author path and add the project's
+   CDK app; push through the protected-branch rules.
+3. Run `npx cdk bootstrap` once in the source account and once per member
+   account/region the pipeline deploys to (standard CDK bootstrap).
+4. Run `npx cdk deploy` for the project's pipeline stack. The project's own
+   self-updating CDK pipeline takes over from the first push onward; org-forge
+   never deploys project code again.
 
 ## Native ownership, lifecycle and evidence
 

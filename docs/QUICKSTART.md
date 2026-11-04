@@ -97,14 +97,20 @@ defaults to `{ enabled: true, branch: 'main' }`.
 
 Organization CI owns OUs/accounts, repositories and access. CODE_ZIP does not need
 Git history for ownership: CloudFormation is authority. No application pipeline,
-application CDK or ECR/AMI sharing framework is generated here. The forthcoming
-scoped initializer installs external project CDK automatically; do not work
-around its unfinished integration with shared-source administrator permissions.
+application CDK or ECR/AMI sharing framework is generated here, and the platform
+provisions no project CDK toolkits.
 
 Each external project owns its standard Node/pnpm CDK app, committed lockfile,
 one self-updating pipeline, tests, approval and immutable release promotion.
 Runtime roles, image policies, application artifacts and decommissioning belong
 there. Project code must never run with organization-management credentials.
+
+The first install is admin-run, once per project: assume the admin session in
+the source account, push the project CDK through the protected branch, run
+`npx cdk bootstrap` in the source account and each member account/region the
+pipeline targets, then `npx cdk deploy` the pipeline stack. From then on the
+project's own pipeline self-updates on every push; do not work around the
+protected-branch rules with shared-source administrator permissions.
 
 Project CDK owns application DNS. Optional `dns.createHostedZone` creates bare
 parent zones only. Retain inactive ownership and use actual ParentZoneNameservers

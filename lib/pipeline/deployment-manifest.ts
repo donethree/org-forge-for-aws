@@ -63,7 +63,11 @@ export function buildDeploymentManifest(input: { config: OrganizationConfig; con
   if (config.identity.enabled) targets.push(target('management', installation.managementAccountId, config.homeRegion, MGMT_OWNERSHIP_STACK, 'identity-resources'),
     target('management', installation.managementAccountId, config.homeRegion, MGMT_ASSIGNMENTS_STACK, 'assignments'));
   for (const account of active) {
-    for (const region of account.regions) targets.push(target('bootstrap', account.accountId, region, 'CDKToolkit', 'baseline', account.projectKey));
+    // The organization pipeline's own toolkit is platform-provisioned in org-infra.
+    // Project accounts bootstrap their own CDK; the admin-run first install covers it.
+    if (account.key === 'foundation/org-infra') {
+      for (const region of account.regions) targets.push(target('bootstrap', account.accountId, region, 'CDKToolkit', 'baseline'));
+    }
     if (!['foundation/org-infra', 'foundation/source'].includes(account.key)) {
       targets.push(target('member', account.accountId, config.homeRegion, 'MemberBaselineStack', 'baseline', account.projectKey));
     }

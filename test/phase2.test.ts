@@ -12,7 +12,7 @@ test('native-only phase2 ignores source IDs, persists disposable context and app
   expect(f.writes).toContain('deploy:AppReposStack');
   expect(f.writes.some((w) => w.includes('ProjectPipeline'))).toBe(false);
   expect(f.writes).toContain('deploy:MemberBaselineStack');
-  expect([...f.native.keys()]).toContain('bootstrap/666666666666/eu-west-1/CDKToolkit');
+  expect([...f.native.keys()].some((k) => k.includes('CDKToolkit') && k.includes('666666666666'))).toBe(false);
   expect(parseLiveContext(f.persisted.at(-1)).generated.managementAccountId).toBe('111111111111');
   expect(f.writes.at(-1)).toBe('verify');
 });

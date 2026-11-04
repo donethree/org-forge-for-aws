@@ -49,10 +49,8 @@ export async function verifyDeployment(deps: ReadinessDeps, manifest: Deployment
     } catch (error) { fail('service-inspection', error instanceof Error ? error.message : String(error)); }
   }
   return { ok: !checks.some((c) => c.status === 'failed'), layer: 'deployed-structure', checks, unverified: [
-    'Real source-event delivery requires a separately authorized acceptance test.',
+    'Real source events reach the project-owned pipeline only through the admin-run first install; a separately authorized acceptance test remains outstanding.',
     'Organization pipeline self-mutation and KMS-encrypted artifact consumption require a separately authorized acceptance test.',
-    'Project pipeline initialization is not yet integrated; project delivery is unverified.',
-    'Actual project deployment requires a separately authorized acceptance test.',
-    'Runtime ECR push/pull authorization requires a separately authorized acceptance test.',
+    'The admin-run first install (cdk bootstrap and cdk deploy per project account) is documented but not live-accepted.',
   ] };
 }

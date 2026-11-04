@@ -44,7 +44,9 @@ test('docs cover manual steps, costs, and recovery', () => {
   expect(quickstart, 'QUICKSTART assigns approver actions on org-infra').toContain('Approval actions are assigned on org-infra');
   expect(architecture, 'ARCHITECTURE names management-owned permission sets').toContain('management-owned permission set');
   expect(architecture, 'ARCHITECTURE says delegated org-infra consumes owned ARNs').toMatch(/delegated[^.]*consumes (?:the )?owned|org-infra[^.]*consumes/i);
-  expect(architecture, 'ARCHITECTURE says every enabled region is bootstrapped').toMatch(/every enabled region/);
+  expect(architecture, 'ARCHITECTURE scopes the platform toolkit to org-infra only').toMatch(/platform toolkit covers org-infra only/);
+  expect(readme, 'README documents the admin-run first install').toMatch(/admin-run first install/i);
+  expect(readme, 'README says the platform provisions no project toolkits').toContain('provisions no project CDK toolkits');
   expect(recovery, 'RECOVERY covers native authority in CODE_ZIP').toMatch(/CODE_ZIP/);
   expect(recovery, 'RECOVERY treats native ownership as durable authority').toMatch(/CloudFormation[^.]*authorit/i);
   expect(architecture, 'ARCHITECTURE needs no separate application-state backend').toMatch(/no separate[^.]*backend/i);

@@ -38,8 +38,7 @@ test('fresh disabled identity has no identity work or readiness targets; billing
   expect(manifest.identityWork).toBe('none');
   expect(manifest.targets.filter((t) => t.purpose === 'identity-resources' || t.purpose === 'assignments')).toEqual([]);
   expect(manifest.targets.some((t) => t.stackName === 'OrgForgeBillingStack' && t.accountId === '111111111111')).toBe(true);
-  expect(manifest.targets.filter((t) => t.stackName === 'CDKToolkit' && t.accountId === '666666666666').map((t) => t.region).sort())
-    .toEqual(['eu-west-1', 'us-west-2']);
+  expect(manifest.targets.filter((t) => t.stackName === 'CDKToolkit').map((t) => `${t.accountId}/${t.region}`)).toEqual(['222222222222/us-west-2']);
 });
 
 test('prior inactive targets get explicit lifecycle actions rather than disappearing from authority', () => {

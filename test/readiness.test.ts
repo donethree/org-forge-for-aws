@@ -23,7 +23,9 @@ test('successful complete native structure includes explicit unverified live acc
   const result = await verifyDeployment(deps(), manifest);
   expect(result.checks.filter((c) => c.status === 'failed')).toEqual([]);
   expect(result.ok).toBe(true); expect(result.layer).toBe('deployed-structure');
-  expect(result.unverified.join(' ')).toMatch(/event.*KMS.*project.*ECR/i);
+  expect(result.unverified.join(' ')).toMatch(/first install/i);
+  expect(result.unverified.join(' ')).toMatch(/KMS/i);
+  expect(result.unverified.join(' ')).not.toMatch(/ECR/i);
 });
 test.each(['OrgForgeBillingStack', 'OrganizationSourceStack', 'OrgForgeAccessMemberAssignmentsStack'])('missing %s is failed, never not-applicable', async (name) => {
   const d = deps(); const result = await verifyDeployment({ ...d, async readStack(t) { return t.stackName === name ? null : d.readStack(t); } }, manifest);
@@ -44,8 +46,7 @@ test('identical names and regional toolkits are read once for every coordinate, 
   const read: string[] = []; const d = deps();
   const result = await verifyDeployment({ ...d, async readStack(t) { read.push(t.key); return d.readStack(t); } }, manifest);
   expect(result.ok).toBe(true);
-  expect(read).toContain('bootstrap/666666666666/us-west-2/CDKToolkit');
-  expect(read).toContain('bootstrap/666666666666/eu-west-1/CDKToolkit');
+  expect(read).toContain('bootstrap/222222222222/us-west-2/CDKToolkit');
   expect(read).toContain('member/666666666666/us-west-2/MemberBaselineStack');
   expect(read.length).toBe(new Set(read).size);
 });

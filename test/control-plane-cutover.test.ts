@@ -48,6 +48,6 @@ test('a fresh CODE_ZIP workspace reconciles from native state and never rewrites
     const manifest = (await f.loadNative()).manifest;
     expect(manifest.targets!.filter((t) => t.purpose === 'pipeline').map((t) => t.stackName)).toEqual(['OrganizationPipelineStack']);
     const verdict = await f.deps.verifyOrg({ installationId: manifest.installation.installationId, identityWork: 'none', targets: manifest.targets! });
-    expect(verdict.unverified.join(' ')).toMatch(/project.*initializ/i);
+    expect(verdict.unverified.join(' ')).toMatch(/admin-run first install/i);
   } finally { rmSync(dir, { recursive: true }); }
 });

@@ -11,14 +11,14 @@ test('bootstrap journals toolkits and source before seeding, then the org pipeli
       const live = await f.loadNative();
       expect(live.manifest.targetStates?.['member/222222222222/us-west-2/OrganizationSourceStack']).toEqual({ state: 'owned' });
       expect(live.manifest.targetStates?.['bootstrap/222222222222/us-west-2/CDKToolkit']).toEqual({ state: 'owned' });
-      expect(live.manifest.targetStates?.['bootstrap/333333333333/us-west-2/CDKToolkit']).toEqual({ state: 'owned' });
+      expect(live.manifest.targetStates?.['bootstrap/333333333333/us-west-2/CDKToolkit']).toBeUndefined();
       expect(f.native.has('member/222222222222/us-west-2/OrganizationPipelineStack')).toBe(false);
     },
   }, { config: f.config, identityCenter: f.context.generated.identityCenter });
   expect(seeds).toBe(1);
   expect(context.inventory.manifest.targetStates?.['member/222222222222/us-west-2/OrganizationPipelineStack']).toEqual({ state: 'owned' });
-  expect(context.inventory.manifest.targets).toHaveLength(5);
-  expect(f.writes.filter((w) => w === 'deploy:CDKToolkit')).toHaveLength(2);
+  expect(context.inventory.manifest.targets).toHaveLength(4);
+  expect(f.writes.filter((w) => w === 'deploy:CDKToolkit')).toHaveLength(1);
   expect(f.native.has('member/222222222222/us-west-2/OrgForgeAccessStack')).toBe(false);
   expect(f.native.has('member/222222222222/us-west-2/OrgForgeProjectPipelinePayments')).toBe(false);
 });
@@ -39,5 +39,5 @@ test('an interrupted source apply recovers its recorded native success on a fres
   await applyBootstrapTargets(deps, input);
   expect(seeds).toBe(1);
   expect(f.writes.filter((w) => w === 'deploy:OrganizationSourceStack')).toHaveLength(1);
-  expect(f.writes.filter((w) => w === 'deploy:CDKToolkit')).toHaveLength(2);
+  expect(f.writes.filter((w) => w === 'deploy:CDKToolkit')).toHaveLength(1);
 });

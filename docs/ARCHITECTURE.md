@@ -1,8 +1,9 @@
 # F[ORG]E — Architecture
 
 **Redesign in progress — no real AWS use approved.** Removal of generated
-application delivery and organization-source relocation are implemented;
-project-isolated bootstraps and initialization are not yet complete.
+application delivery and organization-source relocation are implemented; the
+first project pipeline install is an admin-run CDK bootstrap/deploy, and the
+platform provisions no project CDK toolkits.
 
 ## Account map
 
@@ -16,7 +17,8 @@ project-isolated bootstraps and initialization are not yet complete.
 - **dns**: optional retained bare parent zones (`createHostedZone`). Project CDK
   owns application zones; registrar changes remain manual.
 - **Project accounts**: newly provisioned beta/prod/named sandbox accounts. The
-  platform creates regional bootstrap/access foundations; projects own workloads.
+  platform creates accounts, access and protected repositories; projects
+  bootstrap their own CDK toolkits and own their workloads.
 
 The organization repository and its local source trigger live beside its pipeline
 in org-infra; there is no cross-account organization Git role or forwarding bus.
@@ -45,7 +47,9 @@ separate. Reenable preserves original identities rather than recreating names.
 ## Identity Center and GitOps
 
 Organization CI reconciles config with native ownership and dependency-ordered,
-per-stack checkpoints. Toolkits cover every enabled region. Identity-disabled
+per-stack checkpoints. The platform toolkit covers org-infra only; project
+accounts bootstrap their own CDK toolkits during the admin-run first install.
+Identity-disabled
 fresh installs make no identity calls; disabling managed identity deletes/waits
 only assignment stacks and retains reusable groups/sets. OrganizationAdmin is the
 management-owned permission set; delegated org-infra consumes the owned ARNs.
@@ -53,8 +57,9 @@ Assignment tuple identities stay stable when declarations are reordered.
 
 Repository creation does not depend on an enabled/discovered account. A
 `repository:false` declaration is account-only. Org-forge must not adopt external
-application pipeline/support stacks as update/delete targets. Platform trust
-fencing and external-execution idle checks will be integrated with initialization;
+application pipeline/support stacks as update/delete targets. Platform-side
+delivery fencing dissolved with the controller: project pipelines are built and
+authorized entirely by project CDK under the deploying admin's authority;
 application decommissioning remains project-owned.
 
 ## Trust and verification boundaries
