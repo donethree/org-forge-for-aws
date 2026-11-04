@@ -62,7 +62,9 @@ delivery fencing dissolved with the controller: project pipelines are built and
 authorized entirely by project CDK under the deploying admin's authority;
 application decommissioning remains project-owned. Project pipeline approvals
 are likewise project-owned — the platform `ReleaseApprover` permission set
-approves only the organization pipeline.
+approves only the organization pipeline. Projects share the source account;
+cross-project isolation there is an administrative responsibility, not a
+platform-enforced guarantee.
 
 ## Trust and verification boundaries
 

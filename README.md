@@ -22,6 +22,11 @@ journal. Application CDK owns ECR push/pull permissions and immutable release
 promotion within its project accounts. Removed configuration fields are rejected,
 not silently ignored.
 
+Projects share the source account, and the platform does not enforce isolation
+between them there: each project's pipeline runs under the deploying admin's own
+bootstrap/deploy authority, so cross-project separation inside the source account
+is an administrative responsibility, not a platform guarantee.
+
 ## One-time human prerequisites
 
 - Secure the management account: **root MFA**, recovery email, payment/contact
