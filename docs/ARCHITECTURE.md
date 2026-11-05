@@ -71,10 +71,14 @@ platform-enforced guarantee.
 Bootstrap's final management trust is the native org-infra account principal plus
 exact OrgForgeDeployBuildRole PrincipalArn. Reruns preserve narrowed trust. Member
 platform access does not admit obsolete application build roles. Human access and
-machine trust are separate. Upcoming shared-source project access must constrain
-CloudFormation execution as well as its caller; qualifiers alone are not isolation.
-Beta/prod admins intentionally share production-capable pipeline authority, not
-cross-project/control-plane authority.
+machine trust are separate. Beta/prod admin sessions use an exact project bridge
+to reach either the repository-only Author role or the separate administrative
+SourceDeploy role. SourceDeploy supports standard source bootstrap/initial deploy;
+its ARN is a native foundation output. It intentionally grants broad authority
+inside the shared source account, not a permissions-boundary isolation model.
+Cross-account access still requires the destination's trust. Inactive foundation
+trust/policies fence this platform-provided path, not administrator-created
+alternatives or externally owned pipeline permissions.
 
 The V2 QUEUED organization pipeline does not lock manual bootstrap/reconciliation/
 retirement writers. Exclude overlap. Native fingerprints detect some conflicts;

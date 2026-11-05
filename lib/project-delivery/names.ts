@@ -6,5 +6,6 @@ export function deliveryNames(installationId: string, projectKey: string) {
   const stackPrefix = `OfP${token}-`;
   const protectedPrefix = `OfD${token}-`;
   return { token, stackPrefix, protectedPrefix, foundationStackName: `${stackPrefix}Foundation`,
-    authorRoleName: `${protectedPrefix}Author`, authorBridgeRoleName: `${protectedPrefix}AuthorBridge` };
+    authorRoleName: `${protectedPrefix}Author`, authorBridgeRoleName: `${protectedPrefix}AuthorBridge`,
+    sourceDeploymentRoleName: `${protectedPrefix}SourceDeploy` };
 }

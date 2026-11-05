@@ -23,7 +23,8 @@ function fixture() {
       calls.push({ account, region, name, input });
       if (name === 'DescribeStacksCommand') {
         if (!exists) throw Object.assign(new Error(`Stack with id ${input.StackName} does not exist`), { name: 'ValidationError' });
-        return { Stacks: [{ StackName: input.StackName, StackId: `arn:aws:cloudformation:${region}:${account}:stack/${input.StackName}/native`, StackStatus: 'UPDATE_COMPLETE',
+        const stackName = input.StackName.startsWith('arn:') ? input.StackName.split(':stack/')[1].split('/')[0] : input.StackName;
+        return { Stacks: [{ StackName: stackName, StackId: `arn:aws:cloudformation:${region}:${account}:stack/${stackName}/native`, StackStatus: 'UPDATE_COMPLETE',
           Tags: [{ Key: 'org-forge:installation', Value: installationId }], Outputs: [] }] };
       }
       if (name === 'GetTemplateCommand') return { TemplateBody: '{"Resources":{"Assignment":{"Type":"AWS::SSO::Assignment"}}}' };
@@ -59,7 +60,7 @@ test('native reads use the target account/region, never a client left over from 
 
 test('native deploys carry installation tags and deletion is restricted to assignment-only stacks with a waiter', async () => {
   const f = fixture(); const t = target('111111111111', 'us-west-2', 'OrgForgeAccessAssignmentsStack');
-  await f.adapter.deployTarget(t, { Resources: { Assignment: { Type: 'AWS::SSO::Assignment' } } });
+  await f.adapter.deployTarget(t, { Resources: { Assignment: { Type: 'AWS::SSO::Assignment' } } }, `arn:aws:cloudformation:us-west-2:111111111111:stack/${t.stackName}/native`);
   const create = f.calls.find((c) => c.name === 'CreateChangeSetCommand')!;
   expect(create.input.Tags).toEqual([{ Key: 'org-forge:installation', Value: installationId }]);
   expect(create.input.RoleARN).toBeUndefined();
@@ -73,7 +74,7 @@ test('native deploys carry installation tags and deletion is restricted to assig
 
 test('native project foundation change sets carry the project stack tag required by its contract reader', async () => {
   const f = fixture(); const t = { ...target('333333333333', 'us-west-2', 'OfP000000000000-Foundation', 'source'), projectKey: 'payments' };
-  await f.adapter.deployTarget(t, { Resources: { Author: { Type: 'AWS::IAM::Role' } } });
+  await f.adapter.deployTarget(t, { Resources: { Author: { Type: 'AWS::IAM::Role' } } }, `arn:aws:cloudformation:us-west-2:333333333333:stack/${t.stackName}/native`);
   expect(f.calls.find((c) => c.name === 'CreateChangeSetCommand')!.input.Tags).toContainEqual({ Key: 'org-forge:project', Value: 'payments' });
 });
 

@@ -17,15 +17,15 @@ function fixture(state: 'active' | 'inactive', projectKey = 'payments') {
   return { c, stack, template };
 }
 
-test('the foundation stack provisions exactly the protected author identity, retained and revision-tagged', () => {
+test('the foundation provisions separate retained, revision-tagged author and deployment identities', () => {
   const { c, stack, template } = fixture('active');
   expect(stack.account).toBe('333333333333'); expect(stack.region).toBe('us-west-2');
   const digest = deliveryContractDigest(c);
   const n = deliveryNames(c.installationId, c.projectKey);
   const roles = Object.entries(template.Resources).filter(([, r]: any) => r.Type === 'AWS::IAM::Role');
-  expect(roles.map(([, r]: any) => r.Properties.RoleName)).toEqual([n.authorRoleName]);
+  expect(roles.map(([, r]: any) => r.Properties.RoleName)).toEqual([n.authorRoleName, n.sourceDeploymentRoleName]);
   const policies = Object.entries(template.Resources).filter(([, r]: any) => r.Type === 'AWS::IAM::ManagedPolicy');
-  expect(policies.length).toBe(1);
+  expect(policies.length).toBe(2);
   const author: any = roles[0][1];
   expect(author.Properties.Tags).toContainEqual({ Key: 'org-forge:contract-revision', Value: digest });
   for (const r of Object.values(template.Resources) as any[]) if (r.Type.startsWith('AWS::IAM::')) expect(r.DeletionPolicy).toBe('Retain');

@@ -1,4 +1,4 @@
-import { RemovalPolicy, Stack, Tags, type StackProps } from 'aws-cdk-lib';
+import { CfnOutput, RemovalPolicy, Stack, Tags, type StackProps } from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import type { Construct } from 'constructs';
 import { parseDeliveryContract, deliveryContractDigest } from './contract.js';
@@ -14,7 +14,8 @@ export class ProjectFoundationStack extends Stack {
         props.stackName !== undefined && props.stackName !== c.source.foundationStackName) throw new Error('project foundation environment/native identity mismatch');
     super(scope, id, { ...props, stackName: c.source.foundationStackName, env: { account: c.source.accountId, region: c.source.homeRegion } });
     Tags.of(this).add('org-forge:installation', c.installationId); Tags.of(this).add('org-forge:project', c.projectKey);
-    this.templateOptions.metadata = { OrgForgeDeliveryFoundation: { version: 2, installationId: c.installationId, projectKey: c.projectKey, authorRoleName: n.authorRoleName } };
+    this.templateOptions.metadata = { OrgForgeDeliveryFoundation: { version: 3, installationId: c.installationId, projectKey: c.projectKey,
+      authorRoleName: n.authorRoleName, sourceDeploymentRoleName: n.sourceDeploymentRoleName } };
     const document = (Statement: any[]) => ({ Version: '2012-10-17', Statement });
     const root = (account: string) => ({ AWS: `arn:aws:iam::${account}:root` });
     const authorTrust = document([
@@ -35,5 +36,20 @@ export class ProjectFoundationStack extends Stack {
       assumeRolePolicyDocument: c.state === 'inactive' ? inactiveTrust : authorTrust, managedPolicyArns: [policy.ref],
       tags: [{ key: 'org-forge:contract-revision', value: deliveryContractDigest(c) }] });
     role.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    // An explicit administrative handoff, not a project-isolation boundary.
+    // Keeping this separate prevents repository-only Author sessions from
+    // silently acquiring deployment grants. Destination trust still controls
+    // cross-account assumptions made through standard CDK bootstrap roles.
+    const deploymentPolicy = new iam.CfnManagedPolicy(this, 'SourceDeploymentPolicy', {
+      managedPolicyName: `${n.protectedPrefix}SourceDeployPolicy`,
+      policyDocument: document([{ Effect: c.state === 'inactive' ? 'Deny' : 'Allow', Action: '*', Resource: '*' }]),
+    });
+    deploymentPolicy.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    const deployment = new iam.CfnRole(this, 'SourceDeployment', {
+      roleName: n.sourceDeploymentRoleName, assumeRolePolicyDocument: c.state === 'inactive' ? inactiveTrust : authorTrust,
+      managedPolicyArns: [deploymentPolicy.ref], tags: [{ key: 'org-forge:contract-revision', value: deliveryContractDigest(c) }],
+    });
+    deployment.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    new CfnOutput(this, 'OrgForgeSourceDeploymentRoleArn', { value: deployment.attrArn });
   }
 }

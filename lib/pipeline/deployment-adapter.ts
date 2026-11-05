@@ -9,6 +9,7 @@ import type { DeploymentTarget } from './deployment-manifest.js';
 import { deploymentTargetSchema } from './deployment-target.js';
 import { deployTemplate } from './deploy-topology.js';
 import type { DeploymentApplyDeps } from './apply-deployment.js';
+import type { OwnedStackSnapshot } from '../inventory/types.js';
 
 export interface AccountDeploymentClients {
   cfn: CloudFormationClient;
@@ -41,7 +42,7 @@ export function createDeploymentAdapter(input: {
   };
   return {
     async readTarget(target) { return createInventoryReader((await clients(target)).cfn).readStack(target.stackName); },
-    async deployTarget(target, template) {
+    async deployTarget(target, template, expectedStackId) {
       if (target.purpose === 'inventory' || target.kind === 'bootstrap') throw new Error('inventory and toolkit use their dedicated native deployment paths');
       const { cfn } = await clients(target);
       await deployTemplate({
@@ -49,7 +50,9 @@ export function createDeploymentAdapter(input: {
         async createChangeSet(params) { return cfn.send(new CreateChangeSetCommand(params as never)); },
         async executeChangeSet(params) { return cfn.send(new ExecuteChangeSetCommand(params as never)); },
         async waitFor(state, params) { return wait(cfn, state, params); },
-      }, { stackName: target.stackName, templateBody: JSON.stringify(template), tags: { 'org-forge:installation': input.installationId,
+      }, { stackName: target.stackName, templateBody: JSON.stringify(template),
+        ownership: { installationId: input.installationId, accountId: target.accountId, region: target.region, expectedStackId },
+        tags: { 'org-forge:installation': input.installationId,
         ...(target.projectKey ? { 'org-forge:project': target.projectKey } : {}) } });
     },
     async deleteTarget(raw) {
@@ -89,14 +92,19 @@ export function createDeploymentAdapter(input: {
       if (spec.stackName !== target.stackName || spec.accountId !== target.accountId || spec.region !== target.region || spec.installationId !== input.installationId ||
           templateFingerprint(renderToolkitTemplate(spec)) !== templateFingerprint(template)) throw new Error('toolkit spec disagrees with recorded native deployment intent');
       const account = await clients(target);
-      await ensureToolkit({ allowCreate, read: () => createInventoryReader(account.cfn).readStack(target.stackName),
+      let verified: OwnedStackSnapshot | null = null;
+      await ensureToolkit({ allowCreate, async read() {
+        verified = await createInventoryReader(account.cfn).readStack(target.stackName); return verified;
+      },
         async deploy(_spec, body) {
           await deployTemplate({
             async describeStacks(params) { return { Stacks: (await account.cfn.send(new DescribeStacksCommand(params))).Stacks }; },
             async createChangeSet(params) { return account.cfn.send(new CreateChangeSetCommand(params as never)); },
             async executeChangeSet(params) { return account.cfn.send(new ExecuteChangeSetCommand(params as never)); },
             async waitFor(state, params) { return wait(account.cfn, state, params); },
-          }, { stackName: target.stackName, templateBody: JSON.stringify(body), tags: { 'org-forge:installation': input.installationId } });
+          }, { stackName: target.stackName, templateBody: JSON.stringify(body),
+            ownership: { installationId: input.installationId, accountId: target.accountId, region: target.region, expectedStackId: verified?.stackId ?? null },
+            tags: { 'org-forge:installation': input.installationId } });
         },
       }, spec);
     },

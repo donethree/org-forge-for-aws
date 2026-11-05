@@ -101,7 +101,9 @@ async function main() {
       await persistManifest({ async read() {
         const root = await createInventoryReader(cfn).readStack(ROOT_INVENTORY_STACK);
         if (!root) throw new Error('root native inventory vanished: recovery required'); return root;
-      }, async deploy(template) { await deployTemplate(nativeCfn, { stackName: ROOT_INVENTORY_STACK, templateBody: JSON.stringify(template) }); } }, expected, next);
+      }, async deploy(template) { await deployTemplate(nativeCfn, { stackName: ROOT_INVENTORY_STACK, templateBody: JSON.stringify(template),
+        ownership: { installationId: initial.manifest.installation.installationId, accountId: initial.manifest.installation.managementAccountId,
+          region, expectedStackId: lastInventory.stacks[ROOT_INVENTORY_STACK].stackId } }); } }, expected, next);
     },
     async deployInventoryStack(stack) { await deployTemplate(nativeCfn, stack); },
     deployment,

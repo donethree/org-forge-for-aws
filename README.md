@@ -90,18 +90,31 @@ The platform stops at accounts, the protected repository and access. A beta or
 prod account admin performs the standard CDK first install from their normal
 admin session — no platform permission grants are needed:
 
-1. Assume the admin session (Identity Center `OrganizationAdmin` or
-   `OrganizationAccountAccessRole`) in the project's source account.
-2. Clone the project repository through the author path and add the project's
-   CDK app; push through the protected-branch rules.
-3. Run `npx cdk bootstrap` once in the source account. In each member
+1. From your beta/prod admin session (supported Identity Center
+   `OrganizationAdmin` or `OrganizationAccountAccessRole`), assume that member's
+   project `OfD<token>-AuthorBridge`, then the source account's separate
+   `OfD<token>-SourceDeploy` role. Both grants are provisioned automatically.
+   The foundation publishes `OrgForgeSourceDeploymentRoleArn`; use the source
+   account ID and project bridge/deployment ARNs supplied with the account
+   handoff. [Quickstart](docs/QUICKSTART.md#source-deployment-credentials) shows
+   the local profile chain; no IAM edits are required.
+2. Clone/push through the separate repository Author path and add the project's
+   CDK app. An Author session alone cannot bootstrap or deploy.
+3. Using SourceDeploy credentials, run `npx cdk bootstrap` once in the source
+   account. Using each target's own authorized admin credentials, in each member
    account/region the pipeline deploys to, run
    `npx cdk bootstrap --trust <source-account-id> --cloudformation-execution-policies arn:aws:iam::aws:policy/AdministratorAccess`
    so the source pipeline roles may deploy there (standard CDK Pipelines
    cross-account bootstrap).
-4. Run `npx cdk deploy` for the project's pipeline stack. The project's own
+4. Using SourceDeploy credentials, run `npx cdk deploy` for the project's pipeline stack. The project's own
    self-updating CDK pipeline takes over from the first push onward; org-forge
    never deploys project code again.
+
+SourceDeploy is intentionally administrative in the shared source account;
+it is not a cross-project isolation boundary. Disabling delivery fences the
+platform handoff role, not administrator-created alternate access or the
+project-owned pipeline. These steps do not imply that other open provisioning
+findings have been resolved or that live deployment is approved.
 
 ## Native ownership, lifecycle and evidence
 

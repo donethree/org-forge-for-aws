@@ -272,7 +272,9 @@ async function main(): Promise<BootstrapOutcome> {
       await persistManifest({ async read() {
         const root = await createInventoryReader(cfnClient).readStack(ROOT_INVENTORY_STACK);
         if (!root) throw new Error('bootstrap root inventory vanished: recovery required'); return root;
-      }, async deploy(template) { await deployTemplate(cfn, { stackName: ROOT_INVENTORY_STACK, templateBody: JSON.stringify(template) }); } }, expected, next);
+      }, async deploy(template) { await deployTemplate(cfn, { stackName: ROOT_INVENTORY_STACK, templateBody: JSON.stringify(template),
+        ownership: { installationId: nativeInventory.manifest.installation.installationId, accountId: callerAccountId,
+          region, expectedStackId: lastInventory.stacks[ROOT_INVENTORY_STACK].stackId } }); } }, expected, next);
     },
     async seedSource(repository) { await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(),
       remoteUrl: `https://git-codecommit.${repository.region}.amazonaws.com/v1/repos/${repository.repositoryName}`,

@@ -105,15 +105,55 @@ one self-updating pipeline, tests, approval and immutable release promotion.
 Runtime roles, image policies, application artifacts and decommissioning belong
 there. Project code must never run with organization-management credentials.
 
-The first install is admin-run, once per project: assume the admin session in
-the source account, push the project CDK through the protected branch, run
+The first install is admin-run, once per project: use the source deployment
+credential path below, push the project CDK through the protected branch, run
 `npx cdk bootstrap` in the source account, then in each member account/region
-the pipeline targets run
+the pipeline targets, using that target's own admin session, run
 `npx cdk bootstrap --trust <source-account-id> --cloudformation-execution-policies arn:aws:iam::aws:policy/AdministratorAccess`
 (standard CDK Pipelines cross-account bootstrap), and finally `npx cdk deploy`
 the pipeline stack. From then on the project's own pipeline self-updates on
 every push; do not work around the protected-branch rules with shared-source
 administrator permissions.
+
+### Source deployment credentials
+
+The account handoff supplies the source account ID, the beta/prod project bridge
+ARN and `OrgForgeSourceDeploymentRoleArn` from the native foundation stack.
+The bridge's `OfD<token>` prefix is shared by that project's source roles.
+Replace the example placeholders below with those nonsecret coordinates in your
+local AWS configuration. `beta-admin` is your existing supported beta admin
+profile; a prod admin profile works through its corresponding member bridge too.
+
+```ini
+[profile project-bridge]
+source_profile = beta-admin
+role_arn = arn:aws:iam::<beta-account-id>:role/OfD<token>-AuthorBridge
+region = <home-region>
+
+[profile project-source-deploy]
+source_profile = project-bridge
+role_arn = arn:aws:iam::<source-account-id>:role/OfD<token>-SourceDeploy
+region = <home-region>
+
+[profile project-source-author]
+source_profile = project-bridge
+role_arn = arn:aws:iam::<source-account-id>:role/OfD<token>-Author
+region = <home-region>
+```
+
+Use `project-source-deploy` for the source account's standard bootstrap and
+initial pipeline deployment; use `project-source-author` for repository
+authoring. This configures local credential selection, not IAM permissions.
+The Author role deliberately cannot deploy or assume SourceDeploy. Default
+installation-wide OrgAdmins can alternatively use their existing source admin
+session. A beta-only session is not automatically an administrator of sibling
+target accounts: target bootstrap requires that target's authorized admin
+credentials before standard source-account bootstrap trust is installed.
+
+SourceDeploy has broad source-account administrative authority, not enforced
+cross-project isolation. Inactive delivery denies the platform-provided bridge
+and source-role path after IAM propagation; it does not revoke alternative roles
+an administrator created or stop an external project's pipeline.
 
 Project CDK owns application DNS. Optional `dns.createHostedZone` creates bare
 parent zones only. Retain inactive ownership and use actual ParentZoneNameservers

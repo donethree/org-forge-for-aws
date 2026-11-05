@@ -19,6 +19,7 @@ function setup(crash = false) {
   const reader = { async readStack(name: string) { return snapshots[name] ?? null; },
     async listOwnedStackNames() { return Object.keys(snapshots); } };
   const deps = {
+    readStack: reader.readStack,
     async loadInventory(): Promise<InventorySnapshot> { return (await loadInventory(reader, manifest.installation, 'steady'))!; },
     async persistInventory(next: InventoryManifest) {
       events.push(`checkpoint:${next.stacks.OrgForgeProjectLedgerStack?.state ?? 'none'}`);

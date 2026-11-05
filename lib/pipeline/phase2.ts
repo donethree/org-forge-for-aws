@@ -108,6 +108,11 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   if (!extraTemplates.OrgForgeBillingStack || !extraTemplates.OrgForgePoliciesStack) throw new Error('native billing/policy template wiring is required');
   if (!Object.keys(extraTemplates.OrgForgeBillingStack.Resources).length || !input.adoptedPolicyId && !Object.keys(extraTemplates.OrgForgePoliciesStack.Resources).length) throw new Error('unexpected empty management template');
   const inventory = await applyInventoryTopology({ loadInventory: deps.loadInventory, persistInventory: deps.persistInventory, deploy: deps.deployInventoryStack,
+    readStack(stackName) {
+      const { managementAccountId: accountId, homeRegion: region } = initial.manifest.installation;
+      return deps.deployment.readTarget({ key: `management/${accountId}/${region}/${stackName}`, kind: 'management',
+        accountId, region, stackName, action: 'deploy', purpose: 'inventory', updateOwner: 'foundation' });
+    },
     synthesize(live) {
       const fresh = Object.fromEntries(defaultSynthStacks(new App({ context: { '@aws-cdk/core:versionReporting': false } }), config, initialContext.generated.ouIds)
         .map((s) => { const template = JSON.parse(s.templateBody); template.Resources ??= {}; return [s.stackName, template]; }));

@@ -9,7 +9,7 @@ export interface DeploymentApplyDeps {
   loadInventory(): Promise<InventorySnapshot>;
   persistInventory(next: InventoryManifest): Promise<void>;
   readTarget(target: DeploymentTarget): Promise<OwnedStackSnapshot | null>;
-  deployTarget(target: DeploymentTarget, template: CfnTemplate): Promise<void>;
+  deployTarget(target: DeploymentTarget, template: CfnTemplate, expectedStackId: string | null): Promise<void>;
   deleteTarget(target: DeploymentTarget): Promise<void>;
   waitDeleted(target: DeploymentTarget): Promise<void>;
   bootstrapTarget?: (target: DeploymentTarget, template: CfnTemplate, allowCreate: boolean) => Promise<void>;
@@ -192,7 +192,7 @@ export async function applyDeploymentManifest(deps: DeploymentApplyDeps, input: 
       if (target.kind === 'bootstrap') {
         if (!deps.bootstrapTarget) throw new Error('native toolkit bootstrap wiring missing');
         await deps.bootstrapTarget(target, template, !native);
-      } else await deps.deployTarget(target, template);
+      } else await deps.deployTarget(target, template, before?.stackId ?? null);
       native = await deps.readTarget(target);
       if (!native || templateFingerprint(native.template) !== templateFingerprint(template)) throw new Error(`native target did not apply recorded intent: ${target.key}`);
       validateNative(target, native, input.manifest.installationId);

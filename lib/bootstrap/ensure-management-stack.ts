@@ -14,6 +14,8 @@ export interface StackOutput {
   OutputValue?: string;
 }
 export interface StackSummary {
+  StackId?: string;
+  Tags?: { Key?: string; Value?: string }[];
   StackName?: string;
   StackStatus?: string;
   EnableTerminationProtection?: boolean;

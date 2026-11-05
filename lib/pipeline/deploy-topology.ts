@@ -1,10 +1,12 @@
 import { describeStackOrNull, type CfnClient } from '../bootstrap/ensure-management-stack.js';
 import { createReadyChangeSet } from '../bootstrap/change-sets.js';
+import { validateDeploymentOwnership, type DeploymentOwnership } from './deployment-ownership.js';
 
 export interface DeployTemplateInput {
   stackName: string;
   templateBody: string;
   tags?: Record<string, string>;
+  ownership: DeploymentOwnership;
 }
 
 /** Generic create-or-update change-set deploy with no-op and recovery semantics. */
@@ -19,23 +21,29 @@ export async function deployTemplate(cfn: CfnClient, input: DeployTemplateInput)
     throw new Error('native template capacity limit exceeded');
   }
   const existing = await describeStackOrNull(cfn, stackName);
+  validateDeploymentOwnership(existing, stackName, input.ownership);
+  const tags = { ...input.tags, 'org-forge:installation': input.ownership.installationId };
+  if (input.tags?.['org-forge:installation'] && input.tags['org-forge:installation'] !== input.ownership.installationId) throw new Error('deployment tags disagree with ownership');
   const outputsOf = (stack: { Outputs?: { OutputKey?: string; OutputValue?: string }[] }) =>
     Object.fromEntries((stack.Outputs ?? []).map((o) => [o.OutputKey ?? '', o.OutputValue ?? '']));
   if (!existing) {
-    await createReadyChangeSet(cfn, { stackName, changeSetType: 'CREATE', templateBody, tags: input.tags });
+    await createReadyChangeSet(cfn, { stackName, changeSetType: 'CREATE', templateBody, tags });
     await cfn.waitFor('StackCreateComplete', { StackName: stackName });
     const created = await describeStackOrNull(cfn, stackName);
     if (!created) throw new Error(`stack ${stackName} vanished after create: recovery: inspect CloudFormation before retrying`);
+    validateDeploymentOwnership(created, stackName, { ...input.ownership, expectedStackId: created.StackId ?? '' });
     return outputsOf(created);
   }
   const status = existing.StackStatus ?? '';
   if (!['CREATE_COMPLETE', 'UPDATE_COMPLETE', 'IMPORT_COMPLETE'].includes(status)) {
     throw new Error(`stack ${stackName} is in ${status}: recovery: inspect CloudFormation events — bootstrap refuses to recreate resources blindly`);
   }
-  if (await createReadyChangeSet(cfn, { stackName, changeSetType: 'UPDATE', templateBody, tags: input.tags }) === 'no-changes') return outputsOf(existing);
-  await cfn.waitFor('StackUpdateComplete', { StackName: stackName });
-  const updated = await describeStackOrNull(cfn, stackName);
+  const nativeId = existing.StackId!;
+  if (await createReadyChangeSet(cfn, { stackName: nativeId, changeSetType: 'UPDATE', templateBody, tags }) === 'no-changes') return outputsOf(existing);
+  await cfn.waitFor('StackUpdateComplete', { StackName: nativeId });
+  const updated = await describeStackOrNull(cfn, nativeId);
   if (!updated) throw new Error(`stack ${stackName} vanished after update: recovery: inspect CloudFormation before retrying`);
+  validateDeploymentOwnership(updated, stackName, input.ownership);
   return outputsOf(updated);
 }
 
