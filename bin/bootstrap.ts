@@ -1,12 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import {
-  CloudFormationClient,
-  CreateChangeSetCommand,
-  DescribeStacksCommand,
-  ExecuteChangeSetCommand,
-  GetTemplateCommand,
-  UpdateTerminationProtectionCommand,
-} from '@aws-sdk/client-cloudformation';
+import { CloudFormationClient } from '@aws-sdk/client-cloudformation';
 import { CodePipelineClient } from '@aws-sdk/client-codepipeline';
 import {
   DescribeOrganizationCommand,
@@ -21,7 +14,7 @@ import { platformToolkitSpec } from '../lib/bootstrap/platform-toolkit.js';
 import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { ensureDelegatedAdmin } from '../lib/bootstrap/delegated-admin.js';
 import { ensureDeploymentTrust, ensureManagementStack } from '../lib/bootstrap/ensure-management-stack.js';
-import { waitForCloudFormation } from '../lib/bootstrap/change-sets.js';
+import { createNativeCfnClient } from '../lib/bootstrap/native-cfn-client.js';
 import { applyBootstrapTargets } from '../lib/bootstrap/apply-targets.js';
 import { createDeploymentAdapter } from '../lib/pipeline/deployment-adapter.js';
 import { deployTemplate } from '../lib/pipeline/deploy-topology.js';
@@ -149,42 +142,7 @@ async function main(): Promise<BootstrapOutcome> {
     homeRegion: region,
   });
 
-  const cfn = {
-    async getTemplate(params: { StackName: string }) {
-      const out = await cfnClient.send(new GetTemplateCommand({ ...params, TemplateStage: 'Original' }));
-      return { TemplateBody: out.TemplateBody };
-    },
-    async describeStacks(params: { StackName: string }) {
-      try {
-        const out = await cfnClient.send(new DescribeStacksCommand(params));
-        return { Stacks: (out.Stacks ?? []).map((s) => ({ StackName: s.StackName, StackStatus: s.StackStatus, Outputs: s.Outputs,
-          EnableTerminationProtection: s.EnableTerminationProtection })) };
-      } catch (error) {
-        throw credentialError(error, 'describe management stack');
-      }
-    },
-    async createChangeSet(params: Record<string, unknown>) {
-      try {
-        return cfnClient.send(new CreateChangeSetCommand(params as never));
-      } catch (error) {
-        throw credentialError(error, 'create management change set');
-      }
-    },
-    async updateTerminationProtection(params: { StackName: string; EnableTerminationProtection: boolean }) {
-      try { return await cfnClient.send(new UpdateTerminationProtectionCommand(params)); }
-      catch (error) { throw credentialError(error, 'enable native root termination protection'); }
-    },
-    async executeChangeSet(params: Record<string, unknown>) {
-      try {
-        return cfnClient.send(new ExecuteChangeSetCommand(params as never));
-      } catch (error) {
-        throw credentialError(error, 'execute management change set');
-      }
-    },
-    async waitFor(state: string, params: Record<string, unknown>) {
-      return waitForCloudFormation(cfnClient, state, params);
-    },
-  };
+  const cfn = createNativeCfnClient(cfnClient, { mapError: credentialError });
 
   await assertCommittedBootstrapSource({ run: runCommand }, { workdir: process.cwd(), expectedSourceFingerprint });
   const ids = await ensureManagementStack({ cfn, run: runCommand }, { config, rootId,

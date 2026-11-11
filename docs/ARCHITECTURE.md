@@ -1,11 +1,11 @@
 # F[ORG]E — Architecture
 
 **Current design: implemented organization foundation, project-owned application
-delivery. Live AWS acceptance is still pending.** R01–R04 are remediated in source;
+delivery. Live AWS acceptance is still pending.** R01–R05, R07 and R08 are remediated in source;
 that is not evidence of a successful fresh installation or live workload delivery.
 The first project pipeline install is admin-run, and the platform provisions no
 project CDK toolkits. [Known operating limitations](../README.md#known-operating-limitations)
-describe the remaining R05–R13 constraints.
+describe the remaining R06 and R09–R13 constraints.
 
 ## Account map
 
@@ -35,6 +35,8 @@ existing organization also requires reviewing the effect of root-level policies.
    account/OU ownership, org-infra's toolkit, the organization repository and the
    initial organization pipeline. Bootstrap seeds committed configuration/source;
    it is not a generated application-pipeline installer.
+   Read-only preflight requires ALL features and the root SCP policy type to be
+   ENABLED before stack changes; it never enables policy types implicitly.
 2. Commits to the organization repository's `main` branch trigger its colocated
    organization pipeline. Normal CDK synthesis and self-mutation manage that
    pipeline; foundation approval precedes native reconciliation.
@@ -51,6 +53,14 @@ existing organization also requires reviewing the effect of root-level policies.
    then owned by external project CDK. An application-only release does not need
    organization reconciliation unless the project explicitly designs it that way.
    Organization configuration changes still pass through the organization pipeline.
+
+Bootstrap handoff observes automatic creation/source-triggered work for the exact
+seeded commit, rather than starting another execution. Native source action and
+artifact revision bindings distinguish a matching successful/paused execution
+from unrelated history. Missing execution visibility is polled to a bounded
+timeout; failed or mismatched work requires inspection, never assumed success.
+Rerunning unchanged source does not queue another execution, while a genuinely
+new commit still requires its own native execution and approval.
 
 The organization repository and its local source trigger live beside its pipeline
 in org-infra; there is no cross-account organization Git role or forwarding bus.
@@ -142,6 +152,14 @@ not deployment; SourceDeploy intentionally grants shared-source administration.
 The foundation publishes `OrgForgeSourceDeploymentRoleArn`. Neither that role nor
 standard CDK qualifiers provide adversarial cross-project isolation in source.
 
+SDK/CLI authentication keeps refreshing providers. For environment-backed source
+profiles, original upstream credentials travel only in a child-only environment
+bridge and are restored inside the credential-process helper. The outer CLI's
+standard credential variables remain unset, selecting the intended member
+profile. Nonsecret temporary chain/config files never store resolved credentials;
+the parent environment is not rewritten. Container chains do not receive ambient
+profile-source credential bridges.
+
 The V2 QUEUED organization pipeline does not lock manual bootstrap/reconciliation/
 retirement writers. Exclude overlap. Native fingerprints detect some conflicts;
 multi-stack work can partially apply and must recover from the native journal.
@@ -152,7 +170,7 @@ application self-update, isolation enforcement or workload deployment.
 
 No fresh organization bootstrap, real source-triggered project deployment or live
 retirement/recovery acceptance has been established for this release. Remaining
-bootstrap/credential issues can affect installation; budget-contact replacement
+Git-destination/region/runtime limits can affect installation; budget-contact replacement
 can affect later maintenance. Choosing supported regions, credentials, runtime
 and subscriber counts avoids some triggers; it does not prove that all remaining
 defects are harmless. A supervised acceptance run must precede a production-readiness

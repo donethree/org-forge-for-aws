@@ -56,7 +56,9 @@ and [management-account best practices](https://docs.aws.amazon.com/organization
   Existing workload/member-account adoption is unsupported; managed project
   accounts are newly created. Unrelated organization resources are not adopted.
 - Verify `SERVICE_CONTROL_POLICY` is **ENABLED on the organization root**.
-  ALL features alone does not prove this, and current preflight does not check it.
+  ALL features alone does not prove this. Preflight reads the actual root policy
+  status and refuses stack changes while it is missing, pending or ambiguous;
+  enabling the policy type and waiting for ENABLED remain operator work.
   Check account-creation quotas and prepare for ongoing member-account charges.
 - Prepare unique deliverable account emails; plus-addressing must work with your
   mail provider. Do not depend on DNS that this installation will later create.
@@ -106,6 +108,12 @@ The first approval needs authorized org-infra admin credentials if the pipeline
 has not yet created Identity Center groups/sets. Enroll users/group memberships
 after provisioning; MFA/registrar work remains human. Installed means the initial
 organization pipeline succeeded, not project delivery or live acceptance.
+Bootstrap observes the native execution for the exact Git revision seeded to the
+organization repository. An unchanged-revision rerun resumes its approval/success
+without starting another run; a new commit legitimately needs new work/approval.
+If no matching execution appears before the bounded timeout, inspect the source
+trigger and native execution history rather than expecting bootstrap to queue a
+replacement automatically.
 
 New projects declare stable keys, repositories (or `false` for account-only),
 explicit account names/emails and enabled beta/prod/sandbox environments. A
@@ -191,14 +199,15 @@ change billable resources; these local results do not authorize an agent to do s
 
 ## Known operating limitations
 
-R01–R04 are remediated in source. R05–R13 remain open; accepting their risks does
-not make them irrelevant to installation or routine operations:
+R01–R05, R07 and R08 are remediated in source and covered by local regressions.
+R07 preserves environment-backed profile sources inside the refreshing Git
+credential helper without exposing direct source credentials to the outer CLI.
+R06 and R09–R13 remain open; accepting their risks does not make them irrelevant
+to installation or routine operations:
 
 | Area | Current limitation / operator constraint |
 | --- | --- |
-| Bootstrap approvals (R05) | Bootstrap can start a redundant queued execution before approval or after an approved execution completes. Inspect the actual pipeline execution; an extra approval/rerun may be needed. An exit-3 pause is not installation success. |
-| Git seeding (R06–R07) | Divergent push URLs/URL rewrites can send source to a different repository. Verify effective fetch **and all push** destinations for the `codecommit` remote. Profiles whose credential chain uses `credential_source = Environment` are not reliable through the Git helper; use another supported profile-based authentication source. |
-| SCP prerequisite (R08) | Existing ALL-features organizations can have root SCP policy type disabled. Verify/enable it before installation; preflight currently misses this condition. |
+| Git seeding (R06) | Divergent push URLs/URL rewrites can send source to a different repository. Verify effective fetch **and all push** destinations for the `codecommit` remote before installation. |
 | Regions (R09–R10) | An accepted AWS region is not necessarily supported by required services. Opt-in home regions are not automatically enabled in new accounts. Use a service-supported, default-enabled home region for the initial pilot; workload-region readiness remains the project's responsibility. |
 | Budget contacts (R11–R12) | Configure no more than ten alert email entries, without duplicates. Changing recipients for an existing budget can fail custom-name replacement and needs a reviewed migration/recovery; this is a routine-update limitation, not just an optional feature. |
 | Runtime (R13) | Use a patched Node 22 version at least 22.13 with pinned pnpm 11.10.0; merely satisfying the advertised Node 22 major floor is insufficient. |
@@ -231,6 +240,10 @@ task-role credential chains, not one-hour static member sessions. Native toolkit
 deployment uses approved templates/change sets, not an AWS CLI bootstrap cache.
 Git uses command-local helpers and temporary credential-process references to the
 original authentication source; resolved credentials never enter files or URLs.
+For `credential_source = Environment`, original upstream values are passed only
+in child environment variables and restored inside the helper process. Temporary
+files still contain only profile/chain references; the outer CLI must use the
+member credential-process profile, not the original source credentials directly.
 
 Packaging needs Git/zip, a clean tracked tree and a new output path. It archives
 approved committed regular blobs, excludes actual config/generated IDs/custom

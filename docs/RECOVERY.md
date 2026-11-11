@@ -21,6 +21,13 @@ references and are removed on success/failure. Toolkits are deployed natively fr
 a pinned, attributed template derivative; wrong owner/qualifier/version/store
 identities fail for explicit recovery, not automatic adoption or CLI rebootstrap.
 
+Profiles using `credential_source = Environment`, including nested source-profile
+chains, keep their original upstream environment inputs through a child-only
+bridge. The credential helper restores them only inside its process; the outer
+AWS CLI still selects the refreshing member profile. No resolved source/member
+credentials are written into temporary configuration. If the original upstream
+session expires, renew that source and retry; this does not extend its lifetime.
+
 ## Failed management stacks (ROLLBACK_COMPLETE etc.)
 
 The bootstrapper refuses failed stacks and prints a `recovery:` pointer. Inspect CloudFormation events, original templates, physical IDs and installation tags. Preserve evidence and use authorized management recovery/import procedures; do not delete inventory or retained-resource stacks to force recreation. Account RETAIN alone does not preserve ownership after deleting a stack. Lost root/child inventory is a recovery failure, never permission to create replacement accounts from checked-in source IDs.
@@ -47,6 +54,17 @@ Initial creation uses management bootstrap trust. The explicit final handoff nar
 
 Serialize manual commands with pipeline runs. A changed template fingerprint, unexpected role/trust document or non-terminal stack status requires inspection before retrying. Do not restore broad root trust or delete inventory stacks to bypass these guards; use authorized management recovery credentials to inspect stack events and the recorded installation.
 
+## Root SCP policy type not enabled
+
+ALL features makes policy types available, but does not prove that SCPs are
+enabled on the root. Preflight reads paginated native root PolicyTypes and
+requires exactly one SERVICE_CONTROL_POLICY entry in ENABLED status before
+stack changes. A missing, pending, unknown or contradictory status is an
+actionable failure naming the root/type. Using separately authorized management
+access, inspect/enable that policy type, wait until the root reports ENABLED,
+then rerun preflight/bootstrap. Preflight never calls EnablePolicyType or
+implicitly changes the organization's policies.
+
 ## Missing Identity Center delegation
 
 Initial preflight uses `org-forge:preflight -- --profile management --bootstrap`;
@@ -64,6 +82,16 @@ first approval can need the org-infra administrator path before Identity Center
 sets/groups exist. Resolve a current approval pause before starting more runs.
 `control-plane-installed` covers only the completed initial organization run;
 human enrollment, registrar changes and live/project acceptance remain separate.
+
+Bootstrap observes the native pipeline execution for the exact committed revision
+it seeded. It reuses a matching in-progress, paused or successful run, including
+the automatic creation-triggered run; it does not call StartPipelineExecution.
+After approving that execution, rerun unchanged bootstrap source to finish the
+handoff. A new commit (including a generated-file commit) is a different revision
+and legitimately needs its own execution/approval. If no matching revision becomes
+visible within the timeout, inspect source-trigger wiring, effective Git push
+destinations and native history; bootstrap does not hide a missing trigger by
+queuing replacement work. Failed/stopped/superseded work requires inspection.
 
 ## Placeholder-root synth
 
