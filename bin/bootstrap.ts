@@ -11,7 +11,6 @@ import { CodePipelineClient } from '@aws-sdk/client-codepipeline';
 import {
   DescribeOrganizationCommand,
   EnableAWSServiceAccessCommand,
-  ListRootsCommand,
   RegisterDelegatedAdministratorCommand,
   OrganizationsClient,
 } from '@aws-sdk/client-organizations';
@@ -33,7 +32,7 @@ import { createHandoffClient, verifyPipelineHandoff } from '../lib/bootstrap/pip
 import { createManagementPreparationClients, prepareManagement } from '../lib/bootstrap/prepare-management.js';
 import { parseInstallationArgs } from '../lib/bootstrap/installation-args.js';
 import type { BootstrapOutcome } from '../lib/bootstrap/outcome.js';
-import { identityWorkFromInventory, runPreflight } from '../lib/bootstrap/preflight.js';
+import { identityWorkFromInventory, readOrganizationRoot, runPreflight } from '../lib/bootstrap/preflight.js';
 import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
@@ -108,8 +107,7 @@ async function main(): Promise<BootstrapOutcome> {
         }
       },
       async listRoots() {
-        const out = await orgs.send(new ListRootsCommand({}));
-        return { RootId: out.Roots?.[0]?.Id ?? '' };
+        return readOrganizationRoot(orgs);
       },
       async listDelegatedAdministrators() {
         try {

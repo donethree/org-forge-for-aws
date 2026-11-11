@@ -9,12 +9,12 @@ import { CodeBuildClient } from '@aws-sdk/client-codebuild';
 import { CodeCommitClient } from '@aws-sdk/client-codecommit';
 import { KMSClient } from '@aws-sdk/client-kms';
 import { ECRClient } from '@aws-sdk/client-ecr';
-import { AttachPolicyCommand, DescribeOrganizationCommand, DescribePolicyCommand, ListRootsCommand, OrganizationsClient } from '@aws-sdk/client-organizations';
+import { AttachPolicyCommand, DescribeOrganizationCommand, DescribePolicyCommand, OrganizationsClient } from '@aws-sdk/client-organizations';
 import { ListInstancesCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { createCredentialProvider, normalizeCredentialChain, type CredentialChain, type AwsCredentialIdentityProvider } from '../lib/bootstrap/credentials.js';
 import { platformToolkitSpec } from '../lib/bootstrap/platform-toolkit.js';
-import { identityWorkFromInventory, runPreflight } from '../lib/bootstrap/preflight.js';
+import { identityWorkFromInventory, readOrganizationRoot, runPreflight } from '../lib/bootstrap/preflight.js';
 import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
 import { persistManifest, templateFingerprint } from '../lib/inventory/manifest.js';
@@ -111,14 +111,14 @@ async function main() {
       sts: { async getCallerIdentity() { return { Account: (await sts.send(new GetCallerIdentityCommand({}))).Account ?? '' }; } },
       orgs: { async describeOrganization() { const out = await orgs.send(new DescribeOrganizationCommand({}));
         return { FeatureSet: out.Organization?.FeatureSet ?? '', ManagementAccountId: out.Organization?.MasterAccountId ?? '' }; },
-        async listRoots() { return { RootId: (await orgs.send(new ListRootsCommand({}))).Roots?.[0]?.Id ?? '' }; },
+        async listRoots() { return readOrganizationRoot(orgs); },
         async listDelegatedAdministrators() { return listSsoDelegatedAccounts(orgs); } },
       sso: { async listInstances() { return (await sso.send(new ListInstancesCommand({}))).Instances ?? []; } },
     }, { generated: previous, identityWork }),
     async discover() {
-      const organization = await orgs.send(new DescribeOrganizationCommand({})); const roots = await orgs.send(new ListRootsCommand({}));
+      const organization = await orgs.send(new DescribeOrganizationCommand({})); const roots = await readOrganizationRoot(orgs);
       const instances = identityWork === 'none' ? [] : (await sso.send(new ListInstancesCommand({}))).Instances ?? [];
-      return { organizationId: organization.Organization?.Id ?? '', rootId: roots.Roots?.[0]?.Id ?? '',
+      return { organizationId: organization.Organization?.Id ?? '', rootId: roots.RootId,
         instances: instances.map((i) => ({ instanceArn: i.InstanceArn ?? '', identityStoreId: i.IdentityStoreId ?? '' })) };
     },
     async persist(context) {

@@ -8,11 +8,27 @@ import { listSsoDelegatedAccounts } from './sso-delegation.js';
 import type { InventorySnapshot } from '../inventory/types.js';
 import { DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, MEMBER_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
 
+export interface OrganizationRoot { RootId: string; PolicyTypes: { Type?: string; Status?: string }[] }
+
+/** ListRoots may return an empty page with NextToken; never guess the root/type. */
+export async function readOrganizationRoot(client: Pick<OrganizationsClient, 'send'>): Promise<OrganizationRoot> {
+  const roots: { Id?: string; PolicyTypes?: { Type?: string; Status?: string }[] }[] = [];
+  const seen = new Set<string>(); let token: string | undefined;
+  do {
+    const page = await client.send(new ListRootsCommand(token ? { NextToken: token } : {}));
+    roots.push(...(page.Roots ?? [])); token = page.NextToken;
+    if (token && seen.has(token)) throw new Error('organization root pagination repeated a token');
+    if (token) seen.add(token);
+  } while (token);
+  if (roots.length !== 1 || !roots[0].Id) throw new Error('expected exactly one unambiguous native organization root');
+  return { RootId: roots[0].Id, PolicyTypes: roots[0].PolicyTypes ?? [] };
+}
+
 export interface PreflightClients {
   sts: { getCallerIdentity(): Promise<{ Account: string }> };
   orgs: {
     describeOrganization(): Promise<{ FeatureSet: string; ManagementAccountId: string }>;
-    listRoots(): Promise<{ RootId: string }>;
+    listRoots(): Promise<OrganizationRoot>;
     listDelegatedAdministrators(): Promise<string[]>;
   };
   sso: { listInstances(): Promise<{ InstanceArn?: string }[]> };
@@ -50,8 +66,7 @@ export function createPreflightClients(options: {
         return { FeatureSet: out?.Organization?.FeatureSet ?? '', ManagementAccountId: out?.Organization?.MasterAccountId ?? '' };
       },
       async listRoots() {
-        const out = await orgs.send(new ListRootsCommand({}));
-        return { RootId: out?.Roots?.[0]?.Id ?? '' };
+        return readOrganizationRoot(orgs as unknown as OrganizationsClient);
       },
       async listDelegatedAdministrators() {
         return listSsoDelegatedAccounts(orgs as unknown as OrganizationsClient);
@@ -143,6 +158,12 @@ export async function runPreflight(
   const roots = await clients.orgs.listRoots();
   if (!roots.RootId) {
     failures.push('could not discover organization root ID');
+  }
+  const policies = (roots.PolicyTypes ?? []).filter((p) => p.Type === 'SERVICE_CONTROL_POLICY');
+  const status = policies.length === 0 ? 'DISABLED' : policies.length === 1 ? policies[0].Status ?? 'UNKNOWN' : 'AMBIGUOUS';
+  if (policies.length !== 1 || status !== 'ENABLED') {
+    failures.push(`Root ${roots.RootId || '(unknown)'} SERVICE_CONTROL_POLICY is ${status}, not ENABLED: inspect/enable the SCP policy type on this root, wait until it reports ENABLED, then rerun. Preflight does not change policy types.`);
+    return { ok: false, warnings, failures, callerAccountId, rootId: roots.RootId || undefined };
   }
 
   const identityWork = opts.identityWork ?? (input.identity.enabled ? 'manage' : 'none');

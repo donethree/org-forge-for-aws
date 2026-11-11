@@ -28,6 +28,7 @@ function fakes(overrides: Partial<{
   account: string;
   featureSet: string;
   rootId: string;
+  policyTypes: { Type?: string; Status?: string }[];
   instances: { InstanceArn?: string }[];
   delegated: string[];
 }> = {}) {
@@ -47,7 +48,7 @@ function fakes(overrides: Partial<{
       },
       async listRoots() {
         calls.push('ListRoots');
-        return { RootId: rootId };
+        return { RootId: rootId, PolicyTypes: overrides.policyTypes ?? [{ Type: 'SERVICE_CONTROL_POLICY', Status: 'ENABLED' }] };
       },
       async listDelegatedAdministrators() {
         calls.push('ListDelegatedAdministrators');
@@ -210,7 +211,7 @@ test('preflight clients pin the configured home region, never the ambient one', 
       sent.push(command);
       if (command instanceof GetCallerIdentityCommand) return { Account: '111111111111' };
       if (command instanceof DescribeOrganizationCommand) return { Organization: { FeatureSet: 'ALL', MasterAccountId: '111111111111' } };
-      if (command instanceof ListRootsCommand) return { Roots: [{ Id: 'r-ab12' }] };
+      if (command instanceof ListRootsCommand) return { Roots: [{ Id: 'r-ab12', PolicyTypes: [{ Type: 'SERVICE_CONTROL_POLICY', Status: 'ENABLED' }] }] };
       if (command instanceof ListDelegatedAdministratorsCommand) return { DelegatedAdministrators: [{ Id: '222222222222' }] };
       if (command instanceof ListInstancesCommand) return { Instances: [{ InstanceArn: 'arn:x' }] };
       throw new Error(`unexpected command ${String(command)}`);
@@ -225,7 +226,7 @@ test('preflight clients pin the configured home region, never the ambient one', 
   });
   expect(await clients.sts.getCallerIdentity()).toEqual({ Account: '111111111111' });
   expect(await clients.orgs.describeOrganization()).toEqual({ FeatureSet: 'ALL', ManagementAccountId: '111111111111' });
-  expect(await clients.orgs.listRoots()).toEqual({ RootId: 'r-ab12' });
+  expect(await clients.orgs.listRoots()).toEqual({ RootId: 'r-ab12', PolicyTypes: [{ Type: 'SERVICE_CONTROL_POLICY', Status: 'ENABLED' }] });
   expect(await clients.orgs.listDelegatedAdministrators()).toEqual(['222222222222']);
   expect(await clients.sso.listInstances()).toEqual([{ InstanceArn: 'arn:x' }]);
   // three clients (sts/orgs/sso), each constructed with config.homeRegion
@@ -234,4 +235,16 @@ test('preflight clients pin the configured home region, never the ambient one', 
     { region: 'us-west-2', profile: 'management' },
     { region: 'us-west-2', profile: 'management' },
   ]);
+});
+
+test.each(['absent', 'PENDING_ENABLE', 'PENDING_DISABLE', 'UNKNOWN', 'duplicate'])('ALL features does not authorize stacks while root SCP policy type is %s', async (status) => {
+  const policyTypes = status === 'absent' ? [] : status === 'duplicate'
+    ? [{ Type: 'SERVICE_CONTROL_POLICY', Status: 'ENABLED' }, { Type: 'SERVICE_CONTROL_POLICY', Status: 'PENDING_DISABLE' }]
+    : [{ Type: 'SERVICE_CONTROL_POLICY', Status: status }];
+  const { clients, calls } = fakes({ policyTypes });
+  const result = await runPreflight(example, clients, { mode: 'bootstrap', generated: validGenerated() });
+  expect(result.ok).toBe(false);
+  expect(result.failures.join(' ')).toMatch(/SERVICE_CONTROL_POLICY.*r-ab12|r-ab12.*SERVICE_CONTROL_POLICY/);
+  expect(result.failures.join(' ')).toMatch(/enable|enabled|wait|inspect/i);
+  expect(calls.filter((call) => /Enable|Create|Attach/.test(call))).toEqual([]);
 });
