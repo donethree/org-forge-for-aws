@@ -90,9 +90,32 @@ Identity disable deletes/waits only assignment-only stacks and preserves reusabl
 
 ## Closing an account (90-day window)
 
-Retirement reads live CloudFormation account inventory, checks the management caller and organization, and requires a known, inactive project account in the organization's paginated membership list. Historical foundation accounts remain protected even if their DNS feature is disabled or removed. Decommissioning is operator work: the required `--decommissioned` flag acknowledges it, not proof that workloads are gone.
+Retirement reads live CloudFormation account inventory, checks the management caller and organization, and requires a known, inactive project account in the organization's paginated membership list for a new closure request. Historical foundation accounts remain protected even if their DNS feature is disabled or removed. Decommissioning is operator work: the required `--decommissioned` flag acknowledges it, not proof that workloads are gone.
 
-Removing config never closes anything. To retire: deactivate the environment, decommission workloads/DNS/assignments, then run `pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --decommissioned --profile management`. An accepted API request reports `closure-requested`, not immediate closure; PENDING_CLOSURE reports `already-requested`, CLOSED reports `already-closed`, and SUSPENDED/unknown states are refused for inspection. Closed accounts remain in the 90-day post-closure window (reopenable via AWS Support, residual bills possible) before permanent removal. Their original inventory identity remains reserved. Management and foundation accounts are protected and always refused.
+Removing config never closes anything. To retire: disable the environment, complete normal foundation reconciliation so its platform baseline/author bridge are deactivated and its Identity Center assignments removed, decommission external workloads/DNS/pipelines, then run `pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --decommissioned --profile management`. The command verifies completed native deactivation and recorded assignment cleanup before closure. An accepted API request reports `closure-requested`, not immediate closure; with a recorded retirement intent, PENDING_CLOSURE reports `already-requested` and CLOSED reports `already-closed`. SUSPENDED/unknown states do not authorize a new closure. Closed accounts remain in the 90-day post-closure window (reopenable via AWS Support, residual bills possible) before permanent removal. Their original inventory identity remains reserved. Management and foundation accounts are protected and always refused.
+
+The management root records a `retirements` receipt with the account identity,
+verified stack ARNs/template fingerprints and pending closure intent **before**
+CloseAccount, then records the accepted result. If the intent checkpoint fails,
+no closure is requested. A failed request leaves the pending intent for inspection
+and retry; it does not claim the account is closed. Exclude concurrent writers.
+
+An accepted receipt archives that account's historical targets from executable
+deployment/readiness work without deleting ownership history. Reconciliation no
+longer assumes a role in an explicitly retired account. A crash after successful
+closure but before the result checkpoint recovers from the pending receipt plus
+live PENDING_CLOSURE, CLOSED or NOT_IN_ORGANIZATION state, using management-side
+evidence only. Normal reconciliation or rerunning retirement can finish that
+result checkpoint without member access or another CloseAccount request.
+
+Missing, suspended or unexpectedly inaccessible accounts **without** retirement
+evidence still fail closed; service errors alone never archive targets. Older
+unjournaled closures and Support-reopened accounts require an explicitly reviewed
+management recovery/migration: there is no automatic adoption or receipt-reset
+flag. Even a pending retirement blocks config reactivation. Never erase receipt,
+target or account history, reuse the reserved identity, or edit generated config
+to bypass these checks. Project-owned workloads/pipelines and alternate admin
+roles remain outside the platform's automated decommissioning guarantees.
 
 ## Inactive central zones after DNS opt-out
 

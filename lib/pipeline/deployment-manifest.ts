@@ -10,6 +10,7 @@ import { DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, M
 import { activeRepositoryProjects, APP_REPOS_STACK, CENTRAL_STACK, shouldProvisionCentralZone } from './target-selection.js';
 import { deploymentTargetSchema, type DeploymentTarget } from './deployment-target.js';
 import { deliveryNames } from '../project-delivery/names.js';
+import { isAccountArchived } from '../lifecycle/retirement-state.js';
 export type { DeploymentTarget } from './deployment-target.js';
 
 export interface DeploymentManifest {
@@ -83,6 +84,7 @@ export function buildDeploymentManifest(input: { config: OrganizationConfig; con
   const selected = new Map(targets.map((t) => [t.key, t]));
   for (const raw of input.previous) {
     const old = deploymentTargetSchema.parse(raw);
+    if (isAccountArchived(inventory, old.accountId)) continue;
     if (selected.has(old.key)) continue;
     const action = old.purpose === 'assignments' ? 'delete'
       : ['pipeline', 'source', 'project-foundation', 'author-bridge'].includes(old.purpose) || old.purpose === 'baseline' && old.kind === 'member' ? 'deactivate' : 'preserve';
@@ -94,7 +96,10 @@ export function buildDeploymentManifest(input: { config: OrganizationConfig; con
   // Validate desired coordinates, not a fictitious applied journal. A recorded
   // deletion still belongs to the old delete action until its waiter finishes,
   // even when the next desired action is deploy (reenable).
-  parseInventoryManifest({ ...inventory.manifest, accounts: inventory.accounts, targets: result, targetStates: undefined,
+  const history = (inventory.manifest.targets ?? []).filter((t) => isAccountArchived(inventory, t.accountId) && !selected.has(t.key));
+  const retirementKeys = new Set(Object.values(inventory.manifest.retirements ?? {}).flatMap((r) => Object.keys(r.targets)));
+  parseInventoryManifest({ ...inventory.manifest, accounts: inventory.accounts, targets: [...result, ...history],
+    targetStates: Object.fromEntries(Object.entries(inventory.manifest.targetStates ?? {}).filter(([key]) => retirementKeys.has(key))),
     stacks: Object.fromEntries(Object.entries(inventory.manifest.stacks).filter(([, state]) => state.state !== 'deleting')) });
   return { installationId: installation.installationId, targets: result,
     identityWork: config.identity.enabled ? 'manage' : result.some((t) => t.purpose === 'assignments' && t.action === 'delete') ? 'cleanup' : 'none' };
@@ -105,5 +110,6 @@ export async function persistDeploymentManifest(deps: Parameters<typeof persistM
 }): Promise<void> {
   if (input.inventory.manifest.installation.installationId !== input.deployment.installationId) throw new Error('deployment installation identity mismatch');
   await persistManifest(deps, input.expectedFingerprint, parseInventoryManifest({ ...input.inventory.manifest,
-    accounts: input.inventory.accounts, targets: input.deployment.targets }));
+    accounts: input.inventory.accounts, targets: [...input.deployment.targets,
+      ...(input.inventory.manifest.targets ?? []).filter((t) => isAccountArchived(input.inventory, t.accountId) && !input.deployment.targets.some((next) => next.key === t.key))] }));
 }

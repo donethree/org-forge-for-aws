@@ -43,6 +43,11 @@ Generated config/live context are disposable projections. CODE_ZIP needs no Git
 history for identity. Missing/foreign stacks, failed state and writer conflicts
 fail closed. Config removal never closes accounts; explicit retirement remains
 separate. Reenable preserves original identities rather than recreating names.
+Explicit retirement checkpoints verified deactivation evidence and closure
+intent/result in the management root. Retired-account targets remain historical
+ownership records but are excluded from executable deployment/readiness reads;
+interrupted closure-result checkpoints recover from Organizations state without
+assuming a role in the retired member. Unrecorded absence is not retirement.
 
 ## Identity Center and GitOps
 

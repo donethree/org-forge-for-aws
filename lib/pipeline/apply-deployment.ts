@@ -4,6 +4,7 @@ import { promoteOwned, registerPending, templateFingerprint } from '../inventory
 import { reconcileTargets, deleteAssignmentStack } from './reconcile-targets.js';
 import type { DeploymentManifest, DeploymentTarget } from './deployment-manifest.js';
 import { deploymentTargetSchema } from './deployment-target.js';
+import { isAccountArchived, recoverRetirementReceipts } from '../lifecycle/retirement-state.js';
 
 export interface DeploymentApplyDeps {
   loadInventory(): Promise<InventorySnapshot>;
@@ -58,6 +59,7 @@ export async function applyDeploymentManifest(deps: DeploymentApplyDeps, input: 
   const keys = new Set<string>();
   for (const raw of input.manifest.targets) {
     const target = deploymentTargetSchema.parse(raw);
+    if (isAccountArchived(live, target.accountId)) throw new Error(`retired account target is archived, not executable: ${target.key}`);
     const recorded = live.manifest.targets?.find((t) => t.key === target.key);
     if (recorded && recorded.updateOwner !== target.updateOwner) throw new Error(`native update owner changed for ${target.key}: explicit migration is required`);
     if (!knownAccounts.has(target.accountId) || (target.kind === 'management') !== (target.accountId === live.manifest.installation.managementAccountId)) {
@@ -91,6 +93,8 @@ export async function applyDeploymentManifest(deps: DeploymentApplyDeps, input: 
     await checkpoint(next);
   };
   const previous: Record<string, OwnedStackSnapshot> = {};
+  const recovered = recoverRetirementReceipts(live);
+  if (!isDeepStrictEqual(recovered, live.manifest)) await checkpoint(recovered);
   const abandoned: DeploymentTarget[] = [];
   const targets = input.manifest.targets;
   for (const target of targets) {
