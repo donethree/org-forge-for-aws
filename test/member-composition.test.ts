@@ -6,6 +6,11 @@ import { nativeContext } from './fixtures/native-context.js';
 import { deliveryFixture } from './fixtures/delivery.js';
 import { deliveryNames } from '../lib/project-delivery/names.js';
 import { trustAllows } from './fixtures/authorization.js';
+import { App } from 'aws-cdk-lib';
+import { CentralDomainStack } from '../lib/dns/central-domain-stack.js';
+import { deployTemplate } from '../lib/pipeline/deploy-topology.js';
+import type { CfnClient, StackSummary } from '../lib/bootstrap/ensure-management-stack.js';
+import type { CfnTemplate } from '../lib/inventory/types.js';
 
 test('native member composition uses the shared manifest, with account/region-specific baselines and no empty submissions', () => {
   const f = nativeContext(); const manifest = buildDeploymentManifest({ ...f, previous: [] });
@@ -48,4 +53,58 @@ test('management assignments are synthesized only from live decoded group IDs an
   expect(() => synthesizeManagementAssignments({ ...f, groupOutputs: {} })).toThrow(/group/i);
   delete f.context.generated.identityCenter.permissionSetArns;
   expect(() => synthesizeManagementAssignments({ ...f, groupOutputs: { [groupOutputKey('OrgAdmins')]: 'g-native' } })).toThrow(/ARN|OrganizationAdmin/);
+});
+
+// This file runs synthesis. Under no-synthesis restrictions, run the separate
+// native-stack-synthesizer.test.ts constructor checks, not this output contract.
+test('all asset-free native member templates create without toolkit SSM parameters or asset publication', async () => {
+  const f = nativeContext(true);
+  const manifest = buildDeploymentManifest({ ...f, previous: [] });
+  const templates = synthesizeMemberTemplates({ ...f, manifest });
+  const cases = manifest.targets.filter((target) => target.kind === 'member' && target.purpose !== 'pipeline')
+    .map((target) => ({ accountId: target.accountId, region: target.region, stackName: target.stackName, template: templates[target.key] }));
+  // The default fixture has no DNS account; cover its optional native constructor
+  // too, without pretending that a disabled DNS target belongs to the manifest.
+  const dnsApp = new App({ autoSynth: false, context: { '@aws-cdk/core:versionReporting': false } });
+  const dns = new CentralDomainStack(dnsApp, 'CentralDomainStack', { env: { account: '444444444444', region: 'us-west-2' }, parentDomains: ['example.com'] });
+  cases.push({ accountId: '444444444444', region: 'us-west-2', stackName: dns.stackName,
+    template: dnsApp.synth().getStackArtifact(dns.artifactId).template as CfnTemplate });
+  expect(cases).toHaveLength(8);
+  for (const { accountId, region, stackName, template } of cases) {
+    const text = JSON.stringify(template);
+    expect(text, stackName).not.toContain('BootstrapVersion');
+    expect(text, stackName).not.toContain('/cdk-bootstrap/');
+    expect(text, stackName).not.toContain('aws:asset');
+    expect(text, stackName).not.toContain('cdk:asset');
+    expect(template.Rules, stackName).toBeUndefined();
+    let created: StackSummary | undefined;
+    const cfn: CfnClient = {
+      async describeStacks() { return { Stacks: created ? [created] : [] }; },
+      async createChangeSet(input) {
+        const submitted = JSON.parse(String(input.TemplateBody)) as { Parameters?: Record<string, { Type: string; Default?: string }> };
+        // CloudFormation resolves SSM-supplied parameter types even when no
+        // application assets exist. This fresh account has no SSM parameters.
+        for (const parameter of Object.values(submitted.Parameters ?? {})) {
+          if (parameter.Type.startsWith('AWS::SSM::Parameter::Value<')) {
+            throw Object.assign(new Error(`Parameters: [${parameter.Default}] cannot be found.`), { name: 'ValidationError' });
+          }
+        }
+        expect(input.ChangeSetType).toBe('CREATE');
+        return {};
+      },
+      async executeChangeSet() {
+        created = { StackName: stackName, StackId: `arn:aws:cloudformation:${region}:${accountId}:stack/${stackName}/native`, StackStatus: 'CREATE_COMPLETE',
+          Tags: [{ Key: 'org-forge:installation', Value: manifest.installationId }], Outputs: [] };
+        return {};
+      },
+      async waitFor() { return {}; },
+    };
+    const ownership = { installationId: manifest.installationId, accountId, region, expectedStackId: null };
+    await expect(deployTemplate(cfn, { stackName, ownership, templateBody: JSON.stringify({ ...template,
+      Parameters: { BootstrapVersion: { Type: 'AWS::SSM::Parameter::Value<String>', Default: '/cdk-bootstrap/hnb659fds/version' } } }) }))
+      .rejects.toThrow('/cdk-bootstrap/hnb659fds/version');
+    expect(created).toBeUndefined();
+    await deployTemplate(cfn, { stackName, ownership, templateBody: text });
+    expect(created?.StackStatus).toBe('CREATE_COMPLETE');
+  }
 });

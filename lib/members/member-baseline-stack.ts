@@ -1,6 +1,7 @@
 import * as cdk from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
+import { nativeSynthesizer } from '../bootstrap/native-synthesizer.js';
 
 export interface MemberBaselineStackProps extends cdk.StackProps {
   orgInfraAccountId: string;
@@ -10,7 +11,7 @@ export interface MemberBaselineStackProps extends cdk.StackProps {
 /** Platform-only member access; external project delivery gets separate scoped foundations. */
 export class MemberBaselineStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: MemberBaselineStackProps) {
-    super(scope, id, props);
+    super(scope, id, { ...props, synthesizer: props.synthesizer ?? nativeSynthesizer() });
     if (!/^\d{12}$/.test(props.orgInfraAccountId) || !/^\d{12}$/.test(props.env?.account ?? '')) {
       throw new Error('member foundations require concrete 12-digit org-infra and target account IDs');
     }

@@ -3,6 +3,7 @@ import * as sso from 'aws-cdk-lib/aws-sso';
 import { Construct } from 'constructs';
 import type { AccessStackAssignment } from './access-stack.js';
 import { accessId } from './permission-set-outputs.js';
+import { nativeSynthesizer } from '../bootstrap/native-synthesizer.js';
 
 export interface OrgForgeAccessAssignmentsStackProps extends cdk.StackProps {
   instanceArn: string;
@@ -17,7 +18,7 @@ export function assignmentLogicalId(a: AccessStackAssignment): string {
 
 export class OrgForgeAccessAssignmentsStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: OrgForgeAccessAssignmentsStackProps) {
-    super(scope, id, props);
+    super(scope, id, { ...props, synthesizer: props.synthesizer ?? nativeSynthesizer() });
     const seen = new Set<string>();
     for (const assignment of props.assignments) {
       const logicalId = assignmentLogicalId(assignment);

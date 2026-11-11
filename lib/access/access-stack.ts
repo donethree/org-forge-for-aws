@@ -3,6 +3,7 @@ import * as identitystore from 'aws-cdk-lib/aws-identitystore';
 import * as sso from 'aws-cdk-lib/aws-sso';
 import { Construct } from 'constructs';
 import { accessId, groupOutputKey, permissionSetOutputKey } from './permission-set-outputs.js';
+import { nativeSynthesizer } from '../bootstrap/native-synthesizer.js';
 
 export interface AccessStackAssignment {
   group: string;
@@ -23,7 +24,7 @@ export class OrgForgeAccessResourcesStack extends cdk.Stack {
   readonly permissionSetArns: Record<string, string> = {};
 
   constructor(scope: Construct, id: string, props: OrgForgeAccessResourcesStackProps) {
-    super(scope, id, props);
+    super(scope, id, { ...props, synthesizer: props.synthesizer ?? nativeSynthesizer() });
     for (const name of new Set(props.groups ?? [])) {
       const group = new identitystore.CfnGroup(this, accessId('Group', [name]), {
         identityStoreId: props.identityStoreId, displayName: name,

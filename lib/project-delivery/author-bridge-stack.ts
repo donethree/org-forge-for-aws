@@ -5,6 +5,7 @@ import { parseDeliveryContract } from './contract.js';
 import { deliveryNames } from './names.js';
 import { memberAuthorTrust } from './permissions.js';
 import type { ProjectDeliveryContract } from './types.js';
+import { nativeSynthesizer } from '../bootstrap/native-synthesizer.js';
 
 export interface ProjectAuthorBridgeStackProps extends StackProps { contract: ProjectDeliveryContract; envKey: string; identityCenterEnabled: boolean }
 export class ProjectAuthorBridgeStack extends Stack {
@@ -15,7 +16,8 @@ export class ProjectAuthorBridgeStack extends Stack {
     const stackName = `${n.stackPrefix}AuthorBridge`;
     if (props.env?.account !== undefined && props.env.account !== member.accountId || props.env?.region !== undefined && props.env.region !== c.source.homeRegion ||
         props.stackName !== undefined && props.stackName !== stackName) throw new Error('author bridge environment/native identity mismatch');
-    super(scope, id, { ...props, stackName, env: { account: member.accountId, region: c.source.homeRegion } });
+    super(scope, id, { ...props, synthesizer: props.synthesizer ?? nativeSynthesizer(),
+      stackName, env: { account: member.accountId, region: c.source.homeRegion } });
     Tags.of(this).add('org-forge:installation', c.installationId); Tags.of(this).add('org-forge:project', c.projectKey);
     const bridge = new iam.Role(this, 'AuthorBridge', { roleName: n.authorBridgeRoleName, assumedBy: new iam.AccountPrincipal(member.accountId) });
     const role = bridge.node.defaultChild as iam.CfnRole;

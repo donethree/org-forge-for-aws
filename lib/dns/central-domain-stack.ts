@@ -3,6 +3,7 @@ import * as route53 from 'aws-cdk-lib/aws-route53';
 import { Construct } from 'constructs';
 import { boundedName } from '../config/names.js';
 import { canonicalDomain } from '../config/schema.js';
+import { nativeSynthesizer } from '../bootstrap/native-synthesizer.js';
 
 export interface CentralDomainStackProps extends cdk.StackProps {
   parentDomains: string[];
@@ -25,7 +26,7 @@ export function parentZoneNameserversOutputKey(domain: string): string {
  */
 export class CentralDomainStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: CentralDomainStackProps) {
-    super(scope, id, props);
+    super(scope, id, { ...props, synthesizer: props.synthesizer ?? nativeSynthesizer() });
     const domains = props.parentDomains.map(canonicalDomain);
     if (new Set(domains).size !== domains.length) throw new Error('duplicate canonical DNS domain');
     for (const domain of domains) {

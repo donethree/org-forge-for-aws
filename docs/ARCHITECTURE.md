@@ -49,6 +49,11 @@ separate. Reenable preserves original identities rather than recreating names.
 Organization CI reconciles config with native ownership and dependency-ordered,
 per-stack checkpoints. The platform toolkit covers org-infra only; project
 accounts bootstrap their own CDK toolkits during the admin-run first install.
+Asset-free native platform stacks (member access, repositories, DNS and project
+handoff roles) default to bootstrapless synthesis and require no target toolkit
+SSM version parameter or asset publishing. These defaults reject file/Docker
+assets; asset-bearing changes need an explicit deployment design. The organization
+pipeline keeps normal CDK synthesis and its org-infra toolkit.
 Identity-disabled
 fresh installs make no identity calls; disabling managed identity deletes/waits
 only assignment stacks and retains reusable groups/sets. OrganizationAdmin is the

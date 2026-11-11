@@ -5,6 +5,7 @@ import { parseDeliveryContract, deliveryContractDigest } from './contract.js';
 import { deliveryNames } from './names.js';
 import { sourceProjectStatements } from './permissions.js';
 import type { ProjectDeliveryContract } from './types.js';
+import { nativeSynthesizer } from '../bootstrap/native-synthesizer.js';
 
 export interface ProjectFoundationStackProps extends StackProps { contract: ProjectDeliveryContract }
 export class ProjectFoundationStack extends Stack {
@@ -12,7 +13,8 @@ export class ProjectFoundationStack extends Stack {
     const c = parseDeliveryContract(props.contract); const n = deliveryNames(c.installationId, c.projectKey);
     if (props.env?.account !== undefined && props.env.account !== c.source.accountId || props.env?.region !== undefined && props.env.region !== c.source.homeRegion ||
         props.stackName !== undefined && props.stackName !== c.source.foundationStackName) throw new Error('project foundation environment/native identity mismatch');
-    super(scope, id, { ...props, stackName: c.source.foundationStackName, env: { account: c.source.accountId, region: c.source.homeRegion } });
+    super(scope, id, { ...props, synthesizer: props.synthesizer ?? nativeSynthesizer(),
+      stackName: c.source.foundationStackName, env: { account: c.source.accountId, region: c.source.homeRegion } });
     Tags.of(this).add('org-forge:installation', c.installationId); Tags.of(this).add('org-forge:project', c.projectKey);
     this.templateOptions.metadata = { OrgForgeDeliveryFoundation: { version: 3, installationId: c.installationId, projectKey: c.projectKey,
       authorRoleName: n.authorRoleName, sourceDeploymentRoleName: n.sourceDeploymentRoleName } };
