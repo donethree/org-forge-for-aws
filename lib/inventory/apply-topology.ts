@@ -36,6 +36,7 @@ export async function applyInventoryTopology(deps: InventoryTopologyDeps): Promi
     const actual = await deps.readStack(name);
     const registered = live.manifest.stacks[name];
     if (actual && !registered) throw new Error(`unregistered native topology collision: ${name}; refusing adoption`);
+    if (actual && registered?.state === 'pending') throw new Error(`pending creation ${name} differs from verified creation intent: recovery required`);
     if (!actual && registered?.state === 'owned') throw new Error(`missing owned topology ${name}: recovery required`);
     const ownership = { installationId: live.manifest.installation.installationId,
       accountId: live.manifest.installation.managementAccountId, region: live.manifest.installation.homeRegion,

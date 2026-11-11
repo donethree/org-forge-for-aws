@@ -121,8 +121,8 @@ test('actual SDK toolkit requests submit owned template bodies/tags, verify phys
       expect([accountId, region]).toEqual(['222222222222', 'us-west-2']); return { cfn, codepipeline: {} as CodePipelineClient };
     }, async waitFor(_client, state) { waits.push(state); },
   });
-  await adapter.bootstrapTarget(t, template, true);
-  await adapter.bootstrapTarget(t, template, false);
+  await adapter.bootstrapTarget(t, template, true, null);
+  await adapter.bootstrapTarget(t, template, false, 'arn:aws:cloudformation:us-west-2:222222222222:stack/CDKToolkit/fixture');
   const writes = calls.filter((c) => c.name === 'CreateChangeSetCommand');
   expect(writes).toHaveLength(1);
   expect(writes[0].input).toMatchObject({ StackName: 'CDKToolkit', ChangeSetType: 'CREATE', Tags: [{ Key: 'org-forge:installation', Value: installationId }] });

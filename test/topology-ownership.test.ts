@@ -66,6 +66,12 @@ test('successful pending creation is recovered without a second deploy', async (
   expect(live.manifest.stacks[name].state).toBe('owned');
 });
 
+test('pending creation never authorizes updating a same-installation collision with a different template', async () => {
+  const f = fixture(); f.register('pending'); f.snapshots[name] = f.native();
+  await expect(applyInventoryTopology(f.deps)).rejects.toThrow(/pending.*creation|creation.*intent|recovery/i);
+  expect(f.events).toEqual([]);
+});
+
 test('retry after checkpoint but before an owned update keeps the original stack identity', async () => {
   const f = fixture(); f.snapshots[name] = f.native(); f.register('owned');
   const deploy = f.deps.deploy;
