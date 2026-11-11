@@ -72,8 +72,9 @@ test('all asset-free native member templates create without toolkit SSM paramete
   expect(cases).toHaveLength(8);
   for (const { accountId, region, stackName, template } of cases) {
     const text = JSON.stringify(template);
-    expect(text, stackName).not.toContain('BootstrapVersion');
-    expect(text, stackName).not.toContain('/cdk-bootstrap/');
+    // An IAM permission mentioning the bootstrap SSM path does not resolve it.
+    // Check declarations/rules here; the CFN fake below checks SSM resolution.
+    expect(template.Parameters ?? {}, stackName).not.toHaveProperty('BootstrapVersion');
     expect(text, stackName).not.toContain('aws:asset');
     expect(text, stackName).not.toContain('cdk:asset');
     expect(template.Rules, stackName).toBeUndefined();
