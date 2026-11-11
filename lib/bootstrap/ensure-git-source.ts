@@ -14,6 +14,7 @@ export interface EnsureGitSourceInput {
   expectedSourceFingerprint?: string;
 }
 type Runner = { run: typeof runCommand };
+export interface SeededGitRevision { status: 'pushed' | 'already-seeded'; revisionId: string }
 const GIT_TIMEOUT = 120_000;
 
 function generatedPath(path = 'config/organization.generated.ts') {
@@ -91,11 +92,11 @@ export function sourceGitEnv(input: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /** Compare, fetch and push exactly HEAD to the same destination, never a local main. */
-export async function ensureInitialGitRevision(deps: Runner, input: EnsureGitSourceInput): Promise<'pushed' | 'already-seeded'> {
+export async function ensureInitialGitRevision(deps: Runner, input: EnsureGitSourceInput): Promise<SeededGitRevision> {
   return withAwsCliSession(input.sourceChain, (env) => seedCommittedRevision(deps, input, sourceGitEnv(env)));
 }
 
-async function seedCommittedRevision(deps: Runner, input: EnsureGitSourceInput, env: NodeJS.ProcessEnv): Promise<'pushed' | 'already-seeded'> {
+async function seedCommittedRevision(deps: Runner, input: EnsureGitSourceInput, env: NodeJS.ProcessEnv): Promise<SeededGitRevision> {
   if (!isAbsolute(input.remoteUrl)) {
     let remote: URL;
     try { remote = new URL(input.remoteUrl); } catch { throw new Error('Git remote must be a credential-free HTTPS URL'); }
@@ -118,7 +119,7 @@ async function seedCommittedRevision(deps: Runner, input: EnsureGitSourceInput, 
   const lines = (await at(['ls-remote', '--heads', remoteName, destination])).stdout.trim().split('\n').filter(Boolean);
   if (lines.length > 1 || lines.some((line) => line.split(/\s+/)[1] !== destination)) throw new Error('Git remote returned unexpected destination refs');
   const remoteSha = lines[0]?.split(/\s+/)[0];
-  if (remoteSha === head) return 'already-seeded';
+  if (remoteSha === head) return { status: 'already-seeded', revisionId: head };
   if (remoteSha) {
     await at(['fetch', '--no-tags', remoteName, destination]);
     if ((await at(['rev-parse', 'FETCH_HEAD'])).stdout.trim() !== remoteSha) throw new Error('remote revision changed during seeding: inspect and retry');
@@ -131,5 +132,5 @@ async function seedCommittedRevision(deps: Runner, input: EnsureGitSourceInput, 
   await assertCommittedBootstrapSource(deps, { ...input, expectedSourceFingerprint: sourceFingerprint });
   if ((await at(['rev-parse', '--verify', 'HEAD'])).stdout.trim() !== head) throw new Error('local HEAD changed during seeding: inspect and retry');
   await at(['push', remoteName, `HEAD:${destination}`]);
-  return 'pushed';
+  return { status: 'pushed', revisionId: head };
 }

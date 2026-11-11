@@ -1,0 +1,81 @@
+import { expect, test, vi } from 'vitest';
+import type { CodePipelineClient } from '@aws-sdk/client-codepipeline';
+import { createHandoffClient, verifyPipelineHandoff } from '../lib/bootstrap/pipeline-handoff.js';
+
+const revisionId = 'a'.repeat(40);
+const input = { pipelineName: 'OrgPipe', revisionId, timeoutMs: 50, pollMs: 0 };
+
+test('adopts the automatic pre-approval execution instead of starting a duplicate', async () => {
+  const codepipeline = { findExecution: vi.fn(async () => 'automatic'), startExecution: vi.fn(async () => ({ executionId: 'duplicate' })),
+    getExecution: vi.fn().mockResolvedValueOnce({ status: 'InProgress', revisionId }).mockResolvedValueOnce({ status: 'Succeeded', revisionId }) };
+  await expect(verifyPipelineHandoff({ codepipeline }, input)).resolves.toEqual({ status: 'control-plane-installed', pending: [] });
+  expect(codepipeline.startExecution).not.toHaveBeenCalled();
+  expect(codepipeline.getExecution.mock.calls.every(([, id]) => id === 'automatic')).toBe(true);
+});
+
+test('approval pause followed by success resumes the same intended revision without another execution', async () => {
+  let approved = false;
+  const codepipeline = { findExecution: vi.fn(async () => 'approved-run'), startExecution: vi.fn(async () => ({ executionId: 'redundant' })),
+    async getExecution() { return { status: approved ? 'Succeeded' : 'InProgress', revisionId, approvalPending: !approved }; } };
+  expect((await verifyPipelineHandoff({ codepipeline }, input)).status).toBe('awaiting-approval');
+  approved = true;
+  expect((await verifyPipelineHandoff({ codepipeline }, input)).status).toBe('control-plane-installed');
+  expect(codepipeline.startExecution).not.toHaveBeenCalled();
+});
+
+test('waits for source-triggered visibility rather than starting work from an empty listing', async () => {
+  const codepipeline = { findExecution: vi.fn().mockResolvedValueOnce(null).mockResolvedValue('event-run'),
+    startExecution: vi.fn(async () => ({ executionId: 'duplicate' })), async getExecution() { return { status: 'Succeeded', revisionId }; } };
+  await verifyPipelineHandoff({ codepipeline }, input);
+  expect(codepipeline.findExecution).toHaveBeenCalledTimes(2);
+  expect(codepipeline.startExecution).not.toHaveBeenCalled();
+});
+
+test('missing matching source execution times out without reporting success or starting another run', async () => {
+  const codepipeline = { async findExecution() { return null; }, startExecution: vi.fn(async () => ({ executionId: 'wrong-run' })),
+    async getExecution() { return { status: 'Succeeded', revisionId: 'b'.repeat(40) }; } };
+  await expect(verifyPipelineHandoff({ codepipeline }, { ...input, timeoutMs: 1 })).rejects.toThrow(/revision|source|timed out/i);
+  expect(codepipeline.startExecution).not.toHaveBeenCalled();
+});
+
+test('a successful execution with a different or missing artifact revision cannot prove installation', async () => {
+  for (const actual of ['b'.repeat(40), undefined]) {
+    const codepipeline = { async findExecution() { return 'wrong-source'; }, async startExecution() { return { executionId: 'wrong-source' }; },
+      async getExecution() { return { status: 'Succeeded', revisionId: actual }; } };
+    await expect(verifyPipelineHandoff({ codepipeline }, input)).rejects.toThrow(/revision|source/i);
+  }
+});
+
+function sdk(options: { revision?: string; repeatedToken?: boolean } = {}) {
+  const reads: { name: string; input: any }[] = [];
+  const client = { async send(command: any) {
+    const name = command.constructor.name; reads.push({ name, input: command.input });
+    if (name === 'GetPipelineCommand') return { pipeline: { name: 'OrgPipe', stages: [
+      { name: 'SourceStage', actions: [{ name: 'NativeSource', actionTypeId: { category: 'Source', provider: 'CodeCommit' },
+        configuration: { RepositoryName: 'organization', BranchName: 'main' }, outputArtifacts: [{ name: 'OrganizationRevision' }] }] },
+      { name: 'ReviewFoundation', actions: [{ name: 'Review', actionTypeId: { category: 'Approval' } }] },
+    ] } };
+    if (name === 'ListPipelineExecutionsCommand') return !command.input.nextToken || options.repeatedToken
+      ? { pipelineExecutionSummaries: [{ pipelineExecutionId: 'other-revision', sourceRevisions: [{ actionName: 'NativeSource', revisionId: 'b'.repeat(40) }] }], nextToken: 'page2' }
+      : { pipelineExecutionSummaries: [{ pipelineExecutionId: 'intended', sourceRevisions: [{ actionName: 'NativeSource', revisionId }] }] };
+    if (name === 'GetPipelineExecutionCommand') return { pipelineExecution: { pipelineName: 'OrgPipe', pipelineExecutionId: command.input.pipelineExecutionId,
+      status: 'InProgress', artifactRevisions: [{ name: 'OrganizationRevision', revisionId: options.revision ?? revisionId }] } };
+    if (name === 'GetPipelineStateCommand') return { pipelineName: 'OrgPipe', stageStates: [{ stageName: 'ReviewFoundation', latestExecution: { pipelineExecutionId: 'intended' },
+      actionStates: [{ actionName: 'Review', latestExecution: { status: 'InProgress', token: 'token' } }] }] };
+    throw new Error(`unexpected SDK operation: ${name}`);
+  } } as unknown as CodePipelineClient;
+  return { client, reads };
+}
+
+test('SDK execution selection paginates and binds the actual CodeCommit action revision, not merely a paused pipeline', async () => {
+  const f = sdk(); const client = createHandoffClient(f.client);
+  expect(await client.findExecution('OrgPipe', revisionId)).toBe('intended');
+  expect(await client.getExecution('OrgPipe', 'intended')).toEqual({ status: 'InProgress', revisionId, approvalPending: true });
+  expect(f.reads.filter((r) => r.name === 'ListPipelineExecutionsCommand').map((r) => r.input.nextToken)).toEqual([undefined, 'page2']);
+  expect(f.reads.some((r) => /Start|Put/.test(r.name))).toBe(false);
+});
+
+test('SDK execution listing rejects repeated pagination tokens instead of looping', async () => {
+  const f = sdk({ repeatedToken: true });
+  await expect(createHandoffClient(f.client).findExecution('OrgPipe', revisionId)).rejects.toThrow(/pagination|token/i);
+});

@@ -30,7 +30,7 @@ test('pushes initial commit to empty remote', async () => {
   const workdir = await localRepoWithCommit('a');
   const remoteUrl = await bareRemote();
   const result = await ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceChain });
-  expect(result).toBe('pushed');
+  expect(result).toEqual({ status: 'pushed', revisionId: (await git(workdir, 'rev-parse', 'HEAD')).stdout.trim() });
   const ls = await git(workdir, 'ls-remote', remoteUrl, 'main');
   expect(ls.stdout).toContain('refs/heads/main');
 });
@@ -39,8 +39,9 @@ test('already-seeded when remote matches', async () => {
   const workdir = await localRepoWithCommit('b');
   const remoteUrl = await bareRemote();
   const input = { workdir, remoteUrl, sourceChain };
-  expect(await ensureInitialGitRevision({ run: runCommand }, input)).toBe('pushed');
-  expect(await ensureInitialGitRevision({ run: runCommand }, input)).toBe('already-seeded');
+  const revisionId = (await git(workdir, 'rev-parse', 'HEAD')).stdout.trim();
+  expect(await ensureInitialGitRevision({ run: runCommand }, input)).toEqual({ status: 'pushed', revisionId });
+  expect(await ensureInitialGitRevision({ run: runCommand }, input)).toEqual({ status: 'already-seeded', revisionId });
 });
 
 test('refuses foreign history', async () => {
@@ -160,6 +161,6 @@ test('generated-only refresh preserves the validated source fingerprint and can 
     writeFileSync(join(workdir, 'config/organization.generated.ts'), 'export default {};\n');
     await commitGeneratedFile({ run: runCommand }, { workdir });
     expect(await assertBootstrapGitPrerequisites(prerequisites, { workdir })).toBe(expectedSourceFingerprint);
-    expect(await ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceChain, expectedSourceFingerprint })).toBe('pushed');
+    expect(await ensureInitialGitRevision({ run: runCommand }, { workdir, remoteUrl, sourceChain, expectedSourceFingerprint })).toEqual({ status: 'pushed', revisionId: (await git(workdir, 'rev-parse', 'HEAD')).stdout.trim() });
   } finally { rmSync(workdir, { recursive: true, force: true }); rmSync(remoteUrl, { recursive: true, force: true }); }
 });

@@ -261,6 +261,7 @@ async function main(): Promise<BootstrapOutcome> {
   });
   let lastInventory = nativeInventory;
   const repoUrl = `https://git-codecommit.${region}.amazonaws.com/v1/repos/organization`;
+  let seededRevision = '';
   await applyBootstrapTargets({ ...deployment,
     async loadInventory() {
       const live = await loadLiveInventory({ cfn: cfnClient, orgs, sts, organizationName: config.organizationName, homeRegion: region, mode: 'steady' });
@@ -276,9 +277,11 @@ async function main(): Promise<BootstrapOutcome> {
         ownership: { installationId: nativeInventory.manifest.installation.installationId, accountId: callerAccountId,
           region, expectedStackId: lastInventory.stacks[ROOT_INVENTORY_STACK].stackId } }); } }, expected, next);
     },
-    async seedSource(repository) { await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(),
+    async seedSource(repository) { const seeded = await ensureInitialGitRevision({ run: runCommand }, { workdir: process.cwd(),
       remoteUrl: `https://git-codecommit.${repository.region}.amazonaws.com/v1/repos/${repository.repositoryName}`,
-      trackingBranch: repository.branch, sourceChain: memberChain(repository.accountId, repository.region), expectedSourceFingerprint }); },
+      trackingBranch: repository.branch, sourceChain: memberChain(repository.accountId, repository.region), expectedSourceFingerprint });
+      seededRevision = seeded.revisionId;
+    },
   }, { config, identityCenter: discovered.identityCenter });
 
   const deployRoleArn = `arn:aws:iam::${ids.accountIds.orgInfra}:role/OrgForgeDeployBuildRole`;
@@ -287,7 +290,7 @@ async function main(): Promise<BootstrapOutcome> {
 
   const codepipelineClient = new CodePipelineClient({ region, credentials: memberProvider(ids.accountIds.orgInfra, region) });
 
-  const outcome = await verifyPipelineHandoff({ codepipeline: createHandoffClient(codepipelineClient) }, { pipelineName: 'OrgForgeOrganizationPipeline' });
+  const outcome = await verifyPipelineHandoff({ codepipeline: createHandoffClient(codepipelineClient) }, { pipelineName: 'OrgForgeOrganizationPipeline', revisionId: seededRevision });
 
   console.log(`bootstrap ${outcome.status}:
   org-infra: ${ids.accountIds.orgInfra}
