@@ -1,8 +1,8 @@
 # F[ORG]E — Quickstart — first install and first project
 
 **Implemented foundation; live AWS acceptance remains pending.** Use the
-[README's supervised live-test walkthrough](../README.md#getting-started-supervised-live-aws-test)
-for a standalone management account and first beta project. Application pipeline
+[README Getting started](../README.md#getting-started)
+for the permanent installation and ongoing GitOps instructions. Application pipeline
 installation remains project-owned. These are operator instructions, not a live
 acceptance result or a production-readiness certification.
 
@@ -35,7 +35,8 @@ pnpm synth
 ```
 
 An undiscovered placeholder-root synth is an offline preview, never permission to
-deploy. Secure root/MFA, use Organizations ALL features, prepare deliverable
+deploy. Secure root/MFA, use Organizations ALL features with SERVICE_CONTROL_POLICY
+ENABLED on the organization root, prepare deliverable
 emails and enable the home-region Identity Center organization instance when
 needed. Enroll humans and group memberships explicitly. Set up Git author and AWS
 CLI CodeCommit helper, then commit all intended source/imported declarations:

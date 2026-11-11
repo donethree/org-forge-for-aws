@@ -80,14 +80,13 @@ and [management-account best practices](https://docs.aws.amazon.com/organization
   Current validation does not enforce that intersection or enable opt-in regions
   in new accounts. See the limitations below before choosing other regions.
 
-## Getting started: supervised live AWS test
+## Getting started
 
-These are **commands for you to run deliberately**, not evidence that a live test
-has passed. Account creation and pipeline activity incur charges. Use a dedicated
-standalone account/new organization without production workloads. This pilot
-keeps DNS/prod/sandbox disabled and creates **three new member accounts**:
-`org-infra`, `source` and one project beta account, in addition to your management
-account. Account emails must not already belong to AWS accounts.
+Follow the [one-time prerequisites](#one-time-human-prerequisites) and
+[operating limitations](#known-operating-limitations) before installing. The steps
+below cover configuration, initial installation, account/access handoff and
+ongoing GitOps. Bootstrap changes billable AWS resources; running it is an explicit
+operator decision, not a read-only check or evidence of production readiness.
 
 ### 1. Prepare the management account and tools
 
@@ -97,22 +96,24 @@ account. Account emails must not already belong to AWS accounts.
    credentials must never go in this repository. If you currently have only root
    console access, establish non-root administrative access first; see the
    [AWS CLI authentication/configuration guide](https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-configure.html).
-2. In the AWS Organizations console, create an organization with **ALL features**
-   using this standalone account. It becomes the management account. Verify the
-   root's **SERVICE_CONTROL_POLICY is ENABLED**. Do not use an existing production
-   organization for this first test.
-3. Enable the **organization instance** of IAM Identity Center in `us-west-2`.
-   Keep the starter's identity groups/permission sets unchanged. Human enrollment
-   and group membership happen after the foundation pipeline provisions them.
+2. Use the intended management account's **ALL-features** organization. If the
+   account is standalone, create the organization in the AWS Organizations console
+   first. Verify the root's **SERVICE_CONTROL_POLICY is ENABLED**. Review existing
+   policies/resources before installing into an existing organization; existing
+   workload/member-account adoption is unsupported.
+3. If identity is enabled, enable the **organization instance** of IAM Identity
+   Center in your chosen home region (`us-west-2` in the example below).
+   Use the supported identity groups/permission sets from the starter. Human
+   enrollment and group membership happen after the foundation pipeline provisions them.
 4. Check Organizations account-creation quotas, deliverable email aliases and
-   CodeCommit/CodePipeline availability for these accounts in `us-west-2`.
+   CodeCommit/CodePipeline availability in your chosen home region.
 5. Install a current patched Node 22 version (at least 22.13), pnpm **11.10.0**,
    Git and AWS CLI v2. Clone your own copy of this repository and configure your
    Git author. Authenticate before running the commands below.
 
 ```bash
-git clone <your-repository-url> org-forge-live-test
-cd org-forge-live-test
+git clone <your-repository-url> org-forge
+cd org-forge
 git config user.name "Your Name"
 git config user.email "your-author-email@example.com"
 node --version
@@ -124,17 +125,18 @@ aws sts get-caller-identity --profile management
 Confirm the returned account ID is the intended management account. The last
 command is read-only, but the installation command in step 3 is not.
 
-### 2. Configure one beta project and commit the source
+### 2. Configure the organization and projects
 
 ```bash
 pnpm install --frozen-lockfile
 cp config/organization.config.example.ts config/organization.config.ts
 ```
 
-For this pilot, replace the copied config with the following shape. Replace
-**every uppercase placeholder** first; choose a unique organization slug, an
-email domain you control and a working billing inbox. The imported starter keeps
-the supported Identity Center/security configuration; no AWS IDs are supplied.
+Replace the copied config with the following starting shape and replace **every
+uppercase placeholder**. It declares org-infra, source and one project's beta
+account. DNS, prod and sandbox accounts are omitted; enable them deliberately as
+needed. Use `projects: []` for foundation-only installation. The imported starter
+keeps the supported Identity Center/security configuration; no AWS IDs are supplied.
 
 ```ts
 import starter from './organization.config.example.js';
@@ -149,14 +151,14 @@ const config = {
   dns: { parentDomains: [], createHostedZone: false },
   billing: { alertEmails: ['YOUR_BILLING_EMAIL'] },
   projects: [{
-    key: 'pilot',
-    repository: 'pilot',
+    key: 'app',
+    repository: 'app',
     delivery: { enabled: true, branch: 'main' },
     environments: {
       beta: {
         enabled: true,
-        accountName: 'pilot-beta',
-        email: 'YOUR_UNUSED_PROJECT_ACCOUNT_EMAIL',
+        accountName: 'app-beta',
+        email: 'YOUR_UNUSED_BETA_ACCOUNT_EMAIL',
         deployRegions: ['us-west-2'],
       },
     },
@@ -168,15 +170,22 @@ export default config;
 
 With this email strategy, the foundation uses `aws+org-infra@YOUR_EMAIL_DOMAIN`
 and `aws+source@YOUR_EMAIL_DOMAIN`; test receipt of these aliases beforehand.
-The project beta email is the explicit unused address you supplied. Use no more
-than ten billing recipients, without duplicates.
+The project beta email is the explicit unused address you supplied. Account emails
+must be unique and must not already belong to AWS accounts. Use no more than ten
+billing recipients, without duplicates. See the budget-contact migration constraint
+before changing an existing budget's recipients.
+
+Keep project keys, account names/emails and organization identity stable. Add
+projects/environments through this configuration, not by manually creating accounts.
+Use `repository: false` for an account-only project and do not enable delivery for
+it. Repository delivery otherwise defaults to enabled on branch `main`.
 
 ```bash
 pnpm config:check
 pnpm exec tsc --noEmit
 git add config/organization.config.ts
 git diff --cached
-git commit -m "Configure supervised org-forge pilot"
+git commit -m "Configure organization and projects"
 git status --short
 ```
 
@@ -186,11 +195,11 @@ permitted generated-file exception is `config/organization.generated.ts`.
 
 ### 3. Preflight, then install the control plane
 
-Because you created the organization in step 1, no creation flag is needed.
+With an existing organization as described in step 1, no creation flag is needed.
 
 First inspect the fresh checkout's Git configuration. It should not already have
-a `codecommit` remote or any URL/push rewriting for this pilot. If it does, stop
-and resolve the destination explicitly before seeding (R06); do not overwrite an
+a `codecommit` remote or any URL/push rewriting. If it does, stop and resolve the
+destination explicitly before seeding (R06); do not overwrite an
 unrelated remote. The second command below can exit 1 when no matching settings
 exist, which is the expected clean case.
 
@@ -206,7 +215,9 @@ pnpm org-forge:preflight -- --profile management --bootstrap
 pnpm org-forge:bootstrap -- --profile management
 ```
 
-Preflight is read-only; bootstrap creates/changes AWS resources, creates member
+Initial preflight is read-only and allows an absent native root/missing SSO
+delegation that bootstrap can repair. Without `--bootstrap`, preflight checks
+steady ownership/delegation. Bootstrap creates/changes AWS resources, creates member
 accounts and seeds the organization repository. Do not run it concurrently with
 other foundation writers. If deliberately letting bootstrap create an absent
 organization instead, its explicit `--create-organization` flag is the alternative
@@ -215,6 +226,8 @@ setup after creating the organization.
 
 Follow JSON output and the process exit code:
 - `awaiting-prerequisites` / exit **3**: resolve the named prerequisite, then rerun.
+  Missing Identity Center names the management-console region and stops before
+  stack changes; enabling it is human work.
 - `awaiting-approval` / exit **3**: inspect and approve the **named pipeline
   execution** in org-infra. For the first approval, your management administrator
   can switch/assume into org-infra's `OrganizationAccountAccessRole`; do not wait
@@ -223,7 +236,12 @@ Follow JSON output and the process exit code:
   revision's execution instead of starting a duplicate. A new generated-file or
   configuration commit is a new revision and can require another approval.
 - `control-plane-installed` / exit **0**: initial organization pipeline succeeded;
-  this is not yet a project workload acceptance result.
+  human enrollment and project workload installation are separate steps.
+
+If no matching execution appears before the bounded timeout, inspect source
+triggers and native execution history. Bootstrap does not manually queue a
+replacement. Stop and inspect other errors before retrying; do not assume rollback
+removed accounts or the explicitly created organization.
 
 The organization repository is `organization` in **org-infra**, not `source`.
 Before a subsequent bootstrap seed, address R06: verify the effective fetch and
@@ -239,28 +257,46 @@ git remote get-url --push --all codecommit
 ### 4. Verify accounts, repository and access
 
 After the approved reconciliation finishes, verify in the AWS consoles:
-- Organizations contains org-infra, source and pilot-beta under the intended OUs;
-  the management account is unchanged and there is no pilot prod/sandbox/DNS account.
+- Organizations contains the configured foundation and project accounts under the
+  intended OUs, without unexpected additional accounts.
 - Org-infra contains `organization` and `OrgForgeOrganizationPipeline`; the
   intended source revision completed its synth/self-mutation/approved reconciliation.
-- Source contains the protected **`pilot` CodeCommit repository** and its project
-  foundation stack, including `OrgForgeSourceDeploymentRoleArn` output.
-- Pilot-beta contains the native member baseline and project AuthorBridge.
-- Identity Center has the expected groups/sets. Enroll your user/group memberships
-  and verify intended account access, including the beta administrator path.
+- Source contains each declared project repository and its project foundation
+  stack, including `OrgForgeSourceDeploymentRoleArn` when delivery is enabled.
+- Enabled project accounts contain their native baseline and project AuthorBridge
+  where delivery is enabled. A repository can exist before a workload account is ready.
+- If enabled, Identity Center has the expected groups/sets. Enroll user/group memberships
+  and verify intended account access, including beta administration where configured.
 - Management CloudFormation inventory/ownership is healthy and termination
   protection is enabled; verify billing notification receipt separately.
 
-Use [source deployment profiles](docs/QUICKSTART.md#source-deployment-credentials)
+Use the [source access profiles](#source-access-profiles) below
 for the beta-admin → AuthorBridge → source Author/SourceDeploy path. Author is for
 repository work; SourceDeploy is intentionally administrative in shared source.
 Never put management credentials into project code or pipeline configuration.
 
-### 5. Exercise ongoing reconciliation and external project delivery
+The platform does not generate application CDK or pipelines. To deploy an
+application, supply the project's own CDK app and follow the
+[admin-run first install](#admin-run-first-install-per-project-once) below.
+
+### 5. Use the organization repository for ongoing changes
 
 Use org-infra's organization repository for subsequent configuration changes.
-With an authorized org-infra repository profile, explicitly clone its URL printed
-by bootstrap (use a new folder, not a second initial bootstrap):
+Configure a local `org-infra-admin` profile for an authorized org-infra role or
+Identity Center session. For example, this local AWS config chains the existing
+management administrator profile into the new account's access role (replace the
+placeholders; never put credentials in the repository):
+
+```ini
+[profile org-infra-admin]
+source_profile = management
+role_arn = arn:aws:iam::<org-infra-account-id>:role/OrganizationAccountAccessRole
+region = <home-region>
+```
+
+Confirm the caller account is org-infra, then clone the organization URL printed
+by bootstrap into a new folder. This repository is now the source of truth; do not
+repeat initial bootstrap for routine configuration changes.
 
 ```bash
 aws sts get-caller-identity --profile org-infra-admin
@@ -269,24 +305,20 @@ git -c credential.helper= \
     -c credential.UseHttpPath=true clone <printed-organization-clone-url> org-forge-organization
 ```
 
-`org-infra-admin` is a local profile you configure to assume the authorized role
-in org-infra; confirm the returned caller account is org-infra before cloning.
-Edit a small intended configuration change, run `pnpm config:check`,
-commit it, and push `main` using the same command-local helper/profile. Approve
-the resulting organization execution and verify reconciliation completes without
-recreating existing identities. Check actual push destinations before any push.
-Do not use budget-recipient changes for this first exercise (R11 remains open).
-For example, change a budget threshold rather than its recipient list, inspect
-the diff, and run from the new organization clone:
+Edit desired configuration in the new clone, validate it and review the diff.
+Before pushing, verify the effective fetch and **all push** destinations belong
+to the intended org-infra repository, with no divergent URL rewrites (R06).
 
 ```bash
 cd org-forge-organization
+git config user.name "Your Name"
+git config user.email "your-author-email@example.com"
 pnpm install --frozen-lockfile
 # Edit config/organization.config.ts, then:
 pnpm config:check
 git add config/organization.config.ts
 git diff --cached
-git commit -m "Exercise approved foundation reconciliation"
+git commit -m "Update organization configuration"
 git remote get-url --all origin
 git remote get-url --push --all origin
 git -c credential.helper= \
@@ -294,13 +326,11 @@ git -c credential.helper= \
     -c credential.UseHttpPath=true push origin HEAD:refs/heads/main
 ```
 
-The `pilot` repository is initially only a repository/access handoff. Org-forge
-does **not** ship or generate your application CDK/pipeline. Supply your project's
-CDK app, then follow the [admin-run first install](#admin-run-first-install-per-project-once)
-using source SourceDeploy credentials and beta's own administrator credentials
-for target bootstrap. Verify a real project source event, pipeline run, workload
-deployment and protected-branch/access behavior before declaring the pilot passed.
-Account/repository creation alone is not end-to-end project delivery acceptance.
+Inspect and approve the resulting organization pipeline execution; verify the
+reconciliation completes. Serialize it with manual bootstrap/recovery/retirement
+writers. For each new project, repeat the account/access handoff and project-owned
+first install, not the organization installation. Budget-recipient updates need
+the reviewed migration/recovery described under operating limitations (R11).
 
 ### 6. Stop safely if anything fails
 
@@ -309,48 +339,22 @@ Do not delete inventory stacks, recreate account identities or repeatedly rerun
 against failed/nonterminal stacks. Deleting this checkout/config does not close
 accounts or stop billing. External workload teardown is your responsibility;
 account closure is a separate explicit, destructive retirement operation with a
-90-day window. No teardown/retirement is part of this getting-started procedure.
+90-day window. No teardown/retirement is part of onboarding.
 
-## Local commands
+## Local development and packaging
+
+With dependencies installed and configuration prepared:
 
 ```bash
-pnpm install --frozen-lockfile
-cp config/organization.config.example.ts config/organization.config.ts
-# edit naming, deliverable emails, supported region and desired declarations
 pnpm config:check
+pnpm exec tsc --noEmit
 pnpm test
 pnpm synth
 pnpm org-forge:package -- --output dist/org-forge-template.zip
 ```
 
-For an operator-authorized first installation, use `pnpm org-forge:preflight --
---profile management --bootstrap` for read-only initial-install checks (an absent
-root/missing SSO delegation is repairable). Without `--bootstrap`, preflight
-requires steady native ownership/delegation. `pnpm org-forge:bootstrap --
---profile management [--create-organization]` performs explicit installation/repair;
-never pass the creation flag to preflight. Existing billing-only organizations
-are not silently upgraded, and member callers are refused.
-
-Bootstrap emits JSON `awaiting-prerequisites`, `awaiting-approval`, or
-`control-plane-installed`. The first two exit **3** and require a human step,
-not blind retry or a claim of success. Missing Identity Center gives the exact
-management-console region and stops before stack changes. Enable it and rerun.
-The first approval needs authorized org-infra admin credentials if the pipeline
-has not yet created Identity Center groups/sets. Enroll users/group memberships
-after provisioning; MFA/registrar work remains human. Installed means the initial
-organization pipeline succeeded, not project delivery or live acceptance.
-Bootstrap observes the native execution for the exact Git revision seeded to the
-organization repository. An unchanged-revision rerun resumes its approval/success
-without starting another run; a new commit legitimately needs new work/approval.
-If no matching execution appears before the bounded timeout, inspect the source
-trigger and native execution history rather than expecting bootstrap to queue a
-replacement automatically.
-
-New projects declare stable keys, repositories (or `false` for account-only),
-explicit account names/emails and enabled beta/prod/sandbox environments. A
-repository may receive source before any workload account is ready. Delivery
-defaults to enabled on branch `main` for repositories. Org-forge does not
-generate application pipelines and provisions no project CDK toolkits.
+Tests include local synthesis. These commands are development checks, not AWS
+deployment or live acceptance. Org-forge provisions no project CDK toolkits.
 
 ## Admin-run first install (per project, once)
 
@@ -364,8 +368,7 @@ admin session — no platform permission grants are needed:
    `OfD<token>-SourceDeploy` role. Both grants are provisioned automatically.
    The foundation publishes `OrgForgeSourceDeploymentRoleArn`; use the source
    account ID and project bridge/deployment ARNs supplied with the account
-   handoff. [Quickstart](docs/QUICKSTART.md#source-deployment-credentials) shows
-   the local profile chain; no IAM edits are required.
+    handoff. The local profile chain is shown below; no IAM edits are required.
 2. Clone/push through the separate repository Author path and add the project's
    CDK app. An Author session alone cannot bootstrap or deploy.
 3. Using SourceDeploy credentials, run `npx cdk bootstrap` once in the source
@@ -383,6 +386,48 @@ it is not a cross-project isolation boundary. Disabling delivery fences the
 platform handoff role, not administrator-created alternate access or the
 project-owned pipeline. These steps do not imply that other open provisioning
 findings have been resolved or that live deployment has been verified.
+
+### Source access profiles
+
+The account handoff supplies the beta/prod bridge ARN and the source foundation's
+`OrgForgeSourceDeploymentRoleArn`. Use their actual shared `OfD<token>` prefix in
+your local AWS config. `beta-admin` below is an existing authorized member admin
+profile; a prod admin uses its corresponding member bridge instead.
+
+```ini
+[profile project-bridge]
+source_profile = beta-admin
+role_arn = arn:aws:iam::<beta-account-id>:role/OfD<token>-AuthorBridge
+region = <home-region>
+
+[profile project-source-deploy]
+source_profile = project-bridge
+role_arn = arn:aws:iam::<source-account-id>:role/OfD<token>-SourceDeploy
+region = <home-region>
+
+[profile project-source-author]
+source_profile = project-bridge
+role_arn = arn:aws:iam::<source-account-id>:role/OfD<token>-Author
+region = <home-region>
+```
+
+Use `project-source-deploy` for source bootstrap/initial pipeline deployment and
+`project-source-author` for Git. Verify the selected caller account/role before
+each operation. The Author role is repository-only and cannot assume SourceDeploy.
+A beta administrator is not automatically an administrator of sibling targets;
+bootstrap each target with its own authorized administrator credentials.
+
+For the project repository, use its source-account clone URL with a command-local
+Git helper, rather than management credentials or a globally changed helper:
+
+```bash
+git -c credential.helper= \
+    -c 'credential.helper=!aws --profile project-source-author codecommit credential-helper $@' \
+    -c credential.UseHttpPath=true clone <project-repository-clone-url> app
+```
+
+Use the same helper/profile for subsequent Git operations and follow the protected
+branch's review/merge rules; do not bypass them with SourceDeploy's admin authority.
 
 ## Native ownership, lifecycle and evidence
 
@@ -439,7 +484,7 @@ to installation or routine operations:
 | Area | Current limitation / operator constraint |
 | --- | --- |
 | Git seeding (R06) | Divergent push URLs/URL rewrites can send source to a different repository. Verify effective fetch **and all push** destinations for the `codecommit` remote before installation. |
-| Regions (R09–R10) | An accepted AWS region is not necessarily supported by required services. Opt-in home regions are not automatically enabled in new accounts. Use a service-supported, default-enabled home region for the initial pilot; workload-region readiness remains the project's responsibility. |
+| Regions (R09–R10) | An accepted AWS region is not necessarily supported by required services. Opt-in home regions are not automatically enabled in new accounts. Use a service-supported, default-enabled home region for installation; workload-region readiness remains the project's responsibility. |
 | Budget contacts (R11–R12) | Configure no more than ten alert email entries, without duplicates. Changing recipients for an existing budget can fail custom-name replacement and needs a reviewed migration/recovery; this is a routine-update limitation, not just an optional feature. |
 | Runtime (R13) | Use a patched Node 22 version at least 22.13 with pinned pnpm 11.10.0; merely satisfying the advertised Node 22 major floor is insufficient. |
 
