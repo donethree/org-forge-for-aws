@@ -1,9 +1,10 @@
 # F[ORG]E — Quickstart — first install and first project
 
-**Redesign implementation is in progress; real AWS use is not approved.** Scoped
-project foundations/initialization are not complete. Organization source and its
-self-updating pipeline now live together in org-infra. These are operator
-instructions, not live acceptance results.
+**Implemented foundation; live AWS acceptance remains pending.** Use the
+[README's supervised live-test walkthrough](../README.md#getting-started-supervised-live-aws-test)
+for a standalone management account and first beta project. Application pipeline
+installation remains project-owned. These are operator instructions, not a live
+acceptance result or a production-readiness certification.
 
 ## 1. Instantiate and configure
 
@@ -17,7 +18,7 @@ pnpm install --frozen-lockfile
 cp config/organization.config.example.ts config/organization.config.ts
 ```
 
-Use Node >=22 and pnpm 11.10.0. Edit organization.config.ts: organization slug,
+Use a current patched Node 22 release (at least 22.13) and pnpm 11.10.0. Edit organization.config.ts: organization slug,
 supported home region, deliverable accountEmail strategy, billing.alertEmails,
 foundation names, features and domains. The starter has no project declarations.
 Identity Center supports the built-in directory, three supported groups and six
