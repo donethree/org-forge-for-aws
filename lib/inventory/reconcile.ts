@@ -60,6 +60,7 @@ export function selectActiveAccounts(config: OrganizationConfig, inventory: Inve
   return declarations(config).flatMap((declaration) => {
     const identity = inventory.accounts[declaration.key];
     if (!declaration.enabled || !identity?.accountId) return [];
+    if (inventory.manifest.retirements?.[identity.accountId]) throw new Error(`cannot activate ${identity.key}: recorded retirement requires explicit recovery`);
     const state = inventory.accountStates?.[identity.accountId];
     if (state !== 'ACTIVE') throw new Error(`cannot activate ${identity.key}: live account state is ${state ?? 'unknown'}`);
     return [{ key: identity.key, accountId: identity.accountId, regions: declaration.regions,

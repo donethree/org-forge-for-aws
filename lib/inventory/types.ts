@@ -50,6 +50,9 @@ export interface InventoryManifest {
   /** Durable target/transition records, updated through the real root OU revision. */
   targets?: DeploymentTarget[];
   targetStates?: Record<string, { state: 'pending' | 'owned' | 'deleting'; template?: CfnTemplate; previousFingerprint?: string }>;
+  /** Management-owned closure intent/result; target history is never forgotten. */
+  retirements?: Record<string, { accountKey: string; state: 'pending' | 'closure-requested' | 'closed';
+    targets: Record<string, { stackId: string; templateFingerprint: string }> }>;
 }
 export interface OwnedStackSnapshot {
   stackName: string;
@@ -124,6 +127,9 @@ const manifestSchema = z.object({
   targets: z.array(deploymentTargetSchema).optional(),
   targetStates: z.record(z.string(), z.object({ state: z.enum(['pending', 'owned', 'deleting']), template: templateSchema.optional(),
     previousFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict()).optional(),
+  retirements: z.record(accountId, z.object({ accountKey: nonempty, state: z.enum(['pending', 'closure-requested', 'closed']),
+    targets: z.record(nonempty, z.object({ stackId: nonempty, templateFingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict()),
+  }).strict()).optional(),
 }).strict().superRefine((manifest, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
   if (manifest.stacks[ROOT_INVENTORY_STACK]) issue('root stack cannot be embedded in its own manifest');
@@ -145,6 +151,21 @@ const manifestSchema = z.object({
     if (state.template && !Object.keys(state.template.Resources).length) issue(`native target intent cannot be empty: ${key}`);
     if (state.state === 'deleting' && (target.purpose !== 'assignments' || target.action !== 'delete')) issue(`unsafe native target deletion intent: ${key}`);
     if (state.state === 'deleting' && (state.template || state.previousFingerprint)) issue(`deletion cannot carry stale update intent: ${key}`);
+  }
+  for (const [id, receipt] of Object.entries(manifest.retirements ?? {})) {
+    const identity = manifest.accounts[receipt.accountKey];
+    if (identity?.kind !== 'project' || identity.accountId !== id) issue(`retirement must belong to an owned project account: ${id}`);
+    const targets = (manifest.targets ?? []).filter((t) => t.accountId === id);
+    if (targets.length !== Object.keys(receipt.targets).length) issue(`retirement evidence must cover historical targets: ${id}`);
+    for (const target of targets) {
+      const evidence = receipt.targets[target.key]; const state = manifest.targetStates?.[target.key];
+      if (target.kind !== 'member' || !['baseline', 'author-bridge'].includes(target.purpose) || target.action !== 'deactivate' ||
+          state?.state !== 'owned' || state.template || state.previousFingerprint || !evidence ||
+          !evidence.stackId.startsWith(`arn:aws:cloudformation:${target.region}:${id}:stack/${target.stackName}/`)) {
+        issue(`retirement needs completed owned deactivation evidence: ${target.key}`);
+      }
+    }
+    for (const key of Object.keys(receipt.targets)) if (!targets.some((t) => t.key === key)) issue(`unregistered retirement evidence: ${key}`);
   }
   for (const [key, identity] of Object.entries(manifest.accounts)) {
     if (key !== identity.key) issue(`account map key disagrees with identity: ${key}`);

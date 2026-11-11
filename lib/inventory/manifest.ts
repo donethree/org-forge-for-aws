@@ -103,6 +103,16 @@ export function manifestTemplate(root: CfnTemplate, manifest: InventoryManifest)
         throw new Error(`cannot forget or change historical account identity: ${key}`);
       }
     }
+    const rank = { pending: 0, 'closure-requested': 1, closed: 2 };
+    for (const [id, receipt] of Object.entries(old.retirements ?? {})) {
+      const current = next.retirements?.[id];
+      if (!current || canonical({ ...receipt, state: undefined }) !== canonical({ ...current, state: undefined }) || rank[current.state] < rank[receipt.state]) {
+        throw new Error(`cannot forget, rewrite or regress historical retirement: ${id}`);
+      }
+    }
+    for (const [id, receipt] of Object.entries(next.retirements ?? {})) {
+      if (!old.retirements?.[id] && receipt.state !== 'pending') throw new Error(`retirement requires a prior closure intent: ${id}`);
+    }
   }
   const result = structuredClone(root);
   const output = result.Outputs?.ApplicationsOuId as { Value?: { Ref?: string } } | undefined;
