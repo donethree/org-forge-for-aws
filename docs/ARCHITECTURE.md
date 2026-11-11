@@ -1,24 +1,56 @@
 # F[ORG]E — Architecture
 
-**Redesign in progress — no real AWS use approved.** Removal of generated
-application delivery and organization-source relocation are implemented; the
-first project pipeline install is an admin-run CDK bootstrap/deploy, and the
-platform provisions no project CDK toolkits.
+**Current design: implemented organization foundation, project-owned application
+delivery. Live AWS acceptance is still pending.** R01–R04 are remediated in source;
+that is not evidence of a successful fresh installation or live workload delivery.
+The first project pipeline install is admin-run, and the platform provisions no
+project CDK toolkits. [Known operating limitations](../README.md#known-operating-limitations)
+describe the remaining R05–R13 constraints.
 
 ## Account map
 
-- **Management**: native toolkit/asset-free accounts/OUs, policies, budgets and
+- **Management**: bootstrapless, asset-free native accounts/OUs, policies, budgets and
   management-owned permission set resources; no workload stores or pipelines.
 - **org-infra**: organization repository, self-updating GitOps pipeline and artifacts, delegated Identity
   Center resources and foundation reconciliation.
-- **source**: application repositories; each external project will own its
-  delivery pipeline, local source triggers, jobs and artifacts alongside them.
+- **source**: application repositories; each external project owns its
+  delivery pipeline, local source triggers, jobs and artifacts alongside them
+  when installed by that project's administrator.
   Repositories no longer create cross-account application read/forwarding roles.
 - **dns**: optional retained bare parent zones (`createHostedZone`). Project CDK
   owns application zones; registrar changes remain manual.
 - **Project accounts**: newly provisioned beta/prod/named sandbox accounts. The
   platform creates accounts, access and protected repositories; projects
   bootstrap their own CDK toolkits and own their workloads.
+
+An existing standalone account becomes the management account when it creates
+the organization; no root-user conversion is involved. Keep project workloads
+out of that account. This foundation creates new managed member accounts, not an
+automatic migration of existing workloads/member accounts. Applying it to an
+existing organization also requires reviewing the effect of root-level policies.
+
+## Control-plane and project delivery flows
+
+1. An authorized management-account operator performs initial bootstrap: native
+   account/OU ownership, org-infra's toolkit, the organization repository and the
+   initial organization pipeline. Bootstrap seeds committed configuration/source;
+   it is not a generated application-pipeline installer.
+2. Commits to the organization repository's `main` branch trigger its colocated
+   organization pipeline. Normal CDK synthesis and self-mutation manage that
+   pipeline; foundation approval precedes native reconciliation.
+3. Reconciliation assumes the management deployment role, discovers durable
+   ownership and applies account topology and platform targets through native
+   CloudFormation change sets with per-stack checkpoints. The queue serializes
+   pipeline runs, not independent management operators.
+4. Once accounts/repository/access exist, a beta/prod administrator uses the
+   project bridge and SourceDeploy role for the source account's standard CDK
+   bootstrap and initial external pipeline deployment. Each destination account
+   is bootstrapped using its own authorized administrator credentials and the
+   intended source-account trust.
+5. Project repositories, triggers, approvals, builds and workload deployments are
+   then owned by external project CDK. An application-only release does not need
+   organization reconciliation unless the project explicitly designs it that way.
+   Organization configuration changes still pass through the organization pipeline.
 
 The organization repository and its local source trigger live beside its pipeline
 in org-infra; there is no cross-account organization Git role or forwarding bus.
@@ -39,6 +71,13 @@ metadata. Templates, physical IDs, outputs, tags and health must agree. There is
 no separate application-state backend or aggregate last-success transaction;
 pipeline artifact S3/KMS and normal CDK asset stores are not ownership databases.
 
+Native deployment authorization distinguishes an absent CREATE from an UPDATE
+of a verified owned stack ARN. Installation/account/region coordinates and
+registered ownership are checked before mutation; new management candidates are
+preflighted before their intent is added to the journal. A late same-name
+collision cannot silently turn creation into an update. Matching tags/names do
+not authorize adoption, and an established missing stack requires recovery.
+
 Generated config/live context are disposable projections. CODE_ZIP needs no Git
 history for identity. Missing/foreign stacks, failed state and writer conflicts
 fail closed. Config removal never closes accounts; explicit retirement remains
@@ -48,6 +87,14 @@ intent/result in the management root. Retired-account targets remain historical
 ownership records but are excluded from executable deployment/readiness reads;
 interrupted closure-result checkpoints recover from Organizations state without
 assuming a role in the retired member. Unrecorded absence is not retirement.
+Receipts bind account identity to deactivated target ARNs/template fingerprints;
+pending intent is persisted before CloseAccount and acceptance afterward. Receipt
+evidence cannot be forgotten/rewritten, and state cannot regress. A pending
+receipt plus live PENDING_CLOSURE/CLOSED/NOT_IN_ORGANIZATION can recover an
+interrupted result checkpoint without member access. Any retirement receipt
+blocks automatic reactivation; older unjournaled closures or Support reopening
+need explicit management recovery. External workload decommissioning remains an
+operator acknowledgement, not an automated platform guarantee.
 
 ## Identity Center and GitOps
 
@@ -59,9 +106,8 @@ handoff roles) default to bootstrapless synthesis and require no target toolkit
 SSM version parameter or asset publishing. These defaults reject file/Docker
 assets; asset-bearing changes need an explicit deployment design. The organization
 pipeline keeps normal CDK synthesis and its org-infra toolkit.
-Identity-disabled
-fresh installs make no identity calls; disabling managed identity deletes/waits
-only assignment stacks and retains reusable groups/sets. OrganizationAdmin is the
+Identity-disabled fresh installs make no identity calls; disabling managed identity
+deletes/waits only assignment stacks and retains reusable groups/sets. OrganizationAdmin is the
 management-owned permission set; delegated org-infra consumes the owned ARNs.
 Assignment tuple identities stay stable when declarations are reordered.
 
@@ -90,6 +136,12 @@ Cross-account access still requires the destination's trust. Inactive foundation
 trust/policies fence this platform-provided path, not administrator-created
 alternatives or externally owned pipeline permissions.
 
+The human credential path is `beta/prod administrator → exact project
+AuthorBridge → source Author OR SourceDeploy`. Author grants repository work,
+not deployment; SourceDeploy intentionally grants shared-source administration.
+The foundation publishes `OrgForgeSourceDeploymentRoleArn`. Neither that role nor
+standard CDK qualifiers provide adversarial cross-project isolation in source.
+
 The V2 QUEUED organization pipeline does not lock manual bootstrap/reconciliation/
 retirement writers. Exclude overlap. Native fingerprints detect some conflicts;
 multi-stack work can partially apply and must recover from the native journal.
@@ -97,6 +149,14 @@ multi-stack work can partially apply and must recover from the native journal.
 Local tests, read-only deployed structure and live acceptance are distinct.
 `control-plane structure verified` is not proof of real events, KMS transfer,
 application self-update, isolation enforcement or workload deployment.
+
+No fresh organization bootstrap, real source-triggered project deployment or live
+retirement/recovery acceptance has been established for this release. Remaining
+bootstrap/credential issues can affect installation; budget-contact replacement
+can affect later maintenance. Choosing supported regions, credentials, runtime
+and subscriber counts avoids some triggers; it does not prove that all remaining
+defects are harmless. A supervised acceptance run must precede a production-readiness
+claim; see the README's operating limitations and RECOVERY.md.
 
 ## Cost discipline
 

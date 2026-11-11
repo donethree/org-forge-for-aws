@@ -2,12 +2,13 @@
 
 *An AWS organization/account/repository/access foundation, managed through GitOps.*
 
-**Redesign in progress — not approved for real AWS use.** Org-forge is being
-separated from external project-owned application delivery. Scoped project
-access is provisioned automatically; each project's first pipeline install is a
-documented admin-run `cdk bootstrap` + `cdk deploy` (see below). The
-organization pipeline now self-updates in org-infra. Local tests are not a
-deployment or security certification.
+**Status: implemented foundation; live AWS acceptance pending.** Accounts,
+repositories, scoped access, native ownership checks and journaled retirement are
+implemented. Application delivery is project-owned, with an admin-run first
+pipeline install. Local tests and source review do **not** establish that a fresh
+organization can bootstrap, reconcile and run a project end to end in AWS. Treat
+an initial live installation as a supervised pilot, not a production-ready
+deployment. See [known operating limitations](#known-operating-limitations).
 
 ## Responsibility boundary
 
@@ -27,6 +28,24 @@ between them there: each project's pipeline runs under the deploying admin's own
 bootstrap/deploy authority, so cross-project separation inside the source account
 is an administrative responsibility, not a platform guarantee.
 
+## Using an existing AWS account
+
+Your existing standalone AWS account can become the **management account** when
+you create an AWS Organization with it. This is not a conversion into a root
+user: every account already has a root user, and the Organizations root is the
+organization's top-level container. Use an authorized administrator session for
+installation and day-to-day work, not root-user access keys.
+
+Prefer a dedicated management account without project workloads. Existing
+resources are not automatically moved into the new project accounts. If your
+account is already a member of another organization, this is not an automatic
+promotion/migration path. If it already manages an organization, review existing
+accounts and policies before applying root-level SCPs; do not assume adoption of
+an existing production organization is harmless.
+
+AWS guidance: [create an organization](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_org_create.html)
+and [management-account best practices](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_best-practices_mgmt-acct.html).
+
 ## One-time human prerequisites
 
 - Secure the management account: **root MFA**, recovery email, payment/contact
@@ -36,6 +55,9 @@ is an administrative responsibility, not a platform guarantee.
   `--create-organization` consent. Read-only preflight never creates it.
   Existing workload/member-account adoption is unsupported; managed project
   accounts are newly created. Unrelated organization resources are not adopted.
+- Verify `SERVICE_CONTROL_POLICY` is **ENABLED on the organization root**.
+  ALL features alone does not prove this, and current preflight does not check it.
+  Check account-creation quotas and prepare for ongoing member-account charges.
 - Prepare unique deliverable account emails; plus-addressing must work with your
   mail provider. Do not depend on DNS that this installation will later create.
 - If enabled, enable the organization **Identity Center** instance in homeRegion
@@ -46,8 +68,15 @@ is an administrative responsibility, not a platform guarantee.
   `dns.createHostedZone: true` creates only bare parent zones. Set actual
   `ParentZoneNameservers*` values at the registrar, never zone IDs. No automatic
   registrar migration is promised.
-- Install Node >=22, pnpm 11.10.0, Git and AWS CLI (CodeCommit helper). Configure a
-  Git author, commit intended configuration/imports, and serialize native writers.
+- Use a current patched Node 22 release (**at least 22.13**), pnpm 11.10.0, Git
+  and AWS CLI (CodeCommit helper). The package/preflight major-version floor is
+  less strict than the actual toolchain requirement. Configure a Git author,
+  commit intended configuration/imports, and serialize native writers.
+- Start with a default-enabled commercial home region supporting CodeCommit,
+  CodePipeline/CodeBuild and your chosen Identity Center setup; `us-west-2` is a
+  conservative starting choice. Verify service/account availability yourself.
+  Current validation does not enforce that intersection or enable opt-in regions
+  in new accounts. See the limitations below before choosing other regions.
 
 ## Local commands
 
@@ -61,7 +90,7 @@ pnpm synth
 pnpm org-forge:package -- --output dist/org-forge-template.zip
 ```
 
-After separate deployment authorization, use `pnpm org-forge:preflight --
+For an operator-authorized first installation, use `pnpm org-forge:preflight --
 --profile management --bootstrap` for read-only initial-install checks (an absent
 root/missing SSO delegation is repairable). Without `--bootstrap`, preflight
 requires steady native ownership/delegation. `pnpm org-forge:bootstrap --
@@ -114,7 +143,7 @@ SourceDeploy is intentionally administrative in the shared source account;
 it is not a cross-project isolation boundary. Disabling delivery fences the
 platform handoff role, not administrator-created alternate access or the
 project-owned pipeline. These steps do not imply that other open provisioning
-findings have been resolved or that live deployment is approved.
+findings have been resolved or that live deployment has been verified.
 
 ## Native ownership, lifecycle and evidence
 
@@ -130,6 +159,20 @@ org-forge must not rewrite/delete externally owned delivery stacks. Explicit
 retirement uses `pnpm org-forge:retire-account -- --account-id <id> --confirm <id>
 --decommissioned --profile management`; the flag acknowledges operator work,
 not an automatic workload scan. Foundation/management accounts remain protected.
+Retirement first verifies completed platform deactivation and recorded assignment
+cleanup, then checkpoints closure intent/result in the management root. Explicitly
+retired targets stay in ownership history but leave executable deployment/readiness
+selection, so subsequent runs do not need access to the closed account. Pending
+closure-result checkpoints recover from Organizations state. Unrecorded absence
+still fails closed; old unjournaled closures and reopened accounts need explicit
+recovery. A retirement receipt prevents automatic reactivation.
+
+Asset-free native platform stacks deploy without a target CDKToolkit or bootstrap
+SSM version parameter and reject file/Docker assets by default. The organization
+pipeline alone keeps the platform-managed org-infra toolkit; project CDK manages
+its own toolkits. Native deployments require explicit absent-create or verified
+owned-update expectations: matching names/tags alone cannot authorize adoption,
+and missing established stacks are not silently recreated.
 
 New accounts and parent OUs have Retain deletion/replacement policies. Native
 bootstrap enables and rereads actual root-stack termination protection after
@@ -143,7 +186,29 @@ not replacement accounts or deletion of inventory. Multi-stack work is not atomi
 
 `control-plane structure verified` means native/read-only service checks matched,
 not real source events, KMS transfer, project pipeline execution or workload
-acceptance. Live AWS testing requires separate user sign-off.
+acceptance. Live AWS testing requires an explicit operator decision to create or
+change billable resources; these local results do not authorize an agent to do so.
+
+## Known operating limitations
+
+R01–R04 are remediated in source. R05–R13 remain open; accepting their risks does
+not make them irrelevant to installation or routine operations:
+
+| Area | Current limitation / operator constraint |
+| --- | --- |
+| Bootstrap approvals (R05) | Bootstrap can start a redundant queued execution before approval or after an approved execution completes. Inspect the actual pipeline execution; an extra approval/rerun may be needed. An exit-3 pause is not installation success. |
+| Git seeding (R06–R07) | Divergent push URLs/URL rewrites can send source to a different repository. Verify effective fetch **and all push** destinations for the `codecommit` remote. Profiles whose credential chain uses `credential_source = Environment` are not reliable through the Git helper; use another supported profile-based authentication source. |
+| SCP prerequisite (R08) | Existing ALL-features organizations can have root SCP policy type disabled. Verify/enable it before installation; preflight currently misses this condition. |
+| Regions (R09–R10) | An accepted AWS region is not necessarily supported by required services. Opt-in home regions are not automatically enabled in new accounts. Use a service-supported, default-enabled home region for the initial pilot; workload-region readiness remains the project's responsibility. |
+| Budget contacts (R11–R12) | Configure no more than ten alert email entries, without duplicates. Changing recipients for an existing budget can fail custom-name replacement and needs a reviewed migration/recovery; this is a routine-update limitation, not just an optional feature. |
+| Runtime (R13) | Use a patched Node 22 version at least 22.13 with pinned pnpm 11.10.0; merely satisfying the advertised Node 22 major floor is insufficient. |
+
+Before relying on this for real projects, separately authorize and complete a
+controlled AWS acceptance run: fresh bootstrap through approval, one subsequent
+foundation reconciliation, the first external project pipeline install, a real
+source-triggered deployment and access/governance checks. Confirm recovery and
+billing alerts before expanding usage. Until then, neither production readiness
+nor end-to-end deployability is established by this repository's local results.
 
 ## Cost discipline and budgets
 
