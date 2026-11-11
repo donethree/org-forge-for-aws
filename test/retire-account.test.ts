@@ -1,10 +1,15 @@
 import { expect, test, vi } from 'vitest';
 import { retireAccount } from '../lib/lifecycle/retire-account.js';
-import { inventoryFixture } from './fixtures/inventory.js';
-import { parseInventoryManifest } from '../lib/inventory/types.js';
+import { retirementFixture } from './fixtures/retirement.js';
 
 function deps(status = 'ACTIVE') {
+  const f = retirementFixture();
+  if (['CLOSED', 'PENDING_CLOSURE'].includes(status)) {
+    f.live().manifest.retirements = { [f.accountId]: f.receipt };
+    f.root().template.Metadata!.OrgForgeInventory = structuredClone(f.live().manifest);
+  }
   return {
+    ...f.journal, inventory: f.live(),
     describeAccount: vi.fn().mockResolvedValue({ status }),
     closeAccount: vi.fn().mockResolvedValue(undefined),
     listAccountIds: vi.fn().mockResolvedValue(['666666666666']),
@@ -13,9 +18,8 @@ function deps(status = 'ACTIVE') {
   };
 }
 
-const manifest = parseInventoryManifest(inventoryFixture());
 const input = { accountId: '666666666666', confirmation: '666666666666', decommissioned: true,
-  inventory: { manifest, accounts: manifest.accounts, stacks: {} }, activeAccountIds: [] as string[] };
+  inventory: retirementFixture().live(), activeAccountIds: [] as string[] };
 
 test('confirmation mismatch refuses before any AWS call', async () => {
   const d = deps();
@@ -42,7 +46,7 @@ test('protected accounts refuse', async () => {
 
 test('already-closed short-circuits', async () => {
   const d = deps('CLOSED');
-  await expect(retireAccount(d, input)).resolves.toBe('already-closed');
+  await expect(retireAccount(d, { ...input, inventory: d.inventory })).resolves.toBe('already-closed');
   expect(d.closeAccount).not.toHaveBeenCalled();
 });
 
@@ -61,7 +65,7 @@ test.each(['SUSPENDED', 'UNKNOWN', 'PENDING_ACTIVATION'])('refuses ambiguous or 
 
 test('pending closure is an existing request, not another CloseAccount call', async () => {
   const d = deps('PENDING_CLOSURE');
-  await expect(retireAccount(d, input)).resolves.toBe('already-requested');
+  await expect(retireAccount(d, { ...input, inventory: d.inventory })).resolves.toBe('already-requested');
   expect(d.closeAccount).not.toHaveBeenCalled();
 });
 

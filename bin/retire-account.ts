@@ -1,13 +1,19 @@
 import { fromIni } from '@aws-sdk/credential-providers';
 import { OrganizationsClient } from '@aws-sdk/client-organizations';
 import { STSClient } from '@aws-sdk/client-sts';
-import { CloudFormationClient } from '@aws-sdk/client-cloudformation';
+import { CloudFormationClient, CreateChangeSetCommand, DescribeStacksCommand, ExecuteChangeSetCommand } from '@aws-sdk/client-cloudformation';
 import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
 import { selectActiveAccounts } from '../lib/inventory/reconcile.js';
 import { retireAccount } from '../lib/lifecycle/retire-account.js';
 import { createRetirementAdapter } from '../lib/lifecycle/retirement-adapter.js';
+import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';
+import { persistManifest } from '../lib/inventory/manifest.js';
+import { ROOT_INVENTORY_STACK } from '../lib/inventory/types.js';
+import { createCredentialProvider } from '../lib/bootstrap/credentials.js';
+import { waitForCloudFormation } from '../lib/bootstrap/change-sets.js';
+import { deployTemplate } from '../lib/pipeline/deploy-topology.js';
 
 const USAGE = `usage: pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --decommissioned [--profile <name>]
 
@@ -49,8 +55,38 @@ async function main() {
   const err = (e: unknown, action: string): Error => toCredentialError(e, profile, action);
   const inventory = await loadLiveInventory({ cfn, orgs, sts, organizationName: config.organizationName, homeRegion: region, mode: 'steady' });
   if (!inventory) throw new Error('native inventory authority required for retirement');
+  let latest = inventory;
+  const nativeCfn = {
+    async describeStacks(params: { StackName: string }) { return { Stacks: (await cfn.send(new DescribeStacksCommand(params))).Stacks }; },
+    async createChangeSet(params: Record<string, unknown>) { return cfn.send(new CreateChangeSetCommand(params as never)); },
+    async executeChangeSet(params: Record<string, unknown>) { return cfn.send(new ExecuteChangeSetCommand(params as never)); },
+    async waitFor(state: string, params: Record<string, unknown>) { return waitForCloudFormation(cfn, state, params); },
+  };
+  const members = new Map<string, CloudFormationClient>();
   const result = await retireAccount(
-    createRetirementAdapter({ orgs, sts }),
+    { ...createRetirementAdapter({ orgs, sts }),
+      async loadInventory() {
+        const current = await loadLiveInventory({ cfn, orgs, sts, organizationName: config.organizationName, homeRegion: region, mode: 'steady' });
+        if (!current) throw new Error('native retirement inventory vanished'); latest = current; return current;
+      },
+      async persistInventory(next, expected) {
+        const rootId = latest.stacks[ROOT_INVENTORY_STACK].stackId;
+        await persistManifest({ async read() {
+          const root = await createInventoryReader(cfn).readStack(ROOT_INVENTORY_STACK);
+          if (!root) throw new Error('native retirement root vanished'); return root;
+        }, async deploy(template) { await deployTemplate(nativeCfn, { stackName: ROOT_INVENTORY_STACK, templateBody: JSON.stringify(template),
+          ownership: { installationId: next.installation.installationId, accountId: next.installation.managementAccountId, region, expectedStackId: rootId } }); } }, expected, next);
+      },
+      async readTarget(target) {
+        if (target.kind === 'management') return createInventoryReader(cfn).readStack(target.stackName);
+        const key = `${target.accountId}/${target.region}`;
+        if (!members.has(key)) members.set(key, new CloudFormationClient({ region: target.region,
+          credentials: createCredentialProvider({ base: { kind: 'profile', profile }, roles: [
+            { roleArn: `arn:aws:iam::${target.accountId}:role/OrganizationAccountAccessRole`, region: target.region, sessionName: 'org-forge-retirement-check' },
+          ] }) }));
+        return createInventoryReader(members.get(key)!).readStack(target.stackName);
+      },
+    },
     { accountId: accountId!, confirmation: confirmation!, decommissioned: true, inventory,
       activeAccountIds: selectActiveAccounts(config, inventory).map((a) => a.accountId) },
   ).catch((e) => {

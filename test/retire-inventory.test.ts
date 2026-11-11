@@ -2,11 +2,13 @@ import { expect, test, vi } from 'vitest';
 import { retireAccount } from '../lib/lifecycle/retire-account.js';
 import { parseInventoryManifest, type InventorySnapshot } from '../lib/inventory/types.js';
 import { inventoryFixture } from './fixtures/inventory.js';
+import { retirementFixture } from './fixtures/retirement.js';
 
 function fixture() {
   const manifest = parseInventoryManifest(inventoryFixture());
   const inventory: InventorySnapshot = { manifest, accounts: manifest.accounts, stacks: {} };
   const deps = {
+    ...retirementFixture().journal,
     getCallerAccountId: async () => '111111111111', getOrganizationId: async () => 'o-example',
     listAccountIds: async () => ['444444444444', '888888888888'], describeAccount: vi.fn().mockResolvedValue({ status: 'CLOSED' }),
     closeAccount: vi.fn().mockResolvedValue(undefined),
