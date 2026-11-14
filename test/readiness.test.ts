@@ -69,7 +69,7 @@ test.each(['source-artifact', 'build-mode', 'artifact-key', 'receiving-target', 
           if (damage === 'reconcile-source') actions.find((a: any) => /Reconcile/.test(a.Name)).InputArtifacts = p.Stages[1].Actions[0].OutputArtifacts;
           if (damage === 'self-source') actions.find((a: any) => /SelfMutat/.test(a.Name)).InputArtifacts = p.Stages[0].Actions[0].OutputArtifacts;
           if (damage === 'source-artifact') p.Stages[0].Actions[0].OutputArtifacts = [{ Name: 'WrongOutput' }];
-          if (damage === 'artifact-key') p.ArtifactStore.EncryptionKey.Id = 'arn:aws:kms:us-west-2:222222222222:alias/not-a-key';
+          if (damage === 'artifact-key') p.ArtifactStore.EncryptionKey = { Type: 'KMS', Id: 'arn:aws:kms:us-west-2:222222222222:alias/not-a-key' };
           if (damage === 'foreign-build') p.Stages[1].Actions[0].Configuration.ProjectName = 'ForeignProject';
           if (damage === 'foreign-pipeline-role') p.RoleArn = 'arn:aws:iam::999999999999:role/ForeignPipeline';
         }

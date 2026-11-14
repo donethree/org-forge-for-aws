@@ -91,8 +91,21 @@ export function verifyNativeContracts(target: DeploymentTarget, native: OwnedSta
       const expectedRole = 'OrgForgePipelineRole';
       if (p.RoleArn !== `arn:aws:iam::${target.accountId}:role/${expectedRole}` || !resources.some((r) => r.Type === 'AWS::IAM::Role' && r.Properties?.RoleName === expectedRole)) throw new Error('pipeline execution role is outside its manifest ownership');
       const bucket = p.ArtifactStore?.Location; const keyArn = p.ArtifactStore?.EncryptionKey?.Id;
-      if (p.ArtifactStore?.Type !== 'S3' || p.ArtifactStore?.EncryptionKey?.Type !== 'KMS' || !String(keyArn).startsWith(`arn:aws:kms:${target.region}:${target.accountId}:key/`) ||
-          !resources.some((r) => r.Type === 'AWS::KMS::Alias' && props(r).AliasName === `alias/${bucket}` && (props(r).TargetKeyId === keyArn || String(keyArn).endsWith('/' + props(r).TargetKeyId)))) throw new Error('pipeline artifact store must use its owned key ARN and matching bucket alias');
+      if (p.ArtifactStore?.Type !== 'S3' || !bucket || !resources.some((r) => r.Type === 'AWS::S3::Bucket' && props(r).BucketName === bucket)) {
+        throw new Error('pipeline artifact store must use its owned S3 bucket');
+      }
+      if (p.ArtifactStore.EncryptionKey !== undefined) {
+        // Existing installations can still have an owned customer key during migration.
+        const prefix = `arn:aws:kms:${target.region}:${target.accountId}:key/`;
+        const ownedKey = Object.entries(native.template.Resources).some(([id, r]) => r.Type === 'AWS::KMS::Key' &&
+          (native.physicalIds[id] === keyArn || `${prefix}${native.physicalIds[id]}` === keyArn));
+        if (p.ArtifactStore.EncryptionKey?.Type !== 'KMS' || !String(keyArn).startsWith(prefix) || !ownedKey ||
+            !resources.some((r) => r.Type === 'AWS::KMS::Alias' && props(r).AliasName === `alias/${bucket}` && (props(r).TargetKeyId === keyArn || String(keyArn).endsWith('/' + props(r).TargetKeyId)))) {
+          throw new Error('explicit pipeline artifact encryption must use its owned key ARN and matching bucket alias');
+        }
+      } else if (p.Stages.flatMap((s: any) => s.Actions).some((a: any) => a.RoleArn && !String(a.RoleArn).startsWith(`arn:aws:iam::${target.accountId}:role/`))) {
+        throw new Error('AWS-managed artifact encryption requires same-account pipeline actions');
+      }
       if (!target.projectKey && (p.PipelineType !== 'V2' || p.ExecutionMode !== 'QUEUED')) throw new Error('organization pipeline must serialize V2 QUEUED executions');
     }
     if (resource.Type === 'AWS::Events::Rule') {

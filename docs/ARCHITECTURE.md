@@ -72,6 +72,21 @@ pipeline once; steady foundation reconciliation inspects/preserves its native
 template rather than competing with self-mutation as an update owner.
 No centralized images account, AMI journal or application ECR-sharing layer remains.
 
+### Artifact encryption
+
+The organization repository, pipeline and build jobs share org-infra. Its artifact
+bucket defaults to SSE-S3, and CodePipeline uses its default AWS-managed `aws/s3`
+key for pipeline artifacts. No customer-managed key or alias is provisioned.
+Assuming a management/member role for SDK reconciliation does not move pipeline
+artifact consumption into that account.
+
+Readiness checks the owned artifact bucket and same-account action roles without
+requiring KMS inspection permissions. Older templates with an explicit customer
+key still require that key and its matching alias to be owned and healthy. See
+[migration guidance](RECOVERY.md#changing-organization-artifact-encryption) before
+upgrading such an installation. Project workloads and project-owned pipelines
+choose their own encryption, subject to their AWS services' requirements.
+
 ## Native authority and retained safety
 
 CloudFormation is durable ownership authority, including inactive resources.

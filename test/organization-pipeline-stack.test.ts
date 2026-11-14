@@ -58,7 +58,9 @@ test('all builds consume CodePipeline artifacts with frozen/pinned tooling and t
 
 test('native pipeline template remains direct-body compatible and retains its real artifact stores', () => {
   expect(Buffer.byteLength(JSON.stringify(fixture.template.toJSON()))).toBeLessThan(51_200);
-  for (const type of ['AWS::S3::Bucket', 'AWS::KMS::Key', 'AWS::CodePipeline::Pipeline']) {
+  for (const type of ['AWS::S3::Bucket', 'AWS::CodePipeline::Pipeline']) {
     expect(resources(type)).toHaveLength(1); expect(resources(type)[0].DeletionPolicy).toBe('Retain');
   }
+  expect(resources('AWS::KMS::Key')).toEqual([]);
+  expect(resources('AWS::KMS::Alias')).toEqual([]);
 });

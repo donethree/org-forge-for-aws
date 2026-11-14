@@ -32,6 +32,8 @@ pipeline. Commit a configuration change, review it and approve the rollout.
 
 F[ORG]E provides the organization foundation. Each project brings its own CDK
 application, delivery pipeline, workloads and ECR push/pull permissions.
+The organization pipeline uses AWS-managed artifact encryption; projects choose
+their own encryption settings.
 
 ## Getting started
 

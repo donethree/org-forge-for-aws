@@ -93,6 +93,30 @@ visible within the timeout, inspect source-trigger wiring, effective Git push
 destinations and native history; bootstrap does not hide a missing trigger by
 queuing replacement work. Failed/stopped/superseded work requires inspection.
 
+## Changing organization artifact encryption
+
+New installations use AWS-managed artifact encryption and create no customer KMS
+key. Older installations may have `OrgForgeArtifactKey` and artifacts encrypted
+with it. The key's existing Retain policy preserves the key when a pipeline stack
+update removes it from the template; old objects are not automatically re-encrypted.
+
+Before upgrading an existing customer-key installation:
+
+1. Record the old key ARN and identify the pipeline/build roles that read or write
+   artifacts with it. Plan a staged migration with an org-infra administrator.
+2. Preserve access to the old key with reviewed, separately managed grants or a
+   key policy before changing the pipeline. Self-mutation can remove its old IAM
+   key grants while that execution still needs old source/synth artifacts. Merely
+   waiting for earlier executions to finish does not solve this transition.
+3. Apply the new artifact settings and verify a new execution uses AWS-managed
+   encryption. Keep the old key enabled and its necessary permissions until all
+   older artifacts, including retained object versions, are expired or migrated
+   and no execution still needs them.
+
+Do not disable/delete the old key or drop its grants as an automatic cleanup step.
+The retained key can continue to incur charges until its data is safely retired.
+This change does not modify project-owned keys or encrypt project workloads.
+
 ## Placeholder-root synth
 
 If synth warns about a placeholder root ID, discovery has not run. The default

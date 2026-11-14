@@ -3,7 +3,6 @@ import * as codebuild from 'aws-cdk-lib/aws-codebuild';
 import * as codecommit from 'aws-cdk-lib/aws-codecommit';
 import * as codepipeline from 'aws-cdk-lib/aws-codepipeline';
 import * as iam from 'aws-cdk-lib/aws-iam';
-import * as kms from 'aws-cdk-lib/aws-kms';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as pipelines from 'aws-cdk-lib/pipelines';
 import type { Construct } from 'constructs';
@@ -25,16 +24,16 @@ export class OrganizationPipelineStack extends Stack {
     super(scope, id, { ...props, env: pipelineEnvironment(binding, props.env) });
     Tags.of(this).add('org-forge:installation', binding.installationId);
     this.templateOptions.metadata = { OrgForgePipeline: { binding, organizationName: props.organizationName } };
-    const key = new kms.Key(this, 'OrgForgeArtifactKey', { enableKeyRotation: true, alias: `alias/${props.artifactBucketName}`, removalPolicy: RemovalPolicy.RETAIN });
+    // No customer key: CodePipeline uses its default AWS-managed artifact encryption.
     const artifacts = new s3.Bucket(this, 'OrgForgeArtifacts', { bucketName: props.artifactBucketName, versioned: true,
-      encryptionKey: key, enforceSSL: true, blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL, removalPolicy: RemovalPolicy.RETAIN });
+      encryption: s3.BucketEncryption.S3_MANAGED, enforceSSL: true, blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL, removalPolicy: RemovalPolicy.RETAIN });
     const buildRole = (name: string) => new iam.Role(this, name, { roleName: name, assumedBy: new iam.ServicePrincipal('codebuild.amazonaws.com') });
     const synthRole = buildRole('OrgForgePipelineSynthRole');
     const deployRole = buildRole('OrgForgeDeployBuildRole');
     deployRole.addToPolicy(new iam.PolicyStatement({ actions: ['sts:AssumeRole'], resources: [`arn:aws:iam::${binding.managementAccountId}:role/OrgForgeDeploymentRole`] }));
     const role = new iam.Role(this, 'OrgForgePipelineRole', { roleName: 'OrgForgePipelineRole', assumedBy: new iam.ServicePrincipal('codepipeline.amazonaws.com') });
     const underlying = new codepipeline.Pipeline(this, 'OrganizationPipeline', { pipelineName: 'OrgForgeOrganizationPipeline', role,
-      artifactBucket: artifacts, pipelineType: codepipeline.PipelineType.V2, executionMode: codepipeline.ExecutionMode.QUEUED, usePipelineRoleForActions: true });
+      artifactBucket: artifacts, crossAccountKeys: false, pipelineType: codepipeline.PipelineType.V2, executionMode: codepipeline.ExecutionMode.QUEUED, usePipelineRoleForActions: true });
     underlying.applyRemovalPolicy(RemovalPolicy.RETAIN);
     const repository = codecommit.Repository.fromRepositoryArn(this, 'OrganizationRepository', `arn:aws:codecommit:${binding.homeRegion}:${binding.orgInfraAccountId}:organization`);
     const source = pipelines.CodePipelineSource.codeCommit(repository, 'main');
