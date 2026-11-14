@@ -10,8 +10,8 @@ standalone account/new organization without production workloads. This pilot
 keeps DNS/prod/sandbox disabled and creates **three new member accounts**:
 `org-infra`, `source` and one project beta account, in addition to your management
 account. Account emails must not already belong to AWS accounts. Read the
-[human prerequisites](../README.md#one-time-human-prerequisites) and
-[known operating limitations](../README.md#known-operating-limitations) first.
+[prerequisites](../README.md#prerequisites) and
+[technical operating constraints](ARCHITECTURE.md#operational-constraints) first.
 
 ## 1. Prepare the management account and tools
 

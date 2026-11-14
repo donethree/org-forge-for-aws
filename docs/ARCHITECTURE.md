@@ -4,8 +4,8 @@
 delivery. Live AWS acceptance is still pending.** R01–R05, R07 and R08 are remediated in source;
 that is not evidence of a successful fresh installation or live workload delivery.
 The first project pipeline install is admin-run, and the platform provisions no
-project CDK toolkits. [Known operating limitations](../README.md#known-operating-limitations)
-describe the remaining R06 and R09–R13 constraints.
+project CDK toolkits. [Operational constraints](#operational-constraints) cover
+Git destinations, regions, budget contacts and runtime requirements.
 
 ## Account map
 
@@ -174,7 +174,21 @@ Git-destination/region/runtime limits can affect installation; budget-contact re
 can affect later maintenance. Choosing supported regions, credentials, runtime
 and subscriber counts avoids some triggers; it does not prove that all remaining
 defects are harmless. A supervised acceptance run must precede a production-readiness
-claim; see the README's operating limitations and RECOVERY.md.
+claim; see the operational constraints below and [Recovery](RECOVERY.md).
+
+## Operational constraints
+
+- **Git destinations:** before bootstrap seeding, inspect any existing `codecommit`
+  remote's effective fetch and all push URLs, including URL rewrites. They must
+  point to the intended org-infra repository; the seeder does not fully enforce this.
+- **Regions:** use a default-enabled home region supporting the required services.
+  Region validation does not enforce service availability or enable opt-in regions
+  in new accounts. Projects handle their workload-region readiness.
+- **Budget contacts:** use at most ten unique alert emails. Updating an existing
+  budget's recipients can fail custom-name replacement; plan a reviewed migration
+  and recovery before making that change.
+- **Runtime:** use a patched Node 22 release at least 22.13 and pnpm 11.10.0, rather
+  than relying only on the package's broader Node major-version floor.
 
 ## Cost discipline
 
