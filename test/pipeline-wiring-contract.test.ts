@@ -221,3 +221,24 @@ test('native true normalizes to service string true, without masking a false val
   f.live.stages[0].actions[0].configuration.PollForSourceChanges = 'true'; check(f);
   f.live.stages[0].actions[0].configuration.PollForSourceChanges = 'false'; expect(() => check(f)).toThrow(/wiring differs/);
 });
+
+test.each([
+  { expected: { DECLARED_SECRET: 'value' }, actual: { LIVE_SECRET: 'value' } },
+  { expected: [{ DECLARED_SECRET: 'value' }], actual: [{ LIVE_SECRET: 'value' }] },
+])('malformed configuration values are opaque in difference diagnostics', ({ expected, actual }) => {
+  const f = fixture();
+  f.native.Stages[2].Actions[0].Configuration = { CustomData: expected };
+  f.live.stages[2].actions[0].configuration = { CustomData: actual };
+  expect(() => check(f)).toThrow(/configuration.CustomData/);
+  try { check(f); } catch (error) {
+    expect(String(error)).not.toMatch(/DECLARED_SECRET|LIVE_SECRET/);
+  }
+});
+
+test('malformed configuration collections cannot expose nested contents either', () => {
+  const f = fixture();
+  f.native.Stages[2].Actions[0].Configuration = [{ DECLARED_SECRET: 'value' }];
+  f.live.stages[2].actions[0].configuration = [{ LIVE_SECRET: 'value' }];
+  expect(() => check(f)).toThrow(/configuration/);
+  try { check(f); } catch (error) { expect(String(error)).not.toMatch(/DECLARED_SECRET|LIVE_SECRET/); }
+});

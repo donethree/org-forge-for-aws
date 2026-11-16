@@ -19,20 +19,23 @@ export interface ReadinessClients {
 }
 interface FieldDifference { path: string; expectedType: string; actualType: string }
 const valueType = (value: unknown) => value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
-function firstDifference(actual: unknown, expected: unknown, path: string): FieldDifference | undefined {
+function firstDifference(actual: unknown, expected: unknown, path: string, opaque = false): FieldDifference | undefined {
   if (canonicalJson(actual) === canonicalJson(expected)) return;
-  if (Array.isArray(actual) && Array.isArray(expected)) {
+  const configurationMap = path.endsWith('.configuration');
+  if (!opaque && !configurationMap && Array.isArray(actual) && Array.isArray(expected)) {
     if (actual.length !== expected.length) return { path: `${path}.length`, expectedType: 'number', actualType: 'number' };
     for (let index = 0; index < actual.length; index++) {
       const difference = firstDifference(actual[index], expected[index], `${path}[${index}]`);
       if (difference) return difference;
     }
-  } else if (actual && expected && typeof actual === 'object' && typeof expected === 'object' &&
+  } else if (!opaque && actual && expected && typeof actual === 'object' && typeof expected === 'object' &&
       !Array.isArray(actual) && !Array.isArray(expected)) {
     const a = actual as Record<string, unknown>; const e = expected as Record<string, unknown>;
     for (const key of [...new Set([...Object.keys(a), ...Object.keys(e)])].sort()) {
       const child = /^[A-Za-z_$][\w$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`;
-      const difference = firstDifference(Object.hasOwn(a, key) ? a[key] : undefined, Object.hasOwn(e, key) ? e[key] : undefined, child);
+      // Configuration values are opaque even when malformed as objects/arrays:
+      // descending into their contents could expose sensitive text as a field path.
+      const difference = firstDifference(Object.hasOwn(a, key) ? a[key] : undefined, Object.hasOwn(e, key) ? e[key] : undefined, child, configurationMap);
       if (difference) return difference;
     }
   }
