@@ -37,9 +37,10 @@ pnpm synth
 An undiscovered placeholder-root synth is an offline preview, never permission to
 deploy. Secure root/MFA, use Organizations ALL features with SERVICE_CONTROL_POLICY
 ENABLED on the organization root, prepare deliverable
-emails and enable the home-region Identity Center organization instance when
-needed. Enroll humans and group memberships explicitly. Set up Git author and AWS
-CLI CodeCommit helper. Follow [Create the management profile](../README.md#create-the-management-profile)
+emails and enable a single-Region Identity Center organization instance with the
+default AWS owned key when needed. Enroll humans and group memberships explicitly.
+Set up Git author and the AWS CLI CodeCommit helper.
+Follow [Create the management profile](../README.md#create-the-management-profile)
 for the administrator login used by bootstrap, then commit all intended source/imported declarations:
 
 ```bash

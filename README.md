@@ -45,7 +45,9 @@ their own encryption settings.
 - An AWS organization with **ALL features**. A standalone account becomes its
   management account when you [create the organization](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_org_create.html).
 - Verify `SERVICE_CONTROL_POLICY` is **ENABLED** on the organization root, or enable it.
-- If using Identity Center, enable its organization instance in your home region.
+- If using Identity Center, enable an **organization instance** in your home region.
+  Choose **Single-Region instance** with the default **AWS owned key** to avoid
+  Identity Center KMS charges.
 - Unique, working email addresses for new accounts, including support for the
   foundation accounts' plus-addressed aliases.
 - A default-enabled home region supporting CodeCommit, CodePipeline, CodeBuild

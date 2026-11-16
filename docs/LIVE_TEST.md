@@ -23,6 +23,10 @@ account. Account emails must not already belong to AWS accounts. Read the
    root's **SERVICE_CONTROL_POLICY is ENABLED**. Do not use an existing production
    organization for this first test.
 3. Enable the **organization instance** of IAM Identity Center in `us-west-2`.
+   Under **Instance configuration**, choose **Single-Region instance** and keep
+   the default **AWS owned key** encryption and permission sets enabled. This
+   avoids Identity Center KMS charges; **Multi-Region instance** creates
+   customer-managed KMS keys and incurs charges. See [AWS instance options](https://docs.aws.amazon.com/singlesignon/latest/userguide/organization-instances-identity-center.html#instance-configuration-options).
    Keep the starter's identity groups/permission sets unchanged. The separate
    bootstrap administrator is created next; org-forge's groups are provisioned later.
 4. Check Organizations account-creation quotas, deliverable email aliases and
