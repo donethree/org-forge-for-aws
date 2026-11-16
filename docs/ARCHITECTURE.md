@@ -184,6 +184,8 @@ retirement writers. Exclude overlap. Native fingerprints detect some conflicts;
 multi-stack work can partially apply and must recover from the native journal.
 
 Local tests, read-only deployed structure and live acceptance are distinct.
+The [pipeline readiness contract](PIPELINE_READINESS.md) defines which deployed
+pipeline fields are compared and which response attributes are intentionally ignored.
 `control-plane structure verified` is not proof of real events, KMS transfer,
 application self-update, isolation enforcement or workload deployment.
 

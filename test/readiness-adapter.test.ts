@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { createReadinessAdapter } from '../lib/pipeline/readiness-adapter.js';
+import { assertPipelineWiring, createReadinessAdapter } from '../lib/pipeline/readiness-adapter.js';
+import { CodePipelineClient, GetPipelineCommand } from '@aws-sdk/client-codepipeline';
 import type { DeploymentTarget } from '../lib/pipeline/deployment-manifest.js';
 
 const installationId = 'org-forge:111111111111:o-example';
@@ -12,6 +13,7 @@ const stages = [{ Name: 'Source', Actions: [{ Name: 'Source', ActionTypeId: { Ca
   { Name: 'Deploy', Actions: [{ Name: 'Deploy', ActionTypeId: { Category: 'Build', Owner: 'AWS', Provider: 'CodeBuild', Version: '1' }, Configuration: { ProjectName: 'OrgBuild' }, InputArtifacts: [{ Name: 'SourceOutput' }], RunOrder: 1 }] }];
 function fixture(damage = '', managed = false, options: {
   nativePolling?: boolean;
+  actionTypeOverrides?: Record<string, string>;
   approval?: { native?: Record<string, string> | null; live?: Record<string, string> | null };
 } = {}) {
   const calls: { account: string; region: string; name: string; input: any }[] = []; const assumed: string[] = [];
@@ -51,6 +53,9 @@ function fixture(damage = '', managed = false, options: {
     name: 'ApproveFoundation', actionTypeId: { category: 'Approval', owner: 'AWS', provider: 'Manual', version: '1' }, runOrder: 1,
     inputArtifacts: [], outputArtifacts: [], ...(options.approval.live !== undefined ? { configuration: options.approval.live } : {}),
   }] });
+  if (options.actionTypeOverrides) for (const stage of liveStages) for (const action of stage.actions) {
+    Object.assign(action.actionTypeId, options.actionTypeOverrides);
+  }
   const clients = (account: string, region: string) => {
     const client = { async send(command: any) {
       const name = command.constructor.name; const input = command.input; calls.push({ account, region, name, input });
@@ -148,4 +153,103 @@ test.each<{
   const f = fixture('', true, { nativePolling: false, approval: { native, live } });
   const result = await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] });
   expect(result).toEqual([{ key: t.key, ok, detail: ok ? expect.any(String) : expect.stringMatching(/pipeline.*wiring differs/) }]);
+});
+
+test.each([
+  { damage: 'polling', path: 'pipeline.stages[0].actions[0].configuration.PollForSourceChanges' },
+  { damage: 'sourceRole', path: 'pipeline.stages[0].actions[0].roleArn' },
+  { damage: 'artifact', path: 'pipeline.stages[1].actions[0].inputArtifacts[0].name' },
+  { damage: 'kms', path: 'pipeline.artifactStore.encryptionKey.id' },
+])('pipeline $damage drift identifies the differing field without dumping values', async ({ damage, path }) => {
+  const f = fixture(damage, false, { nativePolling: false });
+  const [result] = await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] });
+  expect(result.ok).toBe(false);
+  expect(result.detail).toContain(path);
+  expect(result.detail).toContain('expected string, actual string');
+  expect(result.detail).not.toContain('arn:aws:');
+  expect(result.detail).not.toContain('WrongOutput');
+});
+
+test('approval mismatch diagnostics omit both declared and live configuration values', async () => {
+  const f = fixture('', true, { approval: {
+    native: { CustomData: 'DECLARED_VALUE_MUST_NOT_APPEAR' },
+    live: { CustomData: 'LIVE_VALUE_MUST_NOT_APPEAR' },
+  } });
+  const [result] = await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] });
+  expect(result.ok).toBe(false);
+  expect(result.detail).toContain('pipeline.stages[2].actions[0].configuration.CustomData');
+  expect(result.detail).toContain('expected string, actual string');
+  expect(result.detail).not.toContain('DECLARED_VALUE_MUST_NOT_APPEAR');
+  expect(result.detail).not.toContain('LIVE_VALUE_MUST_NOT_APPEAR');
+});
+
+test('pipeline diagnostics distinguish null from an object without changing rejection', async () => {
+  const f = fixture('', true, { approval: { native: null, live: {} } });
+  const [result] = await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] });
+  expect(result.ok).toBe(false);
+  expect(result.detail).toContain('pipeline.stages[2].actions[0].configuration');
+  expect(result.detail).toContain('expected null, actual object');
+});
+
+test('an unexpected own constructor key is diagnosed as missing, not as an inherited function', async () => {
+  const f = fixture('', true, { approval: { native: {}, live: { constructor: 'VALUE_MUST_NOT_APPEAR' } } });
+  const [result] = await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] });
+  expect(result.ok).toBe(false);
+  expect(result.detail).toContain('pipeline.stages[2].actions[0].configuration.constructor');
+  expect(result.detail).toContain('expected undefined, actual string');
+  expect(result.detail).not.toContain('VALUE_MUST_NOT_APPEAR');
+});
+
+test('response __type metadata on source, build and approval action types is not wiring drift', async () => {
+  const f = fixture('', true, { actionTypeOverrides: { __type: 'ActionTypeId' }, approval: { live: {} } });
+  expect(await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] }))
+    .toEqual([{ key: t.key, ok: true, detail: expect.any(String) }]);
+});
+
+test.each([
+  ['category', 'Build'], ['owner', 'Custom'], ['provider', 'GitHub'], ['version', '2'],
+])('real action-type %s drift still fails alongside response metadata', async (field, value) => {
+  const f = fixture('', true, { actionTypeOverrides: { __type: 'ActionTypeId', [field]: value } });
+  const [result] = await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] });
+  expect(result.ok).toBe(false);
+  expect(result.detail).toContain(`pipeline.stages[0].actions[0].actionTypeId.${field}`);
+});
+
+test('unknown action-type attributes are outside the wiring contract', async () => {
+  const f = fixture('', true, { actionTypeOverrides: { unexpectedField: 'ignored' } });
+  expect(await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] }))
+    .toEqual([{ key: t.key, ok: true, detail: expect.any(String) }]);
+});
+
+test('a configuration key named __type is still compared, not treated as response metadata', async () => {
+  const f = fixture('', true, { actionTypeOverrides: { __type: 'ActionTypeId' }, approval: {
+    native: { __type: 'EXPECTED_VALUE' }, live: { __type: 'CHANGED_VALUE' },
+  } });
+  const [result] = await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] });
+  expect(result.ok).toBe(false);
+  expect(result.detail).toContain('pipeline.stages[2].actions[0].configuration.__type');
+  expect(result.detail).not.toContain('CHANGED_VALUE');
+});
+
+test('actual SDK deserialization retains action-type __type but wiring comparison accepts it', async () => {
+  // Fake transport and explicit offline credentials prevent network/credential lookup.
+  const client = new CodePipelineClient({ region: t.region, credentials: { accessKeyId: 'OFFLINE', secretAccessKey: 'OFFLINE' },
+    requestHandler: { async handle() { return { response: { statusCode: 200,
+      headers: { 'content-type': 'application/x-amz-json-1.1' }, body: Buffer.from(JSON.stringify({ pipeline: {
+        name: 'Offline', roleArn: role, artifactStore: { type: 'S3', location: 'offline' },
+        stages: [{ name: 'Source', actions: [{ name: 'Source', actionTypeId: {
+          category: 'Source', owner: 'AWS', provider: 'CodeCommit', version: '1', __type: 'ActionTypeId',
+        }, configuration: { RepositoryName: 'organization', BranchName: 'main' } }] }],
+      } })) } }; } },
+  });
+  try {
+    const result = await client.send(new GetPipelineCommand({ name: 'Offline' }));
+    expect(result.pipeline?.stages?.[0]?.actions?.[0]?.actionTypeId).toHaveProperty('__type', 'ActionTypeId');
+    expect(() => assertPipelineWiring(result.pipeline, {
+      Name: 'Offline', RoleArn: role, ArtifactStore: { Type: 'S3', Location: 'offline' },
+      Stages: [{ Name: 'Source', Actions: [{ Name: 'Source', ActionTypeId: {
+        Category: 'Source', Owner: 'AWS', Provider: 'CodeCommit', Version: '1',
+      }, Configuration: { RepositoryName: 'organization', BranchName: 'main' } }] }],
+    }, t.region)).not.toThrow();
+  } finally { client.destroy(); }
 });

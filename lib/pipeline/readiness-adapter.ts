@@ -11,36 +11,47 @@ import { deploymentTargetSchema } from './deployment-target.js';
 import { createInventoryReader } from '../inventory/cfn-adapter.js';
 import { verifyManifestStacks } from './verify.js';
 import { canonicalJson, INSPECTED_RESOURCE_TYPES, resolveNativeValue } from './readiness-template.js';
+import { projectNativePipelineWiring, projectPipelineWiring, validatePipelineWiringContract } from './pipeline-wiring-contract.js';
 
 export interface ReadinessClients {
   cfn: CloudFormationClient; codepipeline: CodePipelineClient; events: EventBridgeClient; codebuild: CodeBuildClient;
   codecommit: CodeCommitClient; kms: KMSClient; ecr: ECRClient;
 }
-const equal = (actual: unknown, expected: unknown, detail: string) => {
-  if (canonicalJson(actual) !== canonicalJson(expected)) throw new Error(detail);
+interface FieldDifference { path: string; expectedType: string; actualType: string }
+const valueType = (value: unknown) => value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+function firstDifference(actual: unknown, expected: unknown, path: string): FieldDifference | undefined {
+  if (canonicalJson(actual) === canonicalJson(expected)) return;
+  if (Array.isArray(actual) && Array.isArray(expected)) {
+    if (actual.length !== expected.length) return { path: `${path}.length`, expectedType: 'number', actualType: 'number' };
+    for (let index = 0; index < actual.length; index++) {
+      const difference = firstDifference(actual[index], expected[index], `${path}[${index}]`);
+      if (difference) return difference;
+    }
+  } else if (actual && expected && typeof actual === 'object' && typeof expected === 'object' &&
+      !Array.isArray(actual) && !Array.isArray(expected)) {
+    const a = actual as Record<string, unknown>; const e = expected as Record<string, unknown>;
+    for (const key of [...new Set([...Object.keys(a), ...Object.keys(e)])].sort()) {
+      const child = /^[A-Za-z_$][\w$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`;
+      const difference = firstDifference(Object.hasOwn(a, key) ? a[key] : undefined, Object.hasOwn(e, key) ? e[key] : undefined, child);
+      if (difference) return difference;
+    }
+  }
+  return { path, expectedType: valueType(expected), actualType: valueType(actual) };
+}
+const equal = (actual: unknown, expected: unknown, detail: string, diagnosticRoot?: string) => {
+  if (canonicalJson(actual) !== canonicalJson(expected)) {
+    const difference = diagnosticRoot ? firstDifference(actual, expected, diagnosticRoot) : undefined;
+    // Field paths and types only: action configuration can contain sensitive values.
+    throw new Error(detail + (difference
+      ? ` at ${difference.path} (expected ${difference.expectedType}, actual ${difference.actualType}; values omitted)` : ''));
+  }
 };
-function pipelineShape(p: any, region: string) {
-  // GetPipeline materializes omitted action configuration (e.g. manual approval) as {}.
-  return { name: p.name, roleArn: p.roleArn, pipelineType: p.pipelineType ?? 'V1', executionMode: p.executionMode ?? 'SUPERSEDED', artifactStore: p.artifactStore,
-    stages: (p.stages ?? []).map((s: any) => ({ name: s.name, actions: (s.actions ?? []).map((a: any) => ({ name: a.name,
-      actionTypeId: a.actionTypeId, configuration: a.configuration === undefined ? {} : a.configuration, roleArn: a.roleArn, region: a.region ?? region, runOrder: a.runOrder ?? 1,
-      inputArtifacts: a.inputArtifacts ?? [], outputArtifacts: a.outputArtifacts ?? [] })) })) };
-}
-const artifact = (a: any) => ({ name: a.Name });
-function expectedActionConfiguration(configuration: Record<string, unknown> | undefined) {
-  if (!configuration) return configuration;
-  // Native templates can contain booleans; GetPipeline returns string-map values.
-  return Object.fromEntries(Object.entries(configuration).map(([key, value]) =>
-    [key, typeof value === 'boolean' ? String(value) : value]));
-}
-function expectedPipeline(p: any, region: string) {
-  return pipelineShape({ name: p.Name, roleArn: p.RoleArn, pipelineType: p.PipelineType, executionMode: p.ExecutionMode,
-    artifactStore: { type: p.ArtifactStore?.Type, location: p.ArtifactStore?.Location,
-      ...(p.ArtifactStore?.EncryptionKey !== undefined ? { encryptionKey: { id: p.ArtifactStore.EncryptionKey?.Id, type: p.ArtifactStore.EncryptionKey?.Type } } : {}) },
-    stages: p.Stages?.map((s: any) => ({ name: s.Name, actions: s.Actions?.map((a: any) => ({ name: a.Name,
-      actionTypeId: { category: a.ActionTypeId.Category, owner: a.ActionTypeId.Owner, provider: a.ActionTypeId.Provider, version: a.ActionTypeId.Version },
-      configuration: expectedActionConfiguration(a.Configuration), roleArn: a.RoleArn, region: a.Region, runOrder: a.RunOrder,
-      inputArtifacts: a.InputArtifacts?.map(artifact), outputArtifacts: a.OutputArtifacts?.map(artifact) })) })) }, region);
+/** The same pure comparison is used by readiness and read-only diagnostic tools. */
+export function assertPipelineWiring(pipeline: unknown, nativeProperties: unknown, region: string): void {
+  const actual = projectPipelineWiring(pipeline, region); const expected = projectNativePipelineWiring(nativeProperties, region);
+  equal(actual, expected,
+    'live pipeline source/artifact/role wiring differs from native definition', 'pipeline');
+  validatePipelineWiringContract(actual);
 }
 
 export function createReadinessAdapter(input: { managementClient: CloudFormationClient; assumeAccount(accountId: string, region: string): Promise<ReadinessClients> }): ReadinessDeps {
@@ -71,7 +82,7 @@ export function createReadinessAdapter(input: { managementClient: CloudFormation
           if (!name) throw new Error(`missing physical resource ID during inspection: ${id}`);
           if (resource.Type === 'AWS::CodePipeline::Pipeline') {
             const result = await clients.codepipeline.send(new GetPipelineCommand({ name }));
-            equal(pipelineShape(result.pipeline, target.region), expectedPipeline(p, target.region), 'live pipeline source/artifact/role wiring differs from native definition');
+            assertPipelineWiring(result.pipeline, p, target.region);
             const state = await clients.codepipeline.send(new GetPipelineStateCommand({ name }));
             for (const stage of p.Stages.filter((s: any) => s.Name !== 'Source')) {
               const expected = !(p.DisableInboundStageTransitions ?? []).some((d: any) => d.StageName === stage.Name);
