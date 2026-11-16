@@ -79,7 +79,10 @@ Delegation checks are filtered to `sso.amazonaws.com` and read every page; deleg
 step. Follow the exact console-region or pipeline-execution instructions; do not
 treat them as overall verification OK or delete stacks to force progress. The
 first approval can need the org-infra administrator path before Identity Center
-sets/groups exist. Resolve a current approval pause before starting more runs.
+sets/groups exist. Follow [Child-account access](ACCOUNT_ACCESS.md) for console
+role switching or CLI role-profile commands, then the
+[approval walkthrough](ACCOUNT_ACCESS.md#4-approve-the-bootstrap-pipeline) for the
+named execution. Resolve a current approval pause before starting more runs.
 `control-plane-installed` covers only the completed initial organization run;
 human enrollment, registrar changes and live/project acceptance remain separate.
 

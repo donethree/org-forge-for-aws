@@ -195,13 +195,32 @@ Follow the command's output:
 | Result | Next step |
 | --- | --- |
 | `awaiting-prerequisites` (exit 3) | Complete the named setup step and rerun bootstrap. |
-| `awaiting-approval` (exit 3) | Review and approve the named org-infra pipeline execution, then rerun bootstrap. |
+| `awaiting-approval` (exit 3) | Follow the approval steps below, then rerun bootstrap with unchanged source. |
 | `control-plane-installed` (exit 0) | Continue with account access and project setup below. |
 
-For the first approval, your management administrator can assume org-infra's
-`OrganizationAccountAccessRole`. Rerun with unchanged source to resume the same
-revision; a new commit may need another approval. Don't run bootstrap, retirement
-or organization pipeline changes concurrently.
+**When bootstrap waits for approval:**
+
+1. Copy the **pipeline name and execution ID** from the `pending` message.
+2. Follow [Child-account access](docs/ACCOUNT_ACCESS.md) to find org-infra's ID and
+   open its console: sign in as your **management administrator**, then **Switch
+   role** to org-infra's `OrganizationAccountAccessRole`. The guide includes exact
+   CLI commands for account lookup and a named role profile. Do not wait for
+   Identity Center assignments that this execution has not created yet.
+3. In org-infra's **home region**, open **CodePipeline →
+   OrgForgeOrganizationPipeline → History** and select the **named execution**.
+   Review its source commit/configuration, then open **Foundation →
+   ApproveFoundation → Review**, choose **Approve** and **Submit**. See the
+   [full approval walkthrough](docs/ACCOUNT_ACCESS.md#4-approve-the-bootstrap-pipeline).
+   Do not start a new execution or approve a different revision.
+4. Let the execution continue, then rerun from the same checkout:
+
+   ```bash
+   pnpm org-forge:bootstrap -- --profile management
+   ```
+
+Keep the source unchanged to resume the same revision; a new commit may need
+another approval. Don't run bootstrap, retirement or organization pipeline
+changes concurrently.
 
 If you want bootstrap to create the organization instead of creating it in the
 console, use `pnpm org-forge:bootstrap -- --profile management --create-organization`.
@@ -214,6 +233,8 @@ Once the organization pipeline completes:
 - Check that the configured accounts and OUs exist in Organizations.
 - If using Identity Center, enroll users and group memberships. F[ORG]E handles
   delegated administration, groups, permission sets and account assignments.
+  Use [console or CLI account access](docs/ACCOUNT_ACCESS.md#5-ongoing-access-through-identity-center)
+  to sign in with the resulting assignments.
 - Find the `organization` repository and `OrgForgeOrganizationPipeline` in org-infra.
 - Find your project repositories in source and use the
   [source access profiles](#source-access-profiles) below for repository access.
@@ -225,17 +246,9 @@ credentials, not management credentials, in project code and pipelines.
 ### 5. Use the organization repository for ongoing changes
 
 Make future configuration changes in org-infra's `organization` repository.
-Configure an authorized `org-infra-admin` profile in your local AWS config, for example:
-
-```ini
-[profile org-infra-admin]
-source_profile = management
-role_arn = arn:aws:iam::<org-infra-account-id>:role/OrganizationAccountAccessRole
-region = <home-region>
-```
-
-Replace the placeholders, confirm the caller account is org-infra, then clone the
-URL printed by bootstrap:
+Configure an authorized `org-infra-admin` profile using the
+[child-account CLI instructions](docs/ACCOUNT_ACCESS.md#3-cli-assume-the-child-role-with-a-named-profile).
+Confirm the caller account is org-infra, then clone the URL printed by bootstrap:
 
 ```bash
 aws sts get-caller-identity --profile org-infra-admin
@@ -264,7 +277,8 @@ git -c credential.helper= \
     -c credential.UseHttpPath=true push origin HEAD:refs/heads/main
 ```
 
-Approve the resulting organization pipeline execution. Add future projects through
+Follow the [approval walkthrough](docs/ACCOUNT_ACCESS.md#4-approve-the-bootstrap-pipeline)
+for the resulting organization pipeline execution. Add future projects through
 the same configuration workflow; initial bootstrap is not needed for routine changes.
 For interrupted or failed runs, see [Recovery](docs/RECOVERY.md).
 
@@ -289,6 +303,9 @@ without your organization config or generated account IDs.
 A beta or prod account administrator installs each project's CDK pipeline once.
 F[ORG]E provisions no project CDK toolkits; the project's CDK app owns its pipeline
 and deployment resources.
+
+Use [Child-account access](docs/ACCOUNT_ACCESS.md) to open the target account's
+administrator console or configure its CLI profile before starting.
 
 1. From your beta/prod admin session (supported Identity Center
    `OrganizationAdmin` or `OrganizationAccountAccessRole`), assume that member's
@@ -376,6 +393,7 @@ To create parent hosted zones, enable the DNS foundation account, set
 ## Documentation
 
 - [Quickstart](docs/QUICKSTART.md) — installation and your first project.
+- [Child-account access](docs/ACCOUNT_ACCESS.md) — console/CLI login and pipeline approval.
 - [Architecture](docs/ARCHITECTURE.md) — account layout, access and deployment design.
 - [Recovery](docs/RECOVERY.md) — interrupted runs and account retirement.
 

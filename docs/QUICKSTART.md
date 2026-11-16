@@ -79,12 +79,27 @@ and delegation. Foreign SSO delegation always refuses. Preflight never accepts
 
 Approval actions are assigned on org-infra for the organization pipeline. JSON
 `awaiting-approval` and exit 3 identify the exact pipeline/execution. A rerun reports
-an existing native approval pause instead of queuing another run behind it. Use
-authorized human org-infra administrator credentials for the first approval if
-Identity Center groups/sets are not provisioned yet; the management administrator
-can assume that new account's OrganizationAccountAccessRole. Enroll users/group
-memberships after the pipeline creates the supported groups. Identity-disabled
-installs still need authorized human approval. `control-plane-installed` means the
+an existing native approval pause instead of queuing another run behind it.
+
+1. Follow [Child-account access](ACCOUNT_ACCESS.md) for the account-ID lookup and
+   console/CLI role setup. For the first approval, open your **management
+   administrator** console session and **Switch role** to org-infra's
+   `OrganizationAccountAccessRole`; do not wait for new Identity Center assignments.
+2. In org-infra's home region, open **CodePipeline →
+   OrgForgeOrganizationPipeline → History** and select the execution ID bootstrap
+   named. Review its source/configuration, then **Foundation → ApproveFoundation →
+   Review → Approve → Submit**. Follow the
+   [full approval walkthrough](ACCOUNT_ACCESS.md#4-approve-the-bootstrap-pipeline);
+   do not start another execution.
+3. Rerun from the same checkout with unchanged source:
+
+   ```bash
+   pnpm org-forge:bootstrap -- --profile management
+   ```
+
+Enroll users/group memberships after the pipeline creates the supported groups;
+then use [assigned Identity Center access](ACCOUNT_ACCESS.md#5-ongoing-access-through-identity-center).
+Identity-disabled installs still need authorized human approval. `control-plane-installed` means the
 initial organization pipeline succeeded, not human enrollment or application
 acceptance. Bootstrap seeds the org-infra organization repository with the exact
 committed HEAD to remote refs/heads/main
@@ -127,6 +142,8 @@ The bridge's `OfD<token>` prefix is shared by that project's source roles.
 Replace the example placeholders below with those nonsecret coordinates in your
 local AWS configuration. `beta-admin` is your existing supported beta admin
 profile; a prod admin profile works through its corresponding member bridge too.
+See [child-account CLI access](ACCOUNT_ACCESS.md#3-cli-assume-the-child-role-with-a-named-profile)
+if you still need to configure that member administrator profile.
 
 ```ini
 [profile project-bridge]

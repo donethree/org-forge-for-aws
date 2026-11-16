@@ -167,6 +167,10 @@ not deployment; SourceDeploy intentionally grants shared-source administration.
 The foundation publishes `OrgForgeSourceDeploymentRoleArn`. Neither that role nor
 standard CDK qualifiers provide adversarial cross-project isolation in source.
 
+For human login, see [Child-account access](ACCOUNT_ACCESS.md): management-origin
+console switching and CLI role profiles work before member Identity Center
+assignments exist, including the first organization pipeline approval.
+
 SDK/CLI authentication keeps refreshing providers. For environment-backed source
 profiles, original upstream credentials travel only in a child-only environment
 bridge and are restored inside the credential-process helper. The outer CLI's

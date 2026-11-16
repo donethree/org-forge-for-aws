@@ -142,12 +142,18 @@ setup after creating the organization.
 Follow JSON output and the process exit code:
 - `awaiting-prerequisites` / exit **3**: resolve the named prerequisite, then rerun.
 - `awaiting-approval` / exit **3**: inspect and approve the **named pipeline
-  execution** in org-infra. For the first approval, your management administrator
-  can switch/assume into org-infra's `OrganizationAccountAccessRole`; do not wait
-  for Identity Center assignments that this execution has not created yet.
+  execution** in org-infra. Follow [Child-account access](ACCOUNT_ACCESS.md) for
+  the account-ID lookup and exact console/CLI role setup. From your management
+  administrator console, switch to org-infra's `OrganizationAccountAccessRole`;
+  do not wait for Identity Center assignments this execution has not created yet.
+  In the home region, open **CodePipeline → OrgForgeOrganizationPipeline →
+  History**, select that execution, review its source commit/configuration, then
+  **Foundation → ApproveFoundation → Review → Approve → Submit**. See the
+  [full approval walkthrough](ACCOUNT_ACCESS.md#4-approve-the-bootstrap-pipeline).
 - After approval, rerun bootstrap with unchanged source. It observes that seeded
   revision's execution instead of starting a duplicate. A new generated-file or
   configuration commit is a new revision and can require another approval.
+  Run `pnpm org-forge:bootstrap -- --profile management` from the original checkout.
 - `control-plane-installed` / exit **0**: initial organization pipeline succeeded;
   this is not yet a project workload acceptance result.
 
@@ -180,6 +186,7 @@ After the approved reconciliation finishes, verify in the AWS consoles:
 Use [source deployment profiles](../README.md#source-access-profiles)
 for the beta-admin → AuthorBridge → source Author/SourceDeploy path. Author is for
 repository work; SourceDeploy is intentionally administrative in shared source.
+Use [child-account access](ACCOUNT_ACCESS.md) to configure beta-admin first.
 Never put management credentials into project code or pipeline configuration.
 
 ## 5. Exercise ongoing reconciliation and external project delivery
