@@ -10,7 +10,10 @@ const buildRole = 'arn:aws:iam::222222222222:role/BuildRole';
 const pipelineArn = 'arn:aws:codepipeline:us-west-2:222222222222:OrgPipeline';
 const stages = [{ Name: 'Source', Actions: [{ Name: 'Source', ActionTypeId: { Category: 'Source', Owner: 'AWS', Provider: 'CodeCommit', Version: '1' }, Configuration: { RepositoryName: 'organization', BranchName: 'main', PollForSourceChanges: 'false' }, RoleArn: 'arn:aws:iam::333333333333:role/OrgForgeGitReadRole', OutputArtifacts: [{ Name: 'SourceOutput' }], RunOrder: 1 }] },
   { Name: 'Deploy', Actions: [{ Name: 'Deploy', ActionTypeId: { Category: 'Build', Owner: 'AWS', Provider: 'CodeBuild', Version: '1' }, Configuration: { ProjectName: 'OrgBuild' }, InputArtifacts: [{ Name: 'SourceOutput' }], RunOrder: 1 }] }];
-function fixture(damage = '', managed = false, nativePolling?: boolean) {
+function fixture(damage = '', managed = false, options: {
+  nativePolling?: boolean;
+  approval?: { native?: Record<string, string> | null; live?: Record<string, string> | null };
+} = {}) {
   const calls: { account: string; region: string; name: string; input: any }[] = []; const assumed: string[] = [];
   const template: import('../lib/inventory/types.js').CfnTemplate = { Resources: {
     Pipeline: { Type: 'AWS::CodePipeline::Pipeline', Properties: { Name: 'OrgPipeline', RoleArn: role, PipelineType: 'V2', ExecutionMode: 'QUEUED', ArtifactStore: { Type: 'S3', Location: 'artifacts-fixture', EncryptionKey: { Id: key, Type: 'KMS' } }, Stages: structuredClone(stages) } },
@@ -22,9 +25,15 @@ function fixture(damage = '', managed = false, nativePolling?: boolean) {
     Repository: { Type: 'AWS::CodeCommit::Repository', Properties: { RepositoryName: 'organization' } },
     Ecr: { Type: 'AWS::ECR::Repository', Properties: { RepositoryName: 'org-forge/payments-test', ImageTagMutability: 'IMMUTABLE', EncryptionConfiguration: { EncryptionType: 'AES256' } } },
   } };
-  if (nativePolling !== undefined) {
+  if (options.nativePolling !== undefined) {
     const source = (template.Resources.Pipeline.Properties!.Stages as any[])[0].Actions[0];
-    source.Configuration.PollForSourceChanges = nativePolling;
+    source.Configuration.PollForSourceChanges = options.nativePolling;
+  }
+  if (options.approval) {
+    (template.Resources.Pipeline.Properties!.Stages as any[]).push({ Name: 'Foundation', Actions: [{
+      Name: 'ApproveFoundation', ActionTypeId: { Category: 'Approval', Owner: 'AWS', Provider: 'Manual', Version: '1' }, RunOrder: 1,
+      ...(options.approval.native !== undefined ? { Configuration: options.approval.native } : {}),
+    }] });
   }
   const physicalIds: Record<string, string> = { Pipeline: 'OrgPipeline', Build: 'OrgBuild', Key: key.split('/').pop()!, Alias: 'alias/artifacts-fixture', Rule: 'ForwardedPush', Bus: 'org-forge-org-bus', Repository: 'organization', Ecr: 'org-forge/payments-test' };
   if (managed) {
@@ -32,6 +41,16 @@ function fixture(damage = '', managed = false, nativePolling?: boolean) {
     delete template.Resources.Key; delete template.Resources.Alias;
     delete physicalIds.Key; delete physicalIds.Alias;
   }
+  const liveStages: any[] = stages.map((s) => ({ name: s.Name, actions: s.Actions.map((a: any) => ({ name: a.Name,
+    actionTypeId: { category: a.ActionTypeId.Category, owner: 'AWS', provider: a.ActionTypeId.Provider, version: '1' },
+    configuration: damage === 'polling' && a.ActionTypeId.Provider === 'CodeCommit' ? { ...a.Configuration, PollForSourceChanges: 'true' } : a.Configuration,
+    roleArn: damage === 'sourceRole' && a.RoleArn ? 'arn:aws:iam::999999999999:role/Foreign' : a.RoleArn, runOrder: 1,
+    inputArtifacts: a.InputArtifacts?.map((v: any) => ({ name: damage === 'artifact' ? 'WrongOutput' : v.Name })), outputArtifacts: a.OutputArtifacts?.map((v: any) => ({ name: v.Name })),
+  })) }));
+  if (options.approval) liveStages.push({ name: 'Foundation', actions: [{
+    name: 'ApproveFoundation', actionTypeId: { category: 'Approval', owner: 'AWS', provider: 'Manual', version: '1' }, runOrder: 1,
+    inputArtifacts: [], outputArtifacts: [], ...(options.approval.live !== undefined ? { configuration: options.approval.live } : {}),
+  }] });
   const clients = (account: string, region: string) => {
     const client = { async send(command: any) {
       const name = command.constructor.name; const input = command.input; calls.push({ account, region, name, input });
@@ -41,11 +60,9 @@ function fixture(damage = '', managed = false, nativePolling?: boolean) {
       if (name === 'ListStackResourcesCommand') return { StackResourceSummaries: Object.entries(physicalIds).map(([LogicalResourceId, PhysicalResourceId]) => ({ LogicalResourceId, PhysicalResourceId })) };
       if (name === 'GetPipelineCommand') return { pipeline: { name: 'OrgPipeline', roleArn: role, pipelineType: 'V2', executionMode: 'QUEUED', artifactStore: { type: 'S3', location: 'artifacts-fixture',
         ...(!managed || damage === 'kms' ? { encryptionKey: { id: damage === 'kms' ? 'arn:aws:kms:us-west-2:222222222222:alias/not-a-key' : key, type: 'KMS' } } : {}) },
-        stages: stages.map((s) => ({ name: s.Name, actions: s.Actions.map((a: any) => ({ name: a.Name, actionTypeId: { category: a.ActionTypeId.Category, owner: 'AWS', provider: a.ActionTypeId.Provider, version: '1' },
-          configuration: damage === 'polling' && a.ActionTypeId.Provider === 'CodeCommit' ? { ...a.Configuration, PollForSourceChanges: 'true' } : a.Configuration,
-          roleArn: damage === 'sourceRole' && a.RoleArn ? 'arn:aws:iam::999999999999:role/Foreign' : a.RoleArn, runOrder: 1,
-          inputArtifacts: a.InputArtifacts?.map((v: any) => ({ name: damage === 'artifact' ? 'WrongOutput' : v.Name })), outputArtifacts: a.OutputArtifacts?.map((v: any) => ({ name: v.Name })) })) })) } };
-      if (name === 'GetPipelineStateCommand') return { stageStates: [{ stageName: 'Source' }, { stageName: 'Deploy', inboundTransitionState: { enabled: damage !== 'transition' } }] };
+        stages: liveStages } };
+      if (name === 'GetPipelineStateCommand') return { stageStates: [{ stageName: 'Source' }, { stageName: 'Deploy', inboundTransitionState: { enabled: damage !== 'transition' } },
+        ...(options.approval ? [{ stageName: 'Foundation', inboundTransitionState: { enabled: true } }] : [])] };
       if (name === 'BatchGetProjectsCommand') return { projects: [{ name: 'OrgBuild', serviceRole: buildRole, source: { type: damage === 'build' ? 'CODECOMMIT' : 'CODEPIPELINE' }, artifacts: { type: 'CODEPIPELINE' } }] };
       if (name === 'DescribeRuleCommand') return { Name: 'ForwardedPush', State: 'ENABLED', EventPattern: JSON.stringify({ source: ['aws.codecommit'] }) };
       if (name === 'DescribeEventBusCommand') return { Name: 'org-forge-org-bus', Arn: 'arn:aws:events:us-west-2:222222222222:event-bus/org-forge-org-bus', Policy: JSON.stringify({ Version: '2012-10-17', Statement: [{ Sid: 'SourceAccount', ...(template.Resources.BusPolicy.Properties!.Statement as object), ...(damage === 'bus' ? { Principal: '*' } : {}) }] }) };
@@ -97,13 +114,38 @@ test('an unexpected explicit key cannot be hidden by default artifact encryption
 });
 
 test.each([false, true])('native boolean false matches the service string false (managed artifacts: %s)', async (managed) => {
-  const f = fixture('', managed, false);
+  const f = fixture('', managed, { nativePolling: false });
   expect(await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] }))
     .toEqual([{ key: t.key, ok: true, detail: expect.any(String) }]);
 });
 
 test.each([false, true])('live polling enabled still fails with native boolean false (managed artifacts: %s)', async (managed) => {
-  const f = fixture('polling', managed, false);
+  const f = fixture('polling', managed, { nativePolling: false });
   const result = await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] });
   expect(result).toEqual([{ key: t.key, ok: false, detail: expect.stringMatching(/pipeline.*wiring differs/) }]);
+});
+
+test.each([false, true])('manual approval with omitted native configuration matches an empty service map (managed artifacts: %s)', async (managed) => {
+  const f = fixture('', managed, { nativePolling: false, approval: { live: {} } });
+  expect(await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] }))
+    .toEqual([{ key: t.key, ok: true, detail: expect.any(String) }]);
+});
+
+test.each<{
+  name: string;
+  native: Record<string, string> | null | undefined;
+  live: Record<string, string> | undefined;
+  ok: boolean;
+}>([
+  { name: 'empty native map and omitted service map match', native: {}, live: undefined, ok: true },
+  { name: 'explicit empty maps match', native: {}, live: {}, ok: true },
+  { name: 'matching non-empty configuration passes', native: { CustomData: 'Review organization changes' }, live: { CustomData: 'Review organization changes' }, ok: true },
+  { name: 'unexpected non-empty service configuration fails', native: undefined, live: { CustomData: 'Unexpected review instructions' }, ok: false },
+  { name: 'missing declared configuration fails', native: { CustomData: 'Review organization changes' }, live: {}, ok: false },
+  { name: 'changed declared configuration fails', native: { CustomData: 'Review organization changes' }, live: { CustomData: 'Different instructions' }, ok: false },
+  { name: 'null native configuration is not treated as omitted', native: null, live: {}, ok: false },
+])('manual approval configuration: $name', async ({ native, live, ok }) => {
+  const f = fixture('', true, { nativePolling: false, approval: { native, live } });
+  const result = await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] });
+  expect(result).toEqual([{ key: t.key, ok, detail: ok ? expect.any(String) : expect.stringMatching(/pipeline.*wiring differs/) }]);
 });

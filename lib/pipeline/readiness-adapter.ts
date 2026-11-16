@@ -20,9 +20,10 @@ const equal = (actual: unknown, expected: unknown, detail: string) => {
   if (canonicalJson(actual) !== canonicalJson(expected)) throw new Error(detail);
 };
 function pipelineShape(p: any, region: string) {
+  // GetPipeline materializes omitted action configuration (e.g. manual approval) as {}.
   return { name: p.name, roleArn: p.roleArn, pipelineType: p.pipelineType ?? 'V1', executionMode: p.executionMode ?? 'SUPERSEDED', artifactStore: p.artifactStore,
     stages: (p.stages ?? []).map((s: any) => ({ name: s.name, actions: (s.actions ?? []).map((a: any) => ({ name: a.name,
-      actionTypeId: a.actionTypeId, configuration: a.configuration, roleArn: a.roleArn, region: a.region ?? region, runOrder: a.runOrder ?? 1,
+      actionTypeId: a.actionTypeId, configuration: a.configuration === undefined ? {} : a.configuration, roleArn: a.roleArn, region: a.region ?? region, runOrder: a.runOrder ?? 1,
       inputArtifacts: a.inputArtifacts ?? [], outputArtifacts: a.outputArtifacts ?? [] })) })) };
 }
 const artifact = (a: any) => ({ name: a.Name });
