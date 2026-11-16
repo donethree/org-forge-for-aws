@@ -56,12 +56,13 @@ not migrate existing accounts or workloads.
 
 ### Create the management profile
 
-Use IAM Identity Center for temporary credentials without creating access keys.
-After the organization and Identity Center instance are ready:
+Use IAM Identity Center for temporary credentials without creating long-lived
+access keys. After the organization and Identity Center instance are ready, use
+an administrator console session for this setup (root console access is fine if
+that's all you have):
 
 1. In the Identity Center console, create your user and complete the email
-   invitation, password and MFA setup. If you only have root console access, use
-   it for this initial setup, then switch to the Identity Center user.
+   invitation, password and MFA setup.
 2. Under **Permission sets**, create `BootstrapAdministrator` using the AWS-managed
    **AdministratorAccess** policy. Keep it separate from org-forge's managed
    permission sets.
