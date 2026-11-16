@@ -147,10 +147,15 @@ Follow JSON output and the process exit code:
   administrator console, switch to org-infra's `OrganizationAccountAccessRole`;
   do not wait for Identity Center assignments this execution has not created yet.
   In the home region, open **CodePipeline → OrgForgeOrganizationPipeline →
-  History**, select that execution, review its source commit/configuration, then
+  Execution**, select that execution, review its source commit/configuration, then
   **Foundation → ApproveFoundation → Review → Approve → Submit**. See the
   [full approval walkthrough](ACCOUNT_ACCESS.md#4-approve-the-bootstrap-pipeline).
-- After approval, rerun bootstrap with unchanged source. It observes that seeded
+- After approval, **wait for the entire named execution to show Succeeded**,
+  including the post-approval **Reconcile** action. Accepted approval is not
+  completion; do not rerun bootstrap while foundation reconciliation is still
+  **In progress**. If the execution fails, inspect its failed action and follow
+  [Recovery](RECOVERY.md) instead of rerunning immediately.
+- Only after **Succeeded**, rerun bootstrap with unchanged source. It observes that seeded
   revision's execution instead of starting a duplicate. A new generated-file or
   configuration commit is a new revision and can require another approval.
   Run `pnpm org-forge:bootstrap -- --profile management` from the original checkout.

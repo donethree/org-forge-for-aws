@@ -117,7 +117,7 @@ to run and change AWS resources. Review the intended configuration first.
    such as org-infra's `OrganizationAdmin` or `ReleaseApprover`. If Identity Center
    is disabled, use an authorized non-root administrator/approver session.
 3. In org-infra's **home region**, open **CodePipeline → Pipelines →
-   OrgForgeOrganizationPipeline**. Open **History** and select the **exact
+   OrgForgeOrganizationPipeline**. Open the **Execution** tab and select the **exact
    execution ID** selected above. Check its source commit and configuration
    changes; do not approve a different or merely the newest execution.
    In the unchanged bootstrap checkout, `git rev-parse HEAD` shows the seeded
@@ -127,8 +127,14 @@ to run and change AWS resources. Review the intended configuration first.
    revision in the review details (**Revisions** tab), add a review comment,
    choose **Approve**, then **Submit**. Do not choose **Release change** or start
    another execution to get past the pause.
-5. **Initial bootstrap only:** let that execution continue. From your original
-   bootstrap checkout, with **unchanged source**, rerun:
+5. **Wait for the entire named execution to show Succeeded**, including its
+   post-approval **Reconcile** action. Accepting the approval only allows
+   reconciliation to start; it does not mean the foundation resources are ready.
+   Keep checking that execution's status in the console. Do not rerun bootstrap
+   while it is **In progress**. If it fails, inspect the failed action and follow
+   [Recovery](RECOVERY.md) rather than rerunning immediately.
+6. **Initial bootstrap only, after Succeeded:** from your original bootstrap
+   checkout, with **unchanged source**, rerun:
 
    ```bash
    pnpm org-forge:bootstrap -- --profile management

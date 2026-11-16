@@ -86,12 +86,17 @@ an existing native approval pause instead of queuing another run behind it.
    administrator** console session and **Switch role** to org-infra's
    `OrganizationAccountAccessRole`; do not wait for new Identity Center assignments.
 2. In org-infra's home region, open **CodePipeline →
-   OrgForgeOrganizationPipeline → History** and select the execution ID bootstrap
+   OrgForgeOrganizationPipeline → Execution** and select the execution ID bootstrap
    named. Review its source/configuration, then **Foundation → ApproveFoundation →
    Review → Approve → Submit**. Follow the
    [full approval walkthrough](ACCOUNT_ACCESS.md#4-approve-the-bootstrap-pipeline);
    do not start another execution.
-3. Rerun from the same checkout with unchanged source:
+3. **Wait for the entire named pipeline execution to show Succeeded**, including
+   the post-approval **Reconcile** action. Approval being accepted is not
+   completion; foundation creation/updates continue afterward. Do not rerun
+   bootstrap while it is **In progress**. If it fails, inspect the failed action
+   and follow [Recovery](RECOVERY.md).
+4. Only after **Succeeded**, rerun from the same checkout with unchanged source:
 
    ```bash
    pnpm org-forge:bootstrap -- --profile management

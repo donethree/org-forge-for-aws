@@ -89,8 +89,15 @@ human enrollment, registrar changes and live/project acceptance remain separate.
 Bootstrap observes the native pipeline execution for the exact committed revision
 it seeded. It reuses a matching in-progress, paused or successful run, including
 the automatic creation-triggered run; it does not call StartPipelineExecution.
-After approving that execution, rerun unchanged bootstrap source to finish the
-handoff. A new commit (including a generated-file commit) is a different revision
+After approving that execution, **wait for its overall status to show Succeeded**,
+including the post-approval **Reconcile** action, before rerunning unchanged
+bootstrap source to finish the handoff. Accepted approval alone is not completion;
+do not rerun bootstrap while foundation reconciliation is **In progress**.
+If the execution fails, inspect its failed action and CloudFormation events
+instead of repeatedly rerunning bootstrap. If a bootstrap error persists after
+the matching execution succeeds, investigate that error separately; do not assume
+it was only a timing issue or delete/recreate stacks to bypass it.
+A new commit (including a generated-file commit) is a different revision
 and legitimately needs its own execution/approval. If no matching revision becomes
 visible within the timeout, inspect source-trigger wiring, effective Git push
 destinations and native history; bootstrap does not hide a missing trigger by

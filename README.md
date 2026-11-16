@@ -195,7 +195,7 @@ Follow the command's output:
 | Result | Next step |
 | --- | --- |
 | `awaiting-prerequisites` (exit 3) | Complete the named setup step and rerun bootstrap. |
-| `awaiting-approval` (exit 3) | Follow the approval steps below, then rerun bootstrap with unchanged source. |
+| `awaiting-approval` (exit 3) | Approve the named execution, wait for its overall status to show **Succeeded**, then rerun bootstrap with unchanged source. |
 | `control-plane-installed` (exit 0) | Continue with account access and project setup below. |
 
 **When bootstrap waits for approval:**
@@ -207,12 +207,17 @@ Follow the command's output:
    CLI commands for account lookup and a named role profile. Do not wait for
    Identity Center assignments that this execution has not created yet.
 3. In org-infra's **home region**, open **CodePipeline →
-   OrgForgeOrganizationPipeline → History** and select the **named execution**.
+   OrgForgeOrganizationPipeline → Execution** and select the **named execution**.
    Review its source commit/configuration, then open **Foundation →
    ApproveFoundation → Review**, choose **Approve** and **Submit**. See the
    [full approval walkthrough](docs/ACCOUNT_ACCESS.md#4-approve-the-bootstrap-pipeline).
    Do not start a new execution or approve a different revision.
-4. Let the execution continue, then rerun from the same checkout:
+4. **Wait for that entire pipeline execution to show Succeeded**, including the
+   post-approval **Reconcile** action. Approval being accepted is not completion:
+   foundation resources are still being created/updated. Do not rerun bootstrap
+   while the execution is **In progress**. If it fails, inspect the failed action
+   and follow [Recovery](docs/RECOVERY.md) instead of rerunning immediately.
+5. Only after **Succeeded**, rerun from the same checkout with unchanged source:
 
    ```bash
    pnpm org-forge:bootstrap -- --profile management

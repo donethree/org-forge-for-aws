@@ -10,10 +10,10 @@ const buildRole = 'arn:aws:iam::222222222222:role/BuildRole';
 const pipelineArn = 'arn:aws:codepipeline:us-west-2:222222222222:OrgPipeline';
 const stages = [{ Name: 'Source', Actions: [{ Name: 'Source', ActionTypeId: { Category: 'Source', Owner: 'AWS', Provider: 'CodeCommit', Version: '1' }, Configuration: { RepositoryName: 'organization', BranchName: 'main', PollForSourceChanges: 'false' }, RoleArn: 'arn:aws:iam::333333333333:role/OrgForgeGitReadRole', OutputArtifacts: [{ Name: 'SourceOutput' }], RunOrder: 1 }] },
   { Name: 'Deploy', Actions: [{ Name: 'Deploy', ActionTypeId: { Category: 'Build', Owner: 'AWS', Provider: 'CodeBuild', Version: '1' }, Configuration: { ProjectName: 'OrgBuild' }, InputArtifacts: [{ Name: 'SourceOutput' }], RunOrder: 1 }] }];
-function fixture(damage = '', managed = false) {
+function fixture(damage = '', managed = false, nativePolling?: boolean) {
   const calls: { account: string; region: string; name: string; input: any }[] = []; const assumed: string[] = [];
   const template: import('../lib/inventory/types.js').CfnTemplate = { Resources: {
-    Pipeline: { Type: 'AWS::CodePipeline::Pipeline', Properties: { Name: 'OrgPipeline', RoleArn: role, PipelineType: 'V2', ExecutionMode: 'QUEUED', ArtifactStore: { Type: 'S3', Location: 'artifacts-fixture', EncryptionKey: { Id: key, Type: 'KMS' } }, Stages: stages } },
+    Pipeline: { Type: 'AWS::CodePipeline::Pipeline', Properties: { Name: 'OrgPipeline', RoleArn: role, PipelineType: 'V2', ExecutionMode: 'QUEUED', ArtifactStore: { Type: 'S3', Location: 'artifacts-fixture', EncryptionKey: { Id: key, Type: 'KMS' } }, Stages: structuredClone(stages) } },
     Build: { Type: 'AWS::CodeBuild::Project', Properties: { Name: 'OrgBuild', ServiceRole: buildRole, Source: { Type: 'CODEPIPELINE' }, Artifacts: { Type: 'CODEPIPELINE' } } },
     Key: { Type: 'AWS::KMS::Key', Properties: { EnableKeyRotation: true } }, Alias: { Type: 'AWS::KMS::Alias', Properties: { AliasName: 'alias/artifacts-fixture', TargetKeyId: key } },
     Rule: { Type: 'AWS::Events::Rule', Properties: { Name: 'ForwardedPush', EventBusName: 'org-forge-org-bus', State: 'ENABLED', EventPattern: { source: ['aws.codecommit'] }, Targets: [{ Id: 'Pipeline', Arn: pipelineArn, RoleArn: role }] } },
@@ -22,6 +22,10 @@ function fixture(damage = '', managed = false) {
     Repository: { Type: 'AWS::CodeCommit::Repository', Properties: { RepositoryName: 'organization' } },
     Ecr: { Type: 'AWS::ECR::Repository', Properties: { RepositoryName: 'org-forge/payments-test', ImageTagMutability: 'IMMUTABLE', EncryptionConfiguration: { EncryptionType: 'AES256' } } },
   } };
+  if (nativePolling !== undefined) {
+    const source = (template.Resources.Pipeline.Properties!.Stages as any[])[0].Actions[0];
+    source.Configuration.PollForSourceChanges = nativePolling;
+  }
   const physicalIds: Record<string, string> = { Pipeline: 'OrgPipeline', Build: 'OrgBuild', Key: key.split('/').pop()!, Alias: 'alias/artifacts-fixture', Rule: 'ForwardedPush', Bus: 'org-forge-org-bus', Repository: 'organization', Ecr: 'org-forge/payments-test' };
   if (managed) {
     delete (template.Resources.Pipeline.Properties!.ArtifactStore as any).EncryptionKey;
@@ -37,7 +41,8 @@ function fixture(damage = '', managed = false) {
       if (name === 'ListStackResourcesCommand') return { StackResourceSummaries: Object.entries(physicalIds).map(([LogicalResourceId, PhysicalResourceId]) => ({ LogicalResourceId, PhysicalResourceId })) };
       if (name === 'GetPipelineCommand') return { pipeline: { name: 'OrgPipeline', roleArn: role, pipelineType: 'V2', executionMode: 'QUEUED', artifactStore: { type: 'S3', location: 'artifacts-fixture',
         ...(!managed || damage === 'kms' ? { encryptionKey: { id: damage === 'kms' ? 'arn:aws:kms:us-west-2:222222222222:alias/not-a-key' : key, type: 'KMS' } } : {}) },
-        stages: stages.map((s) => ({ name: s.Name, actions: s.Actions.map((a: any) => ({ name: a.Name, actionTypeId: { category: a.ActionTypeId.Category, owner: 'AWS', provider: a.ActionTypeId.Provider, version: '1' }, configuration: a.Configuration,
+        stages: stages.map((s) => ({ name: s.Name, actions: s.Actions.map((a: any) => ({ name: a.Name, actionTypeId: { category: a.ActionTypeId.Category, owner: 'AWS', provider: a.ActionTypeId.Provider, version: '1' },
+          configuration: damage === 'polling' && a.ActionTypeId.Provider === 'CodeCommit' ? { ...a.Configuration, PollForSourceChanges: 'true' } : a.Configuration,
           roleArn: damage === 'sourceRole' && a.RoleArn ? 'arn:aws:iam::999999999999:role/Foreign' : a.RoleArn, runOrder: 1,
           inputArtifacts: a.InputArtifacts?.map((v: any) => ({ name: damage === 'artifact' ? 'WrongOutput' : v.Name })), outputArtifacts: a.OutputArtifacts?.map((v: any) => ({ name: v.Name })) })) })) } };
       if (name === 'GetPipelineStateCommand') return { stageStates: [{ stageName: 'Source' }, { stageName: 'Deploy', inboundTransitionState: { enabled: damage !== 'transition' } }] };
@@ -89,4 +94,16 @@ test('an unexpected explicit key cannot be hidden by default artifact encryption
   const f = fixture('kms', true);
   const result = await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] });
   expect(result).toHaveLength(1); expect(result[0].ok).toBe(false);
+});
+
+test.each([false, true])('native boolean false matches the service string false (managed artifacts: %s)', async (managed) => {
+  const f = fixture('', managed, false);
+  expect(await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] }))
+    .toEqual([{ key: t.key, ok: true, detail: expect.any(String) }]);
+});
+
+test.each([false, true])('live polling enabled still fails with native boolean false (managed artifacts: %s)', async (managed) => {
+  const f = fixture('polling', managed, false);
+  const result = await f.adapter.inspectControlPlane({ installationId, identityWork: 'none', targets: [t] });
+  expect(result).toEqual([{ key: t.key, ok: false, detail: expect.stringMatching(/pipeline.*wiring differs/) }]);
 });

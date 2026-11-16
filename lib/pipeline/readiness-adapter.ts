@@ -26,13 +26,19 @@ function pipelineShape(p: any, region: string) {
       inputArtifacts: a.inputArtifacts ?? [], outputArtifacts: a.outputArtifacts ?? [] })) })) };
 }
 const artifact = (a: any) => ({ name: a.Name });
+function expectedActionConfiguration(configuration: Record<string, unknown> | undefined) {
+  if (!configuration) return configuration;
+  // Native templates can contain booleans; GetPipeline returns string-map values.
+  return Object.fromEntries(Object.entries(configuration).map(([key, value]) =>
+    [key, typeof value === 'boolean' ? String(value) : value]));
+}
 function expectedPipeline(p: any, region: string) {
   return pipelineShape({ name: p.Name, roleArn: p.RoleArn, pipelineType: p.PipelineType, executionMode: p.ExecutionMode,
     artifactStore: { type: p.ArtifactStore?.Type, location: p.ArtifactStore?.Location,
       ...(p.ArtifactStore?.EncryptionKey !== undefined ? { encryptionKey: { id: p.ArtifactStore.EncryptionKey?.Id, type: p.ArtifactStore.EncryptionKey?.Type } } : {}) },
     stages: p.Stages?.map((s: any) => ({ name: s.Name, actions: s.Actions?.map((a: any) => ({ name: a.Name,
       actionTypeId: { category: a.ActionTypeId.Category, owner: a.ActionTypeId.Owner, provider: a.ActionTypeId.Provider, version: a.ActionTypeId.Version },
-      configuration: a.Configuration, roleArn: a.RoleArn, region: a.Region, runOrder: a.RunOrder,
+      configuration: expectedActionConfiguration(a.Configuration), roleArn: a.RoleArn, region: a.Region, runOrder: a.RunOrder,
       inputArtifacts: a.InputArtifacts?.map(artifact), outputArtifacts: a.OutputArtifacts?.map(artifact) })) })) }, region);
 }
 
