@@ -39,7 +39,8 @@ deploy. Secure root/MFA, use Organizations ALL features with SERVICE_CONTROL_POL
 ENABLED on the organization root, prepare deliverable
 emails and enable the home-region Identity Center organization instance when
 needed. Enroll humans and group memberships explicitly. Set up Git author and AWS
-CLI CodeCommit helper, then commit all intended source/imported declarations:
+CLI CodeCommit helper. Follow [Create the management profile](../README.md#create-the-management-profile)
+for the administrator login used by bootstrap, then commit all intended source/imported declarations:
 
 ```bash
 git add config/organization.config.ts

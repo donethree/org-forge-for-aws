@@ -15,24 +15,22 @@ account. Account emails must not already belong to AWS accounts. Read the
 
 ## 1. Prepare the management account and tools
 
-1. Secure the account's root user with MFA and recovery/billing contacts. Use an
-   authorized administrator role/profile named `management`, not root access keys.
-   Configure that profile using your normal temporary/federated credential method;
-   credentials must never go in this repository. If you currently have only root
-   console access, establish non-root administrative access first; see the
-   [AWS CLI authentication/configuration guide](https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-configure.html).
+1. Secure the account's root user with MFA and recovery/billing contacts. You can
+   use existing administrator or root console access for the initial organization
+   and Identity Center setup below; do not create root access keys.
 2. In the AWS Organizations console, create an organization with **ALL features**
    using this standalone account. It becomes the management account. Verify the
    root's **SERVICE_CONTROL_POLICY is ENABLED**. Do not use an existing production
    organization for this first test.
 3. Enable the **organization instance** of IAM Identity Center in `us-west-2`.
-   Keep the starter's identity groups/permission sets unchanged. Human enrollment
-   and group membership happen after the foundation pipeline provisions them.
+   Keep the starter's identity groups/permission sets unchanged. The separate
+   bootstrap administrator is created next; org-forge's groups are provisioned later.
 4. Check Organizations account-creation quotas, deliverable email aliases and
    CodeCommit/CodePipeline availability for these accounts in `us-west-2`.
 5. Install a current patched Node 22 version (at least 22.13), pnpm **11.10.0**,
-   Git and AWS CLI v2. Clone your own copy of this repository and configure your
-   Git author. Authenticate before running the commands below.
+   Git and AWS CLI v2. Follow [Create the management profile](../README.md#create-the-management-profile)
+   to create the bootstrap administrator, configure SSO and verify the management
+   account ID. Then clone your own copy of this repository and configure your Git author.
 
 ```bash
 git clone <your-repository-url> org-forge-live-test

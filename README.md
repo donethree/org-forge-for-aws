@@ -40,8 +40,8 @@ their own encryption settings.
 ### Prerequisites
 
 - Patched **Node 22.13+**, **pnpm 11.10.0**, Git and AWS CLI v2.
-- A management-account administrator profile named `management`; enable root MFA
-  and use non-root credentials. [Configure AWS CLI authentication](https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-configure.html).
+- A management-account administrator profile named `management` ([setup below](#create-the-management-profile));
+  enable root MFA and use non-root credentials.
 - An AWS organization with **ALL features**. A standalone account becomes its
   management account when you [create the organization](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_org_create.html).
 - Verify `SERVICE_CONTROL_POLICY` is **ENABLED** on the organization root, or enable it.
@@ -53,6 +53,55 @@ their own encryption settings.
 
 Use a dedicated management account. F[ORG]E creates new member accounts; it does
 not migrate existing accounts or workloads.
+
+### Create the management profile
+
+Use IAM Identity Center for temporary credentials without creating access keys.
+After the organization and Identity Center instance are ready:
+
+1. In the Identity Center console, create your user and complete the email
+   invitation, password and MFA setup. If you only have root console access, use
+   it for this initial setup, then switch to the Identity Center user.
+2. Under **Permission sets**, create `BootstrapAdministrator` using the AWS-managed
+   **AdministratorAccess** policy. Keep it separate from org-forge's managed
+   permission sets.
+3. Under **AWS accounts**, select your **management account**, choose **Assign
+   users or groups**, and assign your user the `BootstrapAdministrator` permission
+   set. Wait for provisioning to finish.
+
+Then run this on your computer:
+
+```bash
+aws configure sso --profile management
+```
+
+Use these wizard settings:
+
+| Prompt | Value |
+| --- | --- |
+| SSO session name | `management-sso` |
+| SSO start URL | AWS access portal URL from the Identity Center dashboard |
+| SSO region | Region where you enabled Identity Center |
+| SSO registration scopes | `sso:account:access` |
+| AWS account | Your management account ID |
+| IAM role | `BootstrapAdministrator` |
+| Default client region | Your home region, such as `us-west-2` |
+| Output format | `json` |
+
+Sign in with your Identity Center user when the browser opens. The wizard saves
+the profile in `~/.aws/config`. Log in and check the selected account:
+
+```bash
+aws sso login --profile management
+aws sts get-caller-identity --profile management
+```
+
+The returned `Account` must be your management account ID. Repeat `aws sso login`
+when your session expires; never put credentials in this repository.
+If you already have a non-root administrator profile for this account, you can
+use its name with `--profile` instead. See the [AWS setup walkthrough](https://docs.aws.amazon.com/singlesignon/latest/userguide/get-started-assign-account-access-admin-user.html)
+and [CLI SSO guide](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html)
+for console details.
 
 ### 1. Clone and install
 
