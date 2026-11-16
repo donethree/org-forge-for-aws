@@ -98,11 +98,22 @@ export function identityWorkFromInventory(config: OrganizationConfig, inventory?
 
 export interface PreflightResult {
   ok: boolean;
+  info?: string[];
   warnings: string[];
   failures: string[];
   pending?: string[];
   callerAccountId?: string;
   rootId?: string;
+}
+
+/** Keep informational setup steps separate from warnings and failures in both CLIs. */
+export function reportPreflightMessages(
+  result: Pick<PreflightResult, 'info' | 'warnings' | 'failures'>,
+  output: Pick<Console, 'log' | 'warn' | 'error'> = console,
+): void {
+  for (const message of result.info ?? []) output.log(`info: ${message}`);
+  for (const message of result.warnings) output.warn(`warning: ${message}`);
+  for (const message of result.failures) output.error(`failure: ${message}`);
 }
 
 /** Read-only dry run. Makes zero mutating SDK calls — only the reads above. */
@@ -111,6 +122,7 @@ export async function runPreflight(
   clients: PreflightClients,
   opts: PreflightOpts = {},
 ): Promise<PreflightResult> {
+  const info: string[] = [];
   const warnings: string[] = [];
   const failures: string[] = [];
   const pending: string[] = [];
@@ -180,7 +192,9 @@ export async function runPreflight(
     } else if (delegated.includes(infraId)) {
       // Only this installation's infra account is registered.
     } else if (opts.mode === 'bootstrap') {
-      warnings.push(`SSO delegated administration ${infraId ? `for org-infra (${infraId})` : 'before org-infra discovery'} needs repair: bootstrap will register via RegisterDelegatedAdministrator`);
+      info.push(infraId
+        ? `Bootstrap will register org-infra (${infraId}) as the Identity Center delegated administrator.`
+        : 'Bootstrap will configure Identity Center delegated administration after setting up the org-infra account.');
     } else {
       failures.push(`org-infra (${infraId}) is not registered for sso.amazonaws.com delegated administration: run bootstrap to register it via RegisterDelegatedAdministrator`);
     }
@@ -194,5 +208,5 @@ export async function runPreflight(
     }
   }
 
-  return { ok: failures.length === 0 && pending.length === 0, warnings, failures, ...(pending.length ? { pending } : {}), callerAccountId, rootId: roots.RootId || undefined };
+  return { ok: failures.length === 0 && pending.length === 0, ...(info.length ? { info } : {}), warnings, failures, ...(pending.length ? { pending } : {}), callerAccountId, rootId: roots.RootId || undefined };
 }

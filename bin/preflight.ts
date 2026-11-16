@@ -1,4 +1,4 @@
-import { createPreflightClients, identityWorkFromInventory, runPreflight } from '../lib/bootstrap/preflight.js';
+import { createPreflightClients, identityWorkFromInventory, reportPreflightMessages, runPreflight } from '../lib/bootstrap/preflight.js';
 import { OrganizationsClient } from '@aws-sdk/client-organizations';
 import { STSClient } from '@aws-sdk/client-sts';
 import { CloudFormationClient } from '@aws-sdk/client-cloudformation';
@@ -13,8 +13,8 @@ import { validateOrganizationConfig } from '../lib/config/schema.js';
 const USAGE = `usage: pnpm org-forge:preflight -- [--profile <name>] [--bootstrap]
 
 Read-only checks; never creates an organization or enables Identity Center.
---bootstrap permits an absent installation root and repairable missing SSO
-delegation. Without it, steady native ownership/delegation is required.
+--bootstrap checks initial-install prerequisites; bootstrap will configure missing
+Identity Center delegation. Without it, steady native ownership/delegation is required.
 Organization creation is bootstrap-only explicit --create-organization consent.`;
 
 let options: ReturnType<typeof parseInstallationArgs>;
@@ -38,8 +38,7 @@ async function main() {
     generated: inventory ? generatedFromInventory({ config, inventory, identityCenter: generated.identityCenter }) : undefined,
     identityWork: identityWorkFromInventory(config, inventory), mode: options.bootstrap ? 'bootstrap' : 'steady',
   });
-  for (const w of result.warnings) console.warn(`warning: ${w}`);
-  for (const f of result.failures) console.error(`failure: ${f}`);
+  reportPreflightMessages(result);
   for (const p of result.pending ?? []) console.log(`pending prerequisite: ${p}`);
   if (result.ok) console.log(`preflight OK (${options.bootstrap ? 'bootstrap prerequisites' : 'steady state'}; caller ${result.callerAccountId}, root ${result.rootId}; live acceptance unverified)`);
   else process.exitCode = result.pending?.length && !result.failures.length ? 3 : 1;

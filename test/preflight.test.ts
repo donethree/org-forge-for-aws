@@ -6,7 +6,7 @@ import {
 } from '@aws-sdk/client-organizations';
 import { ListInstancesCommand } from '@aws-sdk/client-sso-admin';
 import { GetCallerIdentityCommand } from '@aws-sdk/client-sts';
-import { createPreflightClients, identityWorkFromInventory, runPreflight, type PreflightClients } from '../lib/bootstrap/preflight.js';
+import { createPreflightClients, identityWorkFromInventory, reportPreflightMessages, runPreflight, type PreflightClients } from '../lib/bootstrap/preflight.js';
 import example from './fixtures/config.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { parseInventoryManifest, type InventorySnapshot } from '../lib/inventory/types.js';
@@ -79,18 +79,45 @@ test('unregistered org-infra identity delegation fails naming the register step'
   expect(result.failures.join('\n')).toMatch(/RegisterDelegatedAdministrator/);
 });
 
-test('unregistered delegation is only a warning before bootstrap records org-infra', async () => {
+test('first-install delegation is informational rather than a repair warning', async () => {
   const { clients } = fakes({ delegated: [] });
   const result = await runPreflight(example, clients, { generated: undefined, mode: 'bootstrap' });
   expect(result.ok).toBe(true);
-  expect(result.warnings.join('\n')).toMatch(/delegated administration/i);
+  expect(result.warnings).toEqual([]);
+  expect(result.info).toEqual(['Bootstrap will configure Identity Center delegated administration after setting up the org-infra account.']);
 });
 
-test('bootstrap can repair missing delegation after org-infra has already been discovered', async () => {
+test('bootstrap describes registration as the next step after org-infra discovery', async () => {
   const { clients } = fakes({ delegated: [] });
   const result = await runPreflight(example, clients, { generated: validGenerated(), mode: 'bootstrap' });
   expect(result.ok).toBe(true);
-  expect(result.warnings.join('\n')).toMatch(/register|repair/i);
+  expect(result.warnings).toEqual([]);
+  expect(result.info).toEqual(['Bootstrap will register org-infra (222222222222) as the Identity Center delegated administrator.']);
+});
+
+test('preflight output reports bootstrap setup on stdout with an info prefix', async () => {
+  const { clients } = fakes({ delegated: [] });
+  const result = await runPreflight(example, clients, { mode: 'bootstrap' });
+  const stdout: string[] = []; const stderr: string[] = [];
+  reportPreflightMessages(result, {
+    log: (message: string) => { stdout.push(message); },
+    warn: (message: string) => { stderr.push(message); },
+    error: (message: string) => { stderr.push(message); },
+  });
+  expect(stdout).toEqual(['info: Bootstrap will configure Identity Center delegated administration after setting up the org-infra account.']);
+  expect(stdout.join(' ')).not.toMatch(/repair|warning/i);
+  expect(stderr).toEqual([]);
+});
+
+test('preflight output preserves real warning and failure severity without requiring info', async () => {
+  const stdout: string[] = []; const stderr: string[] = [];
+  reportPreflightMessages({ warnings: ['Review the project email domain'], failures: ['Delegated administrator belongs to another account'] }, {
+    log: (message: string) => { stdout.push(message); },
+    warn: (message: string) => { stderr.push(message); },
+    error: (message: string) => { stderr.push(message); },
+  });
+  expect(stdout).toEqual([]);
+  expect(stderr).toEqual(['warning: Review the project email domain', 'failure: Delegated administrator belongs to another account']);
 });
 
 test('identityWork none performs no identity or delegation reads', async () => {

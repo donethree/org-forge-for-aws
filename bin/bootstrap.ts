@@ -25,7 +25,7 @@ import { createHandoffClient, verifyPipelineHandoff } from '../lib/bootstrap/pip
 import { createManagementPreparationClients, prepareManagement } from '../lib/bootstrap/prepare-management.js';
 import { parseInstallationArgs } from '../lib/bootstrap/installation-args.js';
 import type { BootstrapOutcome } from '../lib/bootstrap/outcome.js';
-import { identityWorkFromInventory, readOrganizationRoot, runPreflight } from '../lib/bootstrap/preflight.js';
+import { identityWorkFromInventory, readOrganizationRoot, reportPreflightMessages, runPreflight } from '../lib/bootstrap/preflight.js';
 import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
@@ -119,10 +119,9 @@ async function main(): Promise<BootstrapOutcome> {
   }, { generated: existingProjection, mode: 'bootstrap', identityWork }).catch((error) => {
     throw credentialError(error, 'preflight');
   });
-  for (const w of preflight.warnings) console.warn(`warning: ${w}`);
+  reportPreflightMessages(preflight);
   if (!preflight.failures.length && preflight.pending?.length) return { status: 'awaiting-prerequisites', pending: preflight.pending };
   if (!preflight.ok) {
-    for (const f of preflight.failures) console.error(`failure: ${f}`);
     throw new Error(`preflight failed before stack mutation: fix the items above, then rerun${preparation.created ? `; organization ${preparation.organizationId} was already explicitly created` : ' (no changes were made)'}`);
   }
   const callerAccountId = preflight.callerAccountId!;
