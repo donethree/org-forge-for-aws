@@ -12,6 +12,11 @@ Use this template for one organization repository, or extract an archive from
 `pnpm org-forge:package -- --output <new-path.zip>`. Packaging requires Git/zip,
 refuses dirty tracked trees and selected symlinks, and inserts safe placeholders.
 It is not a secrets scan. Initialize Git before bootstrap if using an archive.
+If cloning the starter repository, run `git remote set-url --push origin disabled`
+immediately after entering the clone, before editing configuration. This blocks
+accidental pushes to that `origin` while preserving fetch/pull; see
+[Clone and install](../README.md#1-clone-and-install). Do not disable the intended
+push destination when working in a clone of your CodeCommit organization repository.
 
 ```bash
 pnpm install --frozen-lockfile

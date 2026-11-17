@@ -39,6 +39,7 @@ account. Account emails must not already belong to AWS accounts. Read the
 ```bash
 git clone <your-repository-url> org-forge-live-test
 cd org-forge-live-test
+git remote set-url --push origin disabled
 git config user.name "Your Name"
 git config user.email "your-author-email@example.com"
 node --version
@@ -49,6 +50,9 @@ aws sts get-caller-identity --profile management
 
 Confirm the returned account ID is the intended management account. The last
 command is read-only, but the installation command in step 3 is not.
+The disabled `origin` push URL protects against accidentally pushing your test
+configuration to the starter repository; fetching/pulling from `origin` still
+works. It does not disable the separate `codecommit` remote used by bootstrap.
 
 ## 2. Configure one beta project and commit the source
 

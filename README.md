@@ -111,6 +111,7 @@ for console details.
 ```bash
 git clone <your-repository-url> org-forge
 cd org-forge
+git remote set-url --push origin disabled
 git config user.name "Your Name"
 git config user.email "your-author-email@example.com"
 aws sts get-caller-identity --profile management
@@ -119,6 +120,16 @@ cp config/organization.config.example.ts config/organization.config.ts
 ```
 
 Confirm the returned AWS account ID is your intended management account.
+
+Disable pushes to the starter repository **before making organization-specific
+changes**. The command above changes only this clone's `origin` push URL, guarding
+against accidentally publishing your local configuration with `git push` or
+`git push origin`. Fetching and pulling updates from `origin` still work; bootstrap
+uses the separate `codecommit` remote for the organization repository. Verify with
+`git remote -v`: `origin` should retain its fetch URL and show `disabled` for push.
+This is an accidental-push guard, not a security boundary or a secrets scan.
+Do not apply it to the CodeCommit clone in step 5, where `origin` is the intended
+organization push destination.
 
 ### 2. Configure the organization and projects
 
