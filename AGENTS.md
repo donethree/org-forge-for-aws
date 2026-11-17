@@ -29,8 +29,10 @@ human in their own language.
     `lib/pipeline`, `lib/management`, `lib/inventory`, `lib/config`).
   - `bin/` — CLI entry points (`bootstrap.ts`, `preflight.ts`,
     `retire-account.ts`, `phase2.ts`).
-  - `docs/` — `QUICKSTART.md`, `ARCHITECTURE.md`, `RECOVERY.md`,
-    `ACCOUNT_ACCESS.md`, `LIVE_TEST.md`, `PIPELINE_READINESS.md`.
+  - `PREREQUISITE.md`, `GETTING_STARTED.md` — management-account preparation
+    and the canonical installation walkthrough.
+  - `docs/` — `ARCHITECTURE.md`, `RECOVERY.md`, `ACCOUNT_ACCESS.md`,
+    `PIPELINE_READINESS.md`.
 - **Naming:** every CloudFormation stack this tool creates is prefixed `OrgForge`
   (`OrgForgeBootstrapStack`, `OrgForgeFoundationStack`, `OrgForgeAccessStack`,
   `OrgForgeAccessOwnershipStack`, `OrgForgeAccessAssignmentsStack`,

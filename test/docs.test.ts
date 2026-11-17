@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { expect, test } from 'vitest';
 
 function doc(path: string): string {
@@ -6,55 +7,114 @@ function doc(path: string): string {
   return readFileSync(path, 'utf8');
 }
 
-test('docs cover manual steps, costs, and recovery', () => {
+const publicDocs = () => ['README.md', 'PREREQUISITE.md', 'GETTING_STARTED.md',
+  ...readdirSync('docs').filter((name) => name.endsWith('.md')).map((name) => `docs/${name}`)];
+
+test('onboarding has two canonical guides and a feature-focused README', () => {
   const readme = doc('README.md');
-  for (const required of [
-    'root MFA',
-    'ALL features',
-    'Identity Center',
-    'registrar',
-    'Control Tower',
-    'org-forge:preflight',
-    'org-forge:retire-account',
-  ]) {
-    expect(readme, `README names ${required}`).toContain(required);
+  expect(readme).toContain('[Prerequisites](PREREQUISITE.md)');
+  expect(readme).toContain('[Getting started](GETTING_STARTED.md)');
+  expect(readme).not.toMatch(/```(?:bash|ini|ts)\b/);
+  expect(doc('GETTING_STARTED.md')).toContain('[Prerequisites](PREREQUISITE.md)');
+  expect(doc('GETTING_STARTED.md')).toContain('## 1. Clone and install');
+  for (const old of ['docs/QUICKSTART.md', 'docs/LIVE_TEST.md']) expect(existsSync(old)).toBe(false);
+  expect(doc('docs/ACCOUNT_ACCESS.md')).not.toMatch(/```(?:bash|ini)\b/);
+});
+
+test('prerequisites explain management-account preparation and temporary credentials', () => {
+  const prerequisites = doc('PREREQUISITE.md');
+  for (const required of ['root MFA', 'ALL features', 'SERVICE_CONTROL_POLICY', 'Single-Region instance',
+    'AWS owned key', 'BootstrapAdministrator', 'AdministratorAccess', 'aws configure sso --profile management',
+    'aws sso login --profile management', 'get-caller-identity', '11.10.0', '22.13', 'plus-address']) {
+    expect(prerequisites, `prerequisites cover ${required}`).toContain(required);
   }
-  const quickstart = doc('docs/QUICKSTART.md');
-  for (const required of ['organization.config', 'config:check', 'preflight', 'bootstrap', 'first project']) {
-    expect(quickstart, `QUICKSTART names ${required}`).toContain(required);
+});
+
+test('walkthrough retains setup, approval, verification and optional project delivery safeguards', () => {
+  const guide = doc('GETTING_STARTED.md');
+  for (const required of ['git remote set-url --push origin disabled', 'projects: []', 'org-forge:preflight',
+    'config:check', 'git diff --cached', 'awaiting-prerequisites', 'awaiting-approval', 'control-plane-installed',
+    'ApproveFoundation', 'Reconcile', 'OrganizationAccountAccessRole', 'get-pipeline-execution',
+    'OrgInfraAccountId', 'SourceAccountId', 'git remote get-url --push --all',
+    'credential.UseHttpPath=true', 'HEAD:refs/heads/main', '--no-rebase', 'ParentZoneNameservers',
+    'beta-admin', 'AuthorBridge', 'SourceDeploy', 'OrgForgeSourceDeploymentRoleArn',
+    '--trust <source-account-id>', '--profile project-source-deploy', '--profile project-source-author']) {
+    expect(guide, `walkthrough covers ${required}`).toContain(required);
   }
+  expect(guide).toMatch(/entire[^\n]*execution[^\n]*Succeeded/i);
+  expect(guide).toMatch(/unchanged source/i);
+  expect(guide).toMatch(/Author[^.]*cannot[^.]*SourceDeploy/);
+  expect(guide).toMatch(/management credentials/i);
+  expect(guide).toMatch(/each target[^.]*own[^.]*administrator/i);
+});
+
+test('project verification distinguishes repository, delivery and environment options', () => {
+  const guide = doc('GETTING_STARTED.md').replace(/\s+/g, ' ');
+  expect(/For projects with a repository and delivery enabled/i.test(guide), 'scope foundation checks to enabled delivery').toBe(true);
+  expect(/AuthorBridge roles are provided only for beta\/prod/i.test(guide), 'do not expect bridges in sandboxes').toBe(true);
+  expect(/Account-only projects do not create a repository/i.test(guide), 'do not expect repositories for account-only projects').toBe(true);
+});
+
+test('public docs preserve budget, artifact encryption and shared-source authority warnings', () => {
+  const prerequisites = doc('PREREQUISITE.md').replace(/\s+/g, ' ');
+  const guide = doc('GETTING_STARTED.md').replace(/\s+/g, ' ');
+  const architecture = doc('docs/ARCHITECTURE.md').replace(/\s+/g, ' ');
+  const recovery = doc('docs/RECOVERY.md').replace(/\s+/g, ' ');
+  expect(prerequisites).toMatch(/changing an existing budget's recipients.*replacement.*fail/i);
+  expect(guide).toMatch(/SourceDeploy is intentionally administrative in the \*\*shared source account\*\*/i);
+  expect(guide).toMatch(/not an enforced per-project isolation boundary/i);
+  expect(architecture).toContain('AWS-managed `aws/s3`');
+  expect(architecture).toContain('No customer-managed key or alias is provisioned');
+  expect(recovery).toContain('old objects are not automatically re-encrypted');
+  expect(recovery).toContain('Do not disable/delete the old key');
+});
+
+test('public docs describe users and real limitations, not internal test status', () => {
+  for (const file of publicDocs()) {
+    const contents = doc(file);
+    expect(contents, file).not.toMatch(/acceptance (?:is still|remains) pending|R0[1-9]|R11|intermediate branch|deployment sign-off|No fresh organization bootstrap/);
+    expect(contents, file).not.toMatch(/QUICKSTART\.md|LIVE_TEST\.md|README\.md#(?:create-the-management-profile|source-access-profiles|[1-5]-)/);
+  }
+});
+
+test('reference docs retain access, ownership, cost and recovery boundaries', () => {
+  const readme = doc('README.md');
   const architecture = doc('docs/ARCHITECTURE.md');
-  for (const required of ['org-infra', 'source', 'GitOps', 'trust']) {
-    expect(architecture, `ARCHITECTURE names ${required}`).toContain(required);
-  }
   const recovery = doc('docs/RECOVERY.md');
-  for (const required of ['ROLLBACK', 'placeholder', '90-day', 'wrong account']) {
-    expect(recovery, `RECOVERY names ${required}`).toContain(required);
+  for (const required of ['Identity Center', 'Control Tower', 'alertEmails', 'ECR']) expect(readme).toContain(required);
+  for (const required of ['org-infra', 'source', 'GitOps', 'trust', 'management-owned permission set',
+    'platform toolkit covers org-infra only', 'control-plane structure verified']) expect(architecture).toContain(required);
+  expect(architecture).toMatch(/delegated[^.]*consumes (?:the )?owned|org-infra[^.]*consumes/i);
+  expect(architecture).toMatch(/no separate[^.]*backend/i);
+  for (const required of ['ROLLBACK', 'placeholder', '90-day', 'wrong account', 'CODE_ZIP',
+    'closure-requested', 'already-requested', 'already-closed', '--decommissioned']) expect(recovery).toContain(required);
+  expect(recovery).toMatch(/CloudFormation[^.]*authorit/i);
+  expect(recovery).toMatch(/inactive[^.]*ownership|ownership[^.]*inactive/i);
+});
+
+function headingAnchors(markdown: string): Set<string> {
+  const seen = new Map<string, number>();
+  const anchors = new Set<string>();
+  const withoutCode = markdown.replace(/```[\s\S]*?```/g, '');
+  for (const [, heading] of withoutCode.matchAll(/^#{1,6}\s+(.+)$/gm)) {
+    const slug = heading.toLowerCase().replace(/[^\p{L}\p{N}_\-\s]/gu, '').replace(/\s/g, '-');
+    const count = seen.get(slug) ?? 0;
+    anchors.add(count ? `${slug}-${count}` : slug);
+    seen.set(slug, count + 1);
   }
-  expect(readme, 'README names direct email delivery').toMatch(/directly|no confirmation/i);
-  expect(readme, 'README names alertEmails').toContain('alertEmails');
-  expect(readme, 'README names manual nameserver step').toMatch(/nameserver/i);
-  expect(quickstart + architecture, 'docs name createHostedZone').toContain('createHostedZone');
-  expect(readme, 'README names ECR publishing').toMatch(/docker push|push.*ECR|ECR.*push/i);
-  for (const stale of ['delegated child', 'dns mode', 'DNS without a parent', 'topLevelAlias', 'autoDelegate']) {
-    expect(readme, `README drops ${stale}`).not.toContain(stale);
-    expect(quickstart, `QUICKSTART drops ${stale}`).not.toContain(stale);
-    expect(architecture, `ARCHITECTURE drops ${stale}`).not.toContain(stale);
+  return anchors;
+}
+
+test('public documentation links point to existing local files and headings', () => {
+  for (const file of publicDocs()) {
+    for (const [, link] of doc(file).matchAll(/\[[^\]]*\]\(([^\s)]+)\)/g)) {
+      if (/^(?:https?:|mailto:)/.test(link)) continue;
+      const [relative, anchor] = link.split('#');
+      const target = relative ? resolve(dirname(file), decodeURIComponent(relative)) : resolve(file);
+      expect(existsSync(target), `${file} → ${link}`).toBe(true);
+      if (anchor && target.endsWith('.md')) {
+        expect(headingAnchors(readFileSync(target, 'utf8')).has(decodeURIComponent(anchor)), `${file} → ${link}`).toBe(true);
+      }
+    }
   }
-  expect(quickstart, 'QUICKSTART assigns approver actions on org-infra').toContain('Approval actions are assigned on org-infra');
-  expect(architecture, 'ARCHITECTURE names management-owned permission sets').toContain('management-owned permission set');
-  expect(architecture, 'ARCHITECTURE says delegated org-infra consumes owned ARNs').toMatch(/delegated[^.]*consumes (?:the )?owned|org-infra[^.]*consumes/i);
-  expect(architecture, 'ARCHITECTURE scopes the platform toolkit to org-infra only').toMatch(/platform toolkit covers org-infra only/);
-  expect(readme, 'README documents the admin-run first install').toMatch(/admin-run first install/i);
-  expect(readme, 'README says the platform provisions no project toolkits').toContain('provisions no project CDK toolkits');
-  expect(readme, 'README runbook includes cross-account bootstrap trust').toContain('--trust');
-  expect(recovery, 'RECOVERY covers native authority in CODE_ZIP').toMatch(/CODE_ZIP/);
-  expect(recovery, 'RECOVERY treats native ownership as durable authority').toMatch(/CloudFormation[^.]*authorit/i);
-  expect(architecture, 'ARCHITECTURE needs no separate application-state backend').toMatch(/no separate[^.]*backend/i);
-  expect(recovery, 'inactive resources retain ownership rather than being orphaned').toMatch(/inactive[^.]*ownership|ownership[^.]*inactive/i);
-  for (const state of ['closure-requested', 'already-requested', 'already-closed', '--decommissioned']) expect(recovery).toContain(state);
-  expect(readme).toContain('ParentZoneNameservers');
-  expect(architecture).toContain('control-plane structure verified'); expect(architecture).toContain('live acceptance');
-  expect(readme).toContain('org-forge:package');
-  expect(readme, 'README covers delegated administration as automated by bootstrap').toMatch(/delegated administration/i);
 });

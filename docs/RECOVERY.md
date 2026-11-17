@@ -79,12 +79,12 @@ Delegation checks are filtered to `sso.amazonaws.com` and read every page; deleg
 step. Follow the exact console-region or pipeline-execution instructions; do not
 treat them as overall verification OK or delete stacks to force progress. The
 first approval can need the org-infra administrator path before Identity Center
-sets/groups exist. Follow [Child-account access](ACCOUNT_ACCESS.md) for console
-role switching or CLI role-profile commands, then the
-[approval walkthrough](ACCOUNT_ACCESS.md#4-approve-the-bootstrap-pipeline) for the
+sets/groups exist. Follow [member-account setup](../GETTING_STARTED.md#open-org-infra-before-identity-center-access-is-available)
+for console role switching or CLI role-profile commands, then the
+[approval walkthrough](../GETTING_STARTED.md#approve-the-named-execution) for the
 named execution. Resolve a current approval pause before starting more runs.
 `control-plane-installed` covers only the completed initial organization run;
-human enrollment, registrar changes and live/project acceptance remain separate.
+user enrollment, registrar changes and application installation remain separate.
 
 Bootstrap observes the native pipeline execution for the exact committed revision
 it seeded. It reuses a matching in-progress, paused or successful run, including
@@ -146,7 +146,7 @@ Original account names/emails and project/environment identity bindings are immu
 
 ## Disable/remove/reenable and interrupted assignment cleanup
 
-Inactive accounts and retained platform repositories, keys, buckets and zones keep native ownership. Removing config never authorizes account closure. Org-forge no longer owns external application pipeline stacks and must not edit their stages or artifacts. Scoped project initialization/shutdown is still being implemented; do not treat this intermediate branch as deployment-ready. Reenable uses original owned resources and IDs; application decommissioning remains separate.
+Inactive accounts and retained platform repositories, keys, buckets and zones keep native ownership. Removing config never authorizes account closure. Org-forge does not own external application pipeline stacks and must not edit their stages or artifacts. Project teams are responsible for application initialization and shutdown. Reenable uses original owned resources and IDs; application decommissioning remains separate.
 
 Identity disable deletes/waits only assignment-only stacks and preserves reusable groups/sets. An interrupted DELETE_IN_PROGRESS resumes its waiter; reenable finishes the recorded deletion before recreating assignments. No empty-resource template or inventory DeleteStack is used for cleanup. The V2 QUEUED pipeline serializes its own runs only: exclude concurrent bootstrap, phase-2, retirement, app transitions and manual permission/tag edits.
 
@@ -183,12 +183,12 @@ roles remain outside the platform's automated decommissioning guarantees.
 
 Turning dns.createHostedZone off preserves the owned zone template/resources; it does not orphan them. ParentZoneNameservers outputs join the actual NameServers list; ParentZoneId outputs are API IDs, not nameservers. Plan record migration and registrar changes explicitly, verify DNS, and do not manually delete still-owned zones without a reviewed ownership migration.
 
-## Structural verification versus live acceptance
+## What structural verification tells you
 
-Local contract tests and read-only native/Get/Describe service checks are separate
-evidence layers. A failed earlier phase never reports readiness success. The label
-control-plane structure verified includes an explicit unverified list: real source
-events, KMS artifacts, project deployment and runtime ECR use need separately
-authorized disposable-organization acceptance. Application CDK owns caller IAM,
-repositories and role creation. Do not infer effective live authorization from a
-repository policy or a green local suite alone.
+Local tests and read-only service checks answer different questions. A failed
+earlier phase never reports readiness success. The label `control-plane structure
+verified` reports configuration and wiring checks, not successful application
+delivery. Check actual source events, pipeline artifact access, project deployments
+and runtime ECR use in your environment. Application CDK owns its caller IAM,
+repositories and role creation. A repository policy or green local test suite
+alone does not prove that a caller can complete an operation.

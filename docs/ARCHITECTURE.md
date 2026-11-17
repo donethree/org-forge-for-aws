@@ -1,11 +1,10 @@
 # F[ORG]E — Architecture
 
-**Current design: implemented organization foundation, project-owned application
-delivery. Live AWS acceptance is still pending.** R01–R05, R07 and R08 are remediated in source;
-that is not evidence of a successful fresh installation or live workload delivery.
+F[ORG]E manages the organization foundation; projects own application delivery.
 The first project pipeline install is admin-run, and the platform provisions no
-project CDK toolkits. [Operational constraints](#operational-constraints) cover
-Git destinations, regions, budget contacts and runtime requirements.
+project CDK toolkits. For installation, follow [Prerequisites](../PREREQUISITE.md)
+and [Getting started](../GETTING_STARTED.md). [Operational constraints](#operational-constraints)
+cover Git destinations, regions, budget contacts and runtime requirements.
 
 ## Account map
 
@@ -167,9 +166,10 @@ not deployment; SourceDeploy intentionally grants shared-source administration.
 The foundation publishes `OrgForgeSourceDeploymentRoleArn`. Neither that role nor
 standard CDK qualifiers provide adversarial cross-project isolation in source.
 
-For human login, see [Child-account access](ACCOUNT_ACCESS.md): management-origin
-console switching and CLI role profiles work before member Identity Center
-assignments exist, including the first organization pipeline approval.
+For human login, follow [account setup](../GETTING_STARTED.md#open-org-infra-before-identity-center-access-is-available).
+Management-origin console switching and CLI role profiles work before member
+Identity Center assignments exist, including the first organization pipeline approval.
+The [account-access reference](ACCOUNT_ACCESS.md) explains the available paths.
 
 SDK/CLI authentication keeps refreshing providers. For environment-backed source
 profiles, original upstream credentials travel only in a child-only environment
@@ -183,19 +183,16 @@ The V2 QUEUED organization pipeline does not lock manual bootstrap/reconciliatio
 retirement writers. Exclude overlap. Native fingerprints detect some conflicts;
 multi-stack work can partially apply and must recover from the native journal.
 
-Local tests, read-only deployed structure and live acceptance are distinct.
+Local tests, read-only deployed structure and end-to-end operation are distinct.
 The [pipeline readiness contract](PIPELINE_READINESS.md) defines which deployed
 pipeline fields are compared and which response attributes are intentionally ignored.
 `control-plane structure verified` is not proof of real events, KMS transfer,
 application self-update, isolation enforcement or workload deployment.
 
-No fresh organization bootstrap, real source-triggered project deployment or live
-retirement/recovery acceptance has been established for this release. Remaining
-Git-destination/region/runtime limits can affect installation; budget-contact replacement
-can affect later maintenance. Choosing supported regions, credentials, runtime
-and subscriber counts avoids some triggers; it does not prove that all remaining
-defects are harmless. A supervised acceptance run must precede a production-readiness
-claim; see the operational constraints below and [Recovery](RECOVERY.md).
+Verify your own source-triggered executions and project workloads after setup.
+The organization foundation and an application's deployment are separate:
+installing the former does not install or verify the latter. See the operational
+constraints below and [Recovery](RECOVERY.md) for deployment and maintenance limits.
 
 ## Operational constraints
 
