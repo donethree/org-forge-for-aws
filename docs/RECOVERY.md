@@ -79,9 +79,9 @@ Delegation checks are filtered to `sso.amazonaws.com` and read every page; deleg
 step. Follow the exact console-region or pipeline-execution instructions; do not
 treat them as overall verification OK or delete stacks to force progress. The
 first approval can need the org-infra administrator path before Identity Center
-sets/groups exist. Follow [member-account setup](../GETTING_STARTED.md#open-org-infra-before-identity-center-access-is-available)
+sets/groups exist. Follow [member-account setup](GETTING_STARTED.md#open-org-infra-before-identity-center-access-is-available)
 for console role switching or CLI role-profile commands, then the
-[approval walkthrough](../GETTING_STARTED.md#approve-the-named-execution) for the
+[approval walkthrough](GETTING_STARTED.md#approve-the-named-execution) for the
 named execution. Resolve a current approval pause before starting more runs.
 `control-plane-installed` covers only the completed initial organization run;
 user enrollment, registrar changes and application installation remain separate.

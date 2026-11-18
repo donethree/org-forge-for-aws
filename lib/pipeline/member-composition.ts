@@ -23,6 +23,7 @@ import { ProjectFoundationStack } from '../project-delivery/foundation-stack.js'
 import { ProjectAuthorBridgeStack } from '../project-delivery/author-bridge-stack.js';
 import { buildDeliveryContract } from '../project-delivery/contract.js';
 import type { ProjectDeliveryContract } from '../project-delivery/types.js';
+import { requireDiagnosticsArn } from '../access/diagnostics-ownership.js';
 
 /** Used by the offline CLI and native executor; no application-state reads. */
 export function composeMemberStacks(app: App, input: { config: OrganizationConfig; generated: GeneratedConfig;
@@ -99,14 +100,21 @@ export function synthesizeMemberTemplates(input: { config: OrganizationConfig; c
   return result;
 }
 
-export function synthesizeManagementAssignments(input: { config: OrganizationConfig; context: LiveContext; groupOutputs: Record<string, string> }): CfnTemplate | undefined {
+export function managementAssignmentProps(input: { config: OrganizationConfig; context: LiveContext; groupOutputs: Record<string, string> }) {
   if (!input.config.identity.enabled) return undefined;
+  requireDiagnosticsArn(input.config, input.context.generated);
   const assignments = resolveAccessAssignments({ config: input.config, generated: input.context.generated }).management.map((a) => ({
     group: a.group, permissionSet: a.permissionSet, targetAccountId: a.accountId,
   }));
   const groups = resolveGroupIds([...new Set(assignments.map((a) => a.group))], input.groupOutputs);
+  return { instanceArn: input.context.generated.identityCenter.instanceArn,
+    groupIds: groups, permissionSetArns: input.context.generated.identityCenter.permissionSetArns ?? {}, assignments };
+}
+
+export function synthesizeManagementAssignments(input: { config: OrganizationConfig; context: LiveContext; groupOutputs: Record<string, string> }): CfnTemplate | undefined {
+  const props = managementAssignmentProps(input);
+  if (!props) return undefined;
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  const stack = new OrgForgeAccessAssignmentsStack(app, MGMT_ASSIGNMENTS_STACK, { instanceArn: input.context.generated.identityCenter.instanceArn,
-    groupIds: groups, permissionSetArns: input.context.generated.identityCenter.permissionSetArns ?? {}, assignments, synthesizer: managementSynthesizer() });
+  const stack = new OrgForgeAccessAssignmentsStack(app, MGMT_ASSIGNMENTS_STACK, { ...props, synthesizer: managementSynthesizer() });
   return app.synth().getStackArtifact(stack.artifactId).template as CfnTemplate;
 }

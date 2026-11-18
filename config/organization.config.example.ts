@@ -15,6 +15,7 @@ const config = {
   },
   identity: {
     enabled: true,
+    permissions: { diagnostics: { enabled: false } },
     identitySource: 'identity-center-directory',
     groups: ['OrgAdmins', 'Developers', 'ReleaseApprovers'],
     delegatedAdminAccount: 'org-infra',

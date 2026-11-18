@@ -7,12 +7,16 @@ import { DELEGATED_ACCESS_STACK, MEMBER_ASSIGNMENTS_STACK } from './permission-s
 import { MANAGEMENT_PERMISSION_SET, resolveAccessAssignments } from './resolve-access.js';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { developerRepositoryStatements, permissionSetInlinePolicy } from '../project-delivery/repository-permissions.js';
+import { diagnosticsRetained, DIAGNOSTICS_GROUP, DIAGNOSTICS_PERMISSION_SET } from './diagnostics-model.js';
+import { requireDiagnosticsArn } from './diagnostics-ownership.js';
 
 export function composeDelegatedAccess(scope: Construct, input: { config: OrganizationConfig; generated: GeneratedConfig }) {
   const { config, generated } = input;
   if (!config.identity.enabled) return undefined;
   const ownedArn = generated.identityCenter.permissionSetArns?.[MANAGEMENT_PERMISSION_SET];
   if (!ownedArn) throw new Error(`missing management-owned permission-set ARN '${MANAGEMENT_PERMISSION_SET}'`);
+  requireDiagnosticsArn(config, generated);
+  const diagnosticsArn = generated.identityCenter.permissionSetArns?.[DIAGNOSTICS_PERMISSION_SET];
   const repositories = config.projects.flatMap((p) => p.repository === false ? [] : [{ arn: `arn:aws:codecommit:${config.homeRegion}:${generated.accountIds.source}:${p.repository}`, branch: p.delivery.branch }]);
   const pipelines = [`arn:aws:codepipeline:${config.homeRegion}:${generated.accountIds.orgInfra}:OrgForgeOrganizationPipeline`];
   const actions = pipelines.map((p) => p + '/*/*');
@@ -23,13 +27,14 @@ export function composeDelegatedAccess(scope: Construct, input: { config: Organi
   ]);
   const resources = new OrgForgeAccessResourcesStack(scope, DELEGATED_ACCESS_STACK, {
     instanceArn: generated.identityCenter.instanceArn, identityStoreId: generated.identityCenter.identityStoreId,
-    groups: config.identity.groups,
+    groups: [...config.identity.groups, ...(diagnosticsRetained(config, generated) ? [DIAGNOSTICS_GROUP] : [])],
     permissionSets: Object.fromEntries(Object.entries(config.identity.permissionSets).filter(([name]) => name !== MANAGEMENT_PERMISSION_SET).map(([name, set]) => [name, { ...set,
       ...(name === 'CodeCommitDeveloper' ? { inlinePolicy: permissionSetInlinePolicy(developerRepositoryStatements({ repositories })) } : name === 'ReleaseApprover' ? { inlinePolicy: approval } : {}) }])),
   });
   const assignments = new OrgForgeAccessAssignmentsStack(scope, MEMBER_ASSIGNMENTS_STACK, {
     instanceArn: generated.identityCenter.instanceArn, groupIds: resources.groupIds,
-    permissionSetArns: { ...resources.permissionSetArns, [MANAGEMENT_PERMISSION_SET]: ownedArn },
+    permissionSetArns: { ...resources.permissionSetArns, [MANAGEMENT_PERMISSION_SET]: ownedArn,
+      ...(diagnosticsArn ? { [DIAGNOSTICS_PERMISSION_SET]: diagnosticsArn } : {}) },
     assignments: resolveAccessAssignments(input).member.map((a) => ({ group: a.group, permissionSet: a.permissionSet, targetAccountId: a.accountId })),
   });
   return { resources, assignments };

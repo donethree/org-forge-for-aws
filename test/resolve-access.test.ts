@@ -84,3 +84,32 @@ test('unknown group in permission mapping fails', () => {
   cfg.identity.groups = ['Strangers'];
   expect(() => resolveAccessAssignments({ config: validateOrganizationConfig(cfg), generated: generated() })).toThrow(/groups|Strangers/);
 });
+
+test('diagnostics independently covers management, foundation and every enabled project account once', () => {
+  const config = configWithSandbox();
+  config.identity.permissions.diagnostics = { enabled: true };
+  config.projects[0].environments.sandbox!.push({ name: 'dev-bob', accountName: 'example-dev-bob', enabled: true, email: 'bob@example.com' });
+  const live = generated();
+  live.accountIds.projects!.example['dev-bob'] = '999999999999';
+  const result = resolveAccessAssignments({ config, generated: live });
+  const diagnostics = [...result.member, ...result.management].filter((a) => a.group === 'OrgForgeDiagnostics');
+  expect(diagnostics.map((a) => a.accountId).sort()).toEqual(['111111111111', '222222222222', '333333333333',
+    '444444444444', '666666666666', '777777777777', '888888888888', '999999999999']);
+  expect(diagnostics.every((a) => a.permissionSet === 'OrgForgeDiagnostics')).toBe(true);
+  config.identity.permissions.diagnostics = { enabled: false };
+  const legacy = resolveAccessAssignments({ config, generated: live });
+  expect(result.member.filter((a) => a.group !== 'OrgForgeDiagnostics')).toEqual(legacy.member);
+  expect(result.management.filter((a) => a.group !== 'OrgForgeDiagnostics')).toEqual(legacy.management);
+});
+
+test('diagnostics excludes disabled, pending and nonactive native projection accounts, deduplicating IDs', () => {
+  const config = configWithSandbox(); config.identity.permissions.diagnostics = { enabled: true };
+  config.foundation.dns.enabled = false;
+  config.projects[0].environments.beta!.enabled = false;
+  const live = generated();
+  delete live.accountIds.projects!.example.prod; // inactive/archived accounts are absent from native active projection
+  live.accountIds.projects!.example['dev-alice'] = '';
+  live.accountIds.source = live.accountIds.orgInfra;
+  const result = resolveAccessAssignments({ config, generated: live });
+  expect(result.member.filter((a) => a.group === 'OrgForgeDiagnostics').map((a) => a.accountId)).toEqual(['222222222222']);
+});

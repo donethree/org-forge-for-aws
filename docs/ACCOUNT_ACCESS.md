@@ -6,22 +6,24 @@ organization's management account, not a place to run project code.
 
 The setup instructions live in two places:
 
-- [Prerequisites](../PREREQUISITE.md#5-create-the-management-profile) — create
+- [Prerequisites](PREREQUISITE.md#5-create-the-management-profile) — create
   the bootstrap administrator and local management profile.
-- [Getting started](../GETTING_STARTED.md) — account lookup, console role switching,
+- [Getting started](GETTING_STARTED.md) — account lookup, console role switching,
   member CLI profiles, pipeline approval and ongoing Identity Center access.
 
 ## Choose the access path for your task
 
 | Task | Access path | Instructions |
 | --- | --- | --- |
-| Initial organization installation | Management administrator (`BootstrapAdministrator` with the default SSO setup) | [Prerequisites](../PREREQUISITE.md#5-create-the-management-profile) |
-| First pipeline approval, before member SSO assignments exist | Management administrator assumes org-infra's `OrganizationAccountAccessRole` | [Open org-infra](../GETTING_STARTED.md#open-org-infra-before-identity-center-access-is-available) |
-| Member-account CLI administration | Named role profile such as `org-infra-admin`, or an assigned direct SSO profile | [Member CLI profiles](../GETTING_STARTED.md#configure-member-cli-profiles) |
-| Routine organization approval | Org-infra `ReleaseApprover` for `ReleaseApprovers`, or authorized `OrganizationAdmin` | [Approve the named execution](../GETTING_STARTED.md#approve-the-named-execution) |
-| Routine account access | Account and permission set assigned through Identity Center | [Enroll people](../GETTING_STARTED.md#enroll-people-in-identity-center) |
-| Project repository work | Beta/prod administrator → project AuthorBridge → source Author | [Source access profiles](../GETTING_STARTED.md#source-access-profiles) |
-| Initial project pipeline installation | Beta/prod administrator → project AuthorBridge → source SourceDeploy | [Admin-run first install](../GETTING_STARTED.md#admin-run-first-install) |
+| Initial organization installation | Management administrator (`BootstrapAdministrator` with the default SSO setup) | [Prerequisites](PREREQUISITE.md#5-create-the-management-profile) |
+| First pipeline approval, before member SSO assignments exist | Management administrator assumes org-infra's `OrganizationAccountAccessRole` | [Open org-infra](GETTING_STARTED.md#open-org-infra-before-identity-center-access-is-available) |
+| Org-infra CLI administration | `org-infra-admin`, or an assigned direct SSO profile | [org-infra-admin setup](GETTING_STARTED.md#org-infra-admin) |
+| Source CLI administration | `source-admin`, or an assigned direct SSO profile | [source-admin setup](GETTING_STARTED.md#source-admin) |
+| Routine organization approval | Org-infra `ReleaseApprover` for `ReleaseApprovers`, or authorized `OrganizationAdmin` | [Approve the named execution](GETTING_STARTED.md#approve-the-named-execution) |
+| Routine account access | Account and permission set assigned through Identity Center | [Enroll people](GETTING_STARTED.md#enroll-people-in-identity-center) |
+| Read-only infrastructure diagnostics | Dedicated `OrgForgeDiagnostics` group and direct account-specific SSO profiles | [Diagnostics profiles](GETTING_STARTED.md#diagnostics-profiles-read-only) and [scope](GETTING_STARTED.md#read-only-diagnostics) |
+| Project repository work | Beta/prod administrator → project AuthorBridge → source Author | [Source access profiles](GETTING_STARTED.md#source-access-profiles) |
+| Initial project pipeline installation | Beta/prod administrator → project AuthorBridge → source SourceDeploy | [Admin-run first install](GETTING_STARTED.md#admin-run-first-install) |
 
 `OrganizationAccountAccessRole` is the administrator role AWS Organizations
 creates in **new** member accounts. It is not automatically created in invited
@@ -57,6 +59,11 @@ into repositories or pipeline configuration.
 - **Approved, but installation still running:** approval starts reconciliation.
   Wait for the entire execution to show **Succeeded**, including **Reconcile**,
   before the initial bootstrap rerun. Routine GitOps changes need no bootstrap rerun.
+- **Diagnostics read denied:** verify the selected account/permission set, region,
+  completed enablement and group membership. Organization/Identity Center APIs
+  may require management or delegated-admin context. Only proven organization
+  pipeline log contents are permitted. Do not retry with admin credentials or
+  expand permissions automatically. See [diagnostics scope](GETTING_STARTED.md#read-only-diagnostics).
 
 For failed stacks or interrupted installation, see [Recovery](RECOVERY.md).
 

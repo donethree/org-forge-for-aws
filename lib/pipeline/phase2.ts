@@ -1,11 +1,6 @@
-import { App, type Stack } from 'aws-cdk-lib';
-import { OrgForgeProjectStack, projectStackName } from '../management/org-forge-project-stack.js';
-import { OrgForgeFoundationStack } from '../management/org-forge-foundation-stack.js';
-import { OrgForgeAccessResourcesStack } from '../access/access-stack.js';
+import { App } from 'aws-cdk-lib';
 import { DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
-import { MANAGEMENT_PERMISSION_SET } from '../access/resolve-access.js';
 import { ensureAdoptedAttachment, verifyAdoptedContent } from '../access/deploy-access.js';
-import { managementSynthesizer } from '../management/management-synthesizer.js';
 import type { GeneratedConfig } from '../config/generate.js';
 import { validateOrganizationConfig, type OrganizationConfig } from '../config/schema.js';
 import { generatedFromInventory, type LiveContext } from '../config/live-context.js';
@@ -19,9 +14,12 @@ import { applyDeploymentManifest, type DeploymentApplyDeps } from './apply-deplo
 import { synthesizeMemberTemplates, synthesizeManagementAssignments } from './member-composition.js';
 import type { ReadinessResult } from './readiness.js';
 import { verifyManifestStacks } from './verify.js';
+import { defaultSynthStacks, ownershipTemplate, type Phase2TopologyStack } from './phase2-templates.js';
+import { prepareDiagnosticsOwnership, requireDiagnosticsArn, validateDiagnosticsIdentity } from '../access/diagnostics-ownership.js';
+export { defaultSynthStacks, type Phase2TopologyStack } from './phase2-templates.js';
+export { managementOwnedSets } from '../access/diagnostics-ownership.js';
 export { applyDeploymentManifest, type DeploymentApplyDeps } from './apply-deployment.js';
 
-export interface Phase2TopologyStack { stackName: string; templateBody: string }
 export interface Phase2Deps {
   preflight(config: OrganizationConfig): Promise<PreflightResult>;
   loadInventory(): Promise<InventorySnapshot>;
@@ -40,32 +38,6 @@ export interface Phase2Input {
   previous?: GeneratedConfig | null;
   extraManagementStacks: Phase2TopologyStack[];
   adoptedPolicyId?: string;
-}
-
-export function defaultSynthStacks(app: App, config: OrganizationConfig, ouIds: { infrastructure: string; applications: string }, inventory?: InventorySnapshot): Phase2TopologyStack[] {
-  const stacks: Stack[] = [new OrgForgeFoundationStack(app, 'OrgForgeFoundationStack', { config, infrastructureOuId: ouIds.infrastructure }),
-    ...config.projects.map((project) => new OrgForgeProjectStack(app, projectStackName(project.key), { project, applicationsOuId: ouIds.applications }))];
-  const assembly = app.synth();
-  const synthesized = stacks.map((stack) => ({ stackName: stack.stackName, templateBody: JSON.stringify(assembly.getStackArtifact(stack.artifactId).template) }));
-  if (!inventory) return synthesized;
-  const freshTemplates = Object.fromEntries(synthesized.map((s) => { const template = JSON.parse(s.templateBody); template.Resources ??= {}; return [s.stackName, template]; }));
-  return Object.entries(reconcileTopology({ config, inventory, freshTemplates }).templates).map(([stackName, template]) => ({ stackName, templateBody: JSON.stringify(template) }));
-}
-
-export function managementOwnedSets(config: OrganizationConfig): Record<string, { sessionHours: number; policies: string[] }> {
-  if (!config.identity.enabled) return {};
-  const set = config.identity.permissionSets[MANAGEMENT_PERMISSION_SET];
-  if (!set) throw new Error(`missing management-owned permission set '${MANAGEMENT_PERMISSION_SET}'`);
-  return { [MANAGEMENT_PERMISSION_SET]: set };
-}
-
-function ownershipTemplate(config: OrganizationConfig, identityCenter: GeneratedConfig['identityCenter']): Phase2TopologyStack | undefined {
-  if (!config.identity.enabled) return undefined;
-  if (!identityCenter.instanceArn || !identityCenter.identityStoreId) throw new Error('live Identity Center instance/store is required before topology mutation');
-  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  const stack = new OrgForgeAccessResourcesStack(app, MGMT_OWNERSHIP_STACK, { ...identityCenter,
-    permissionSets: managementOwnedSets(config), synthesizer: managementSynthesizer() });
-  return { stackName: stack.stackName, templateBody: JSON.stringify(app.synth().getStackArtifact(stack.artifactId).template) };
 }
 
 /** Native topology first, then per-target lifecycle checkpoints; no Git/generated fallback. */
@@ -97,7 +69,19 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   const discovery = await deps.discover();
   if (discovery.organizationId !== initial.manifest.installation.organizationId || discovery.rootId !== initialContext.generated.rootId) throw new Error('discovery disagrees with native installation identity');
   const identityCenter = discovery.instances[0] ?? initialContext.generated.identityCenter;
-  const ownership = ownershipTemplate(config, identityCenter);
+  await validateDiagnosticsIdentity({ config, context: initialContext, identityCenter, readGroups: async () => {
+    const target = initial.manifest.targets?.find((t) => t.stackName === DELEGATED_ACCESS_STACK);
+    if (!target) return null;
+    const native = await deps.deployment.readTarget(target);
+    if (!native && initial.manifest.targetStates?.[target.key]?.state === 'owned') throw new Error('native identity group ownership is missing');
+    return native;
+  } });
+  const diagnostics = await prepareDiagnosticsOwnership({ config, context: initialContext, identityCenter,
+    readPipeline: async () => {
+      const target = control.targets.find((t) => t.stackName === 'OrganizationPipelineStack');
+      return target ? deps.deployment.readTarget(target) : null;
+    } });
+  const ownership = ownershipTemplate(config, identityCenter, diagnostics, initial.stacks[MGMT_OWNERSHIP_STACK]);
   const extras = [...input.extraManagementStacks, ...(ownership ? [ownership] : [])];
   const allowed = new Map([['OrgForgeBillingStack', 'AWS::Budgets::Budget'], ['OrgForgePoliciesStack', 'AWS::Organizations::Policy'], [MGMT_OWNERSHIP_STACK, 'AWS::SSO::PermissionSet']]);
   const extraTemplates = Object.fromEntries(extras.map((s) => {
@@ -122,6 +106,7 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
     },
   });
   let context = contextOf(inventory, identityCenter);
+  requireDiagnosticsArn(config, context.generated);
   await deps.persist(context);
   const manifest = buildDeploymentManifest({ config, context, previous: inventory.manifest.targets ?? [] });
   const members = synthesizeMemberTemplates({ config, context, manifest });

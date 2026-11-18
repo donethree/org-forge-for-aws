@@ -7,22 +7,22 @@ function doc(path: string): string {
   return readFileSync(path, 'utf8');
 }
 
-const publicDocs = () => ['README.md', 'PREREQUISITE.md', 'GETTING_STARTED.md',
+const publicDocs = () => ['README.md',
   ...readdirSync('docs').filter((name) => name.endsWith('.md')).map((name) => `docs/${name}`)];
 
 test('onboarding has two canonical guides and a feature-focused README', () => {
   const readme = doc('README.md');
-  expect(readme).toContain('[Prerequisites](PREREQUISITE.md)');
-  expect(readme).toContain('[Getting started](GETTING_STARTED.md)');
+  expect(readme).toContain('[Prerequisites](docs/PREREQUISITE.md)');
+  expect(readme).toContain('[Getting started](docs/GETTING_STARTED.md)');
   expect(readme).not.toMatch(/```(?:bash|ini|ts)\b/);
-  expect(doc('GETTING_STARTED.md')).toContain('[Prerequisites](PREREQUISITE.md)');
-  expect(doc('GETTING_STARTED.md')).toContain('## 1. Clone and install');
-  for (const old of ['docs/QUICKSTART.md', 'docs/LIVE_TEST.md']) expect(existsSync(old)).toBe(false);
+  expect(doc('docs/GETTING_STARTED.md')).toContain('[Prerequisites](PREREQUISITE.md)');
+  expect(doc('docs/GETTING_STARTED.md')).toContain('## 1. Clone and install');
+  for (const old of ['PREREQUISITE.md', 'GETTING_STARTED.md', 'docs/QUICKSTART.md', 'docs/LIVE_TEST.md']) expect(existsSync(old)).toBe(false);
   expect(doc('docs/ACCOUNT_ACCESS.md')).not.toMatch(/```(?:bash|ini)\b/);
 });
 
 test('prerequisites explain management-account preparation and temporary credentials', () => {
-  const prerequisites = doc('PREREQUISITE.md');
+  const prerequisites = doc('docs/PREREQUISITE.md');
   for (const required of ['root MFA', 'ALL features', 'SERVICE_CONTROL_POLICY', 'Single-Region instance',
     'AWS owned key', 'BootstrapAdministrator', 'AdministratorAccess', 'aws configure sso --profile management',
     'aws sso login --profile management', 'get-caller-identity', '11.10.0', '22.13', 'plus-address']) {
@@ -31,13 +31,14 @@ test('prerequisites explain management-account preparation and temporary credent
 });
 
 test('walkthrough retains setup, approval, verification and optional project delivery safeguards', () => {
-  const guide = doc('GETTING_STARTED.md');
+  const guide = doc('docs/GETTING_STARTED.md');
   for (const required of ['git remote set-url --push origin disabled', 'projects: []', 'org-forge:preflight',
     'config:check', 'git diff --cached', 'awaiting-prerequisites', 'awaiting-approval', 'control-plane-installed',
     'ApproveFoundation', 'Reconcile', 'OrganizationAccountAccessRole', 'get-pipeline-execution',
     'OrgInfraAccountId', 'SourceAccountId', 'git remote get-url --push --all',
     'credential.UseHttpPath=true', 'HEAD:refs/heads/main', '--no-rebase', 'ParentZoneNameservers',
     'beta-admin', 'AuthorBridge', 'SourceDeploy', 'OrgForgeSourceDeploymentRoleArn',
+    'identity.permissions.diagnostics', 'OrgForgeDiagnostics', 'management-debug', 'sso_session = org-forge-debug',
     '--trust <source-account-id>', '--profile project-source-deploy', '--profile project-source-author']) {
     expect(guide, `walkthrough covers ${required}`).toContain(required);
   }
@@ -49,15 +50,15 @@ test('walkthrough retains setup, approval, verification and optional project del
 });
 
 test('project verification distinguishes repository, delivery and environment options', () => {
-  const guide = doc('GETTING_STARTED.md').replace(/\s+/g, ' ');
+  const guide = doc('docs/GETTING_STARTED.md').replace(/\s+/g, ' ');
   expect(/For projects with a repository and delivery enabled/i.test(guide), 'scope foundation checks to enabled delivery').toBe(true);
   expect(/AuthorBridge roles are provided only for beta\/prod/i.test(guide), 'do not expect bridges in sandboxes').toBe(true);
   expect(/Account-only projects do not create a repository/i.test(guide), 'do not expect repositories for account-only projects').toBe(true);
 });
 
 test('public docs preserve budget, artifact encryption and shared-source authority warnings', () => {
-  const prerequisites = doc('PREREQUISITE.md').replace(/\s+/g, ' ');
-  const guide = doc('GETTING_STARTED.md').replace(/\s+/g, ' ');
+  const prerequisites = doc('docs/PREREQUISITE.md').replace(/\s+/g, ' ');
+  const guide = doc('docs/GETTING_STARTED.md').replace(/\s+/g, ' ');
   const architecture = doc('docs/ARCHITECTURE.md').replace(/\s+/g, ' ');
   const recovery = doc('docs/RECOVERY.md').replace(/\s+/g, ' ');
   expect(prerequisites).toMatch(/changing an existing budget's recipients.*replacement.*fail/i);

@@ -1,5 +1,6 @@
 import type { GeneratedConfig } from '../config/generate.js';
 import type { OrganizationConfig } from '../config/schema.js';
+import { diagnosticsRequested, DIAGNOSTICS_GROUP, DIAGNOSTICS_PERMISSION_SET } from './diagnostics-model.js';
 
 export interface AccessAssignment {
   group: string;
@@ -21,7 +22,7 @@ export const MANAGEMENT_PERMISSION_SET = 'OrganizationAdmin';
  * everywhere + PlatformOperator on foundation; Developers get sandbox-deploy
  * and beta/prod read-only plus CodeCommit on source; ReleaseApprovers approve
  * on source for project pipelines and org-infra for the organization pipeline.
- * Management list is OrganizationAdmin-only.
+ * Diagnostics adds an independent group/set without changing legacy mappings.
  */
 export function resolveAccessAssignments(input: {
   config: OrganizationConfig;
@@ -76,6 +77,16 @@ export function resolveAccessAssignments(input: {
         member.push({ group: 'OrgAdmins', permissionSet: MANAGEMENT_PERMISSION_SET, accountId: ids[sandbox.name], accountName: sandbox.accountName });
         member.push({ group: 'Developers', permissionSet: 'SandboxDeveloper', accountId: ids[sandbox.name], accountName: sandbox.accountName });
       }
+    }
+  }
+  if (diagnosticsRequested(config)) {
+    // The generated account map is projected from active native inventory, not
+    // historical source IDs. Reuse the same enabled-account selection as admins.
+    const accounts = new Map([...management, ...member.filter((a) => a.group === 'OrgAdmins')]
+      .map((a) => [a.accountId, a]));
+    for (const account of accounts.values()) {
+      const assignment = { ...account, group: DIAGNOSTICS_GROUP, permissionSet: DIAGNOSTICS_PERMISSION_SET };
+      (account.accountId === generated.managementAccountId ? management : member).push(assignment);
     }
   }
   return { member, management };

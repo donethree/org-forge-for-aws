@@ -13,6 +13,8 @@ pipeline. Commit a configuration change, review it and approve the rollout.
   project-specific author access.
 - **IAM Identity Center** — configure directory groups, permission sets, account
   assignments and delegated administration.
+- **Read-only diagnostics** — opt-in `OrgForgeDiagnostics` access across managed
+  accounts, with infrastructure metadata and verified organization-pipeline logs.
 - **Service control policies (SCPs)** — apply organization guardrails.
 - **Budgets** — set monthly spending thresholds and email alerts.
 - **DNS** — optionally create parent Route 53 hosted zones.
@@ -69,19 +71,20 @@ hosted zones; application DNS remains project-owned.
 
 ## Getting started
 
-1. [Prerequisites](PREREQUISITE.md) — prepare your management account, administrator
+1. [Prerequisites](docs/PREREQUISITE.md) — prepare your management account, administrator
    access, tools and account email addresses.
-2. [Getting started](GETTING_STARTED.md) — install the foundation, approve the
+2. [Getting started](docs/GETTING_STARTED.md) — install the foundation, approve the
    pipeline, set up account access and make your first configuration change.
    Project setup is optional and covered in the same guide.
 
 ## Reference
 
 - [Account access](docs/ACCOUNT_ACCESS.md) — access paths, profile guidance and troubleshooting.
+- [Diagnostics access](docs/GETTING_STARTED.md#read-only-diagnostics) — enable the dedicated read-only group and SSO profiles.
 - [Architecture](docs/ARCHITECTURE.md) — account layout, ownership, trust and deployment design.
 - [Recovery](docs/RECOVERY.md) — interrupted runs, retained resources and account retirement.
 - [Pipeline readiness contract](docs/PIPELINE_READINESS.md) — what pipeline wiring checks verify.
-- [Local development and packaging](GETTING_STARTED.md#local-development-and-packaging) — checks and template archives.
+- [Local development and packaging](docs/GETTING_STARTED.md#local-development-and-packaging) — checks and template archives.
 
 One organization repository per AWS organization. This community template is not
 affiliated with AWS or a replacement for AWS Control Tower; choose Control Tower

@@ -2,8 +2,8 @@
 
 F[ORG]E manages the organization foundation; projects own application delivery.
 The first project pipeline install is admin-run, and the platform provisions no
-project CDK toolkits. For installation, follow [Prerequisites](../PREREQUISITE.md)
-and [Getting started](../GETTING_STARTED.md). [Operational constraints](#operational-constraints)
+project CDK toolkits. For installation, follow [Prerequisites](PREREQUISITE.md)
+and [Getting started](GETTING_STARTED.md). [Operational constraints](#operational-constraints)
 cover Git destinations, regions, budget contacts and runtime requirements.
 
 ## Account map
@@ -135,6 +135,24 @@ deletes/waits only assignment stacks and retains reusable groups/sets. Organizat
 management-owned permission set; delegated org-infra consumes the owned ARNs.
 Assignment tuple identities stay stable when declarations are reordered.
 
+Optional `identity.permissions.diagnostics.enabled` derives an additional `OrgForgeDiagnostics`
+group and permission set without changing the legacy three-group/six-set config
+contract. Management owns the single custom-policy set (`PT1H`); delegated
+org-infra owns its group and consumes the owned ARN for member assignments.
+The management assignment is a second wave after native group output discovery.
+The default remains off, so existing installations add no diagnostics resources
+until explicitly enabled through their normal pipeline. Disabling removes
+assignments but preserves the set/group and last policy; re-enable refreshes policy
+before restoring assignments. Group memberships are never changed by F[ORG]E.
+
+The [diagnostics policy](DIAGNOSTICS_POLICY.md) fences reads with explicit denies.
+Account-local metadata uses the current principal account; platform logs use
+verified installed pipeline coordinates, not a blanket log prefix. Log ownership
+is required before mutation on first enablement as well as upgrades. Output
+projection distinguishes not-yet-created diagnostics from a lost owned output.
+Native provisioning/wiring checks do not prove effective SSO permissions; verify
+the intended read access using a diagnostics-only user after the execution succeeds.
+
 Repository creation does not depend on an enabled/discovered account. A
 `repository:false` declaration is account-only. Org-forge must not adopt external
 application pipeline/support stacks as update/delete targets. Platform-side
@@ -166,7 +184,7 @@ not deployment; SourceDeploy intentionally grants shared-source administration.
 The foundation publishes `OrgForgeSourceDeploymentRoleArn`. Neither that role nor
 standard CDK qualifiers provide adversarial cross-project isolation in source.
 
-For human login, follow [account setup](../GETTING_STARTED.md#open-org-infra-before-identity-center-access-is-available).
+For human login, follow [account setup](GETTING_STARTED.md#open-org-infra-before-identity-center-access-is-available).
 Management-origin console switching and CLI role profiles work before member
 Identity Center assignments exist, including the first organization pipeline approval.
 The [account-access reference](ACCOUNT_ACCESS.md) explains the available paths.

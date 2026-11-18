@@ -4,8 +4,9 @@ import { z } from 'zod';
 import { GeneratedConfig, parseGeneratedConfig } from './generate.js';
 import type { OrganizationConfig } from './schema.js';
 import { selectActiveAccounts } from '../inventory/reconcile.js';
-import { MGMT_OWNERSHIP_STACK, permissionSetArnsFromOutputs } from '../access/permission-set-outputs.js';
+import { MGMT_OWNERSHIP_STACK, permissionSetArnsFromOwner } from '../access/permission-set-outputs.js';
 import { MANAGEMENT_PERMISSION_SET } from '../access/resolve-access.js';
+import { DIAGNOSTICS_PERMISSION_SET } from '../access/diagnostics-model.js';
 import { parseInventoryManifest, ROOT_INVENTORY_STACK, type ActiveAccount, type InventorySnapshot } from '../inventory/types.js';
 
 export interface LiveContext {
@@ -30,8 +31,28 @@ function projectGenerated(inventory: InventorySnapshot, active: ActiveAccount[],
   }
   const id = (key: string) => active.find((a) => a.key === key)?.accountId;
   const owner = inventory.stacks[MGMT_OWNERSHIP_STACK];
+  // A generated hint cannot establish a new diagnostics identity.
+  if (identityCenter.permissionSetArns?.[DIAGNOSTICS_PERMISSION_SET]) {
+    const { [DIAGNOSTICS_PERMISSION_SET]: _hint, ...legacy } = identityCenter.permissionSetArns;
+    identityCenter = { ...identityCenter, permissionSetArns: legacy };
+  }
+  if (owner && Object.values(owner.template.Resources).some((r) => r.Properties?.Name === DIAGNOSTICS_PERMISSION_SET)) {
+    if (owner.stackName !== MGMT_OWNERSHIP_STACK || owner.tags['org-forge:installation'] !== installation.installationId ||
+        !owner.stackId.startsWith(`arn:aws:cloudformation:${installation.homeRegion}:${installation.managementAccountId}:stack/${MGMT_OWNERSHIP_STACK}/`) ||
+        !['CREATE_COMPLETE', 'UPDATE_COMPLETE'].includes(owner.status)) throw new Error('diagnostics permission-set ownership is invalid');
+  }
   if (owner) identityCenter = { ...identityCenter,
-    permissionSetArns: permissionSetArnsFromOutputs([MANAGEMENT_PERMISSION_SET], owner.outputs) };
+    permissionSetArns: permissionSetArnsFromOwner(owner, { required: [MANAGEMENT_PERMISSION_SET], optional: [DIAGNOSTICS_PERMISSION_SET] }) };
+  const diagnosticsArn = identityCenter.permissionSetArns?.[DIAGNOSTICS_PERMISSION_SET];
+  if (diagnosticsArn) {
+    const ownedInstanceArn = `arn:aws:sso:::instance/${diagnosticsArn.split('/')[1]}`;
+    // Initial reconciliation projects native ownership before live discovery.
+    // An absent hint is not a mismatch; the verified owner supplies this value.
+    if (identityCenter.instanceArn && identityCenter.instanceArn !== ownedInstanceArn) {
+      throw new Error('diagnostics permission-set instance disagrees with discovered Identity Center instance');
+    }
+    identityCenter = { ...identityCenter, instanceArn: ownedInstanceArn };
+  }
   return parseGeneratedConfig({
     managementAccountId: installation.managementAccountId, organizationId: installation.organizationId,
     homeRegion: installation.homeRegion, rootId: required('RootId'),

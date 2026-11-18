@@ -119,7 +119,7 @@ To include parent DNS zones, enable the DNS foundation account, set
 bare parent zones; your project owns application DNS. After installation, use
 the actual `ParentZoneNameservers*` outputs to update your registrar, not the
 zone IDs. Existing DNS records are not migrated automatically. See
-[DNS recovery guidance](docs/RECOVERY.md#inactive-central-zones-after-dns-opt-out)
+[DNS recovery guidance](RECOVERY.md#inactive-central-zones-after-dns-opt-out)
 before disabling or migrating an existing zone.
 
 Monthly budget thresholds default to **$1, $10 and $25**. You can override them
@@ -127,7 +127,7 @@ with `billing.monthlyThresholdsUsd` using positive USD amounts with at most two
 decimal places, listed in ascending order without duplicates (for example,
 `[5, 15, 30]`). Budget alerts email `billing.alertEmails`
 directly. Before changing an existing budget's recipients, review the
-[budget contact limitation](docs/ARCHITECTURE.md#operational-constraints).
+[budget contact limitation](ARCHITECTURE.md#operational-constraints).
 
 ### Validate and commit
 
@@ -242,9 +242,28 @@ then use that account's ID with the same role name.
 
 ### Configure member CLI profiles
 
-For CLI inspection and later GitOps work, configure `org-infra-admin` locally.
-If that profile already exists, inspect it first and do not overwrite an
-unrelated account profile. These commands change only your local AWS config:
+Choose the profile for the account and permissions you need:
+
+- [org-infra-admin](#org-infra-admin) — organization repository and pipeline administration.
+- [source-admin](#source-admin) — source-account administration.
+- [Diagnostics profiles (read-only)](#diagnostics-profiles-read-only) — infrastructure inspection without admin access.
+
+These commands change only your local `~/.aws/config`. If a profile already
+exists, inspect it before making changes; do not overwrite an unrelated account
+profile. Verify the selected account and role before using any profile. CLI
+profiles do not switch your browser's account.
+
+The admin profiles assume a member role through your `management` login and use
+temporary credentials. Renew an expired upstream login with
+`aws sso login --profile management`; role-chained sessions are limited to one
+hour. Never copy access keys into your repository. Diagnostics uses direct SSO
+instead of this admin-role chain. [Account access](ACCOUNT_ACCESS.md) explains
+access failures.
+
+#### org-infra-admin
+
+Use this profile for org-infra CLI inspection, the first organization-pipeline
+approval lookup and later GitOps work. First look up org-infra's account ID:
 
 ```bash
 ORG_INFRA_ACCOUNT_ID="$(aws cloudformation describe-stacks \
@@ -267,15 +286,120 @@ aws sts get-caller-identity --profile org-infra-admin --region "$HOME_REGION" --
 
 The returned `Account` must be org-infra's ID and `Arn` must contain
 `assumed-role/OrganizationAccountAccessRole/`. Include `--profile org-infra-admin`
-and the intended region on subsequent CLI commands. This does not switch your
-browser's account.
+and the intended region on subsequent CLI commands.
 
-For source or project administration, use separate names such as `source-admin`
-or `beta-admin` with the target account's ID in `role_arn`, rather than changing
-`org-infra-admin`. The AWS CLI obtains temporary credentials by assuming the
-role; do not copy keys into your repository. Renew an expired upstream SSO login
-with `aws sso login --profile management`. Role-chained sessions are limited to
-one hour. [Account access](docs/ACCOUNT_ACCESS.md) explains access failures.
+#### source-admin
+
+Use this profile when you need to administer the source account. Configure it
+once the source account exists, and wait for the foundation installation to
+succeed before using its repositories or project resources. Look up its ID
+from the management account's bootstrap stack:
+
+```bash
+SOURCE_ACCOUNT_ID="$(aws cloudformation describe-stacks \
+  --stack-name OrgForgeBootstrapStack \
+  --profile management --region "$HOME_REGION" \
+  --query "Stacks[0].Outputs[?OutputKey=='SourceAccountId'].OutputValue | [0]" \
+  --output text --no-cli-pager)"
+```
+
+Check that `SOURCE_ACCOUNT_ID` is the intended 12-digit source account ID. Stop
+if the lookup fails or returns `None` or an empty value. Then configure and
+verify the profile:
+
+```bash
+aws configure set role_arn "arn:aws:iam::${SOURCE_ACCOUNT_ID}:role/OrganizationAccountAccessRole" --profile source-admin
+aws configure set source_profile management --profile source-admin
+aws configure set region "$HOME_REGION" --profile source-admin
+aws configure set output json --profile source-admin
+aws sts get-caller-identity --profile source-admin --region "$HOME_REGION" --no-cli-pager
+```
+
+The returned `Account` must be source's ID and `Arn` must contain
+`assumed-role/OrganizationAccountAccessRole/`. Use `--profile source-admin`
+explicitly for source-account administrative tasks, not `org-infra-admin`.
+
+This is full source-account administration, not repository-only access. For
+project Git work and initial pipeline installation, use the separate
+[Author/SourceDeploy profiles](#source-access-profiles). A project administrator
+uses that project's own `beta-admin` or prod profile, not this source admin
+profile, as the starting point for its bridge.
+
+#### Diagnostics profiles (read-only)
+
+Use these profiles to inspect infrastructure without administrator access.
+They select the **`OrgForgeDiagnostics`** permission set directly through SSO.
+They are available only after [enabling diagnostics](#read-only-diagnostics),
+the entire organization-pipeline execution succeeds and an administrator adds
+your user to the diagnostics group. They cannot approve the first installation.
+
+Add profiles to your local `~/.aws/config`, using your real account IDs and existing
+portal URL. These are nonsecret coordinates, not access keys. Avoid overwriting
+profiles used for another organization. You can reuse an existing named SSO
+session if its portal and Identity Center region match:
+
+```ini
+[sso-session org-forge-debug]
+sso_start_url = <existing-organization-portal-url>
+sso_region = <identity-center-region>
+sso_registration_scopes = sso:account:access
+
+[profile management-debug]
+sso_session = org-forge-debug
+sso_account_id = <management-account-id>
+sso_role_name = OrgForgeDiagnostics
+region = <home-region>
+output = json
+
+[profile org-infra-debug]
+sso_session = org-forge-debug
+sso_account_id = <org-infra-account-id>
+sso_role_name = OrgForgeDiagnostics
+region = <home-region>
+output = json
+
+[profile source-debug]
+sso_session = org-forge-debug
+sso_account_id = <source-account-id>
+sso_role_name = OrgForgeDiagnostics
+region = <home-region>
+output = json
+
+[profile app-beta-debug]
+sso_session = org-forge-debug
+sso_account_id = <app-beta-account-id>
+sso_role_name = OrgForgeDiagnostics
+region = <target-region>
+output = json
+```
+
+Create an analogous `dns-debug` profile if DNS is enabled, and one profile per
+prod account and each named sandbox (for example, `app-dev-alice-debug`). A profile
+always identifies one account; it does not switch automatically between a
+project's environments. The SSO region and workload region can differ. These
+profiles use direct SSO credentials: no `role_arn`, `source_profile` or admin-role
+chain is needed. Do not commit this file or your SSO caches.
+
+Sign in and explicitly select both profile and region for diagnostic commands:
+
+```bash
+aws sso login --profile management-debug --region <home-region>
+aws --profile management-debug --region <home-region> sts get-caller-identity
+aws --profile org-infra-debug --region <home-region> codepipeline get-pipeline-state --name OrgForgeOrganizationPipeline
+```
+
+Check that the caller is the intended account and its assumed role is
+`AWSReservedSSO_OrgForgeDiagnostics_...`. A profile name alone does not prove
+read-only access. Scripts should validate the expected account/role, paginate
+list results and stop on a mismatch or denial. Never fall back to default,
+environment or administrator credentials to get past an error. If an allowed
+read is denied, check the caller, target account/region and service's account-level
+restrictions before requesting any permission change.
+
+Account sessions last **one hour**. The CLI can refresh them while your SSO login
+is valid; this does not mean you must sign in interactively every hour. MFA and
+portal session policies remain your organization's responsibility. See
+[diagnostics scope and privacy](#read-only-diagnostics) for the access limits.
 
 ### Approve the named execution
 
@@ -297,7 +421,7 @@ one hour. [Account access](docs/ACCOUNT_ACCESS.md) explains access failures.
    while the execution is **In progress**.
 
 If it fails, capture the failed action, execution ID and CloudFormation events,
-then follow [Recovery](docs/RECOVERY.md) rather than rerunning immediately.
+then follow [Recovery](RECOVERY.md) rather than rerunning immediately.
 
 You can inspect the execution without approving it from the CLI:
 
@@ -378,6 +502,89 @@ substitute its name in the commands below.
 With `projects: []`, you now have the organization foundation. Continue with
 GitOps below; application delivery is optional and separate.
 
+### Read-only diagnostics
+
+For infrastructure troubleshooting without administrator access, enable the
+optional **`OrgForgeDiagnostics`** permission set. It uses a dedicated group of
+the same name; members do not need to belong to `OrgAdmins` or any other group.
+It is disabled by default and requires the supported Identity Center setup.
+
+In your organization's configuration, set `identity.permissions.diagnostics.enabled`
+to `true` alongside the existing identity settings:
+
+```ts
+identity: {
+  ...starter.identity,
+  permissions: {
+    ...starter.identity.permissions,
+    diagnostics: { enabled: true },
+  },
+},
+```
+
+Keep your existing identity settings if they differ from the starter. Do not add
+the diagnostics name to the legacy `groups` or `permissionSets` collections.
+For an installed organization, use the normal [GitOps workflow](#5-make-ongoing-changes-through-gitops)
+to commit and approve this change. You do **not** need to rerun bootstrap,
+recreate the pipeline, import resources or manually edit IAM. The existing
+organization pipeline must be healthy. You can also enable this option during
+the initial configuration.
+
+After the entire approved execution succeeds, an Identity Center administrator
+adds your existing user to **OrgForgeDiagnostics**. The permission set is assigned
+to management, active org-infra/source, enabled DNS and every enabled, active
+project beta/prod/sandbox account. Disabled, pending, retired or suspended
+accounts get no new assignment. Only administrators manage group membership;
+F[ORG]E does not add users automatically.
+
+**What you can inspect:** infrastructure metadata, including stacks/templates,
+pipeline/build status and configuration, IAM policies, organization inventory,
+supported Identity Center group/assignment metadata, repository metadata and
+artifact-encryption settings. Organization/Identity Center APIs still enforce
+their management/delegated-administrator restrictions; not every account can
+answer every API. Assignment reads are scoped to the selected account.
+
+**What you can read from logs:** only verified CodeBuild log groups belonging to
+`OrgForgeOrganizationPipeline` in org-infra (including Synth, self-mutation and
+Reconcile). Application build/runtime logs are excluded, even if similarly named.
+F[ORG]E discovers installed physical names rather than trusting name prefixes.
+Missing/foreign ownership, unresolved logging overrides or an oversized policy
+stop enablement rather than granting broader access. Replaced/historical log
+groups may become unreadable after reconciliation.
+
+**What this does not grant:** deployment, approvals, writes, role assumption,
+Git access, object/file/commit contents, image layers, secret/parameter values,
+credentials, decryption or unmasked logs. Repository work still uses Author;
+source deployment still uses SourceDeploy. Diagnostics must never be your pipeline
+deployment identity. See the [policy reference](DIAGNOSTICS_POLICY.md) for the
+precise actions and resource boundaries.
+
+Configure the [diagnostics CLI profiles](#diagnostics-profiles-read-only) after
+enablement and group enrollment. Their setup is documented once under
+**Configure member CLI profiles**, alongside the admin profiles.
+
+#### Privacy and disabling access
+
+Read-only does not mean nonsensitive. Templates, outputs, policies, account
+names/emails, build environment variables, pipeline configuration and platform
+logs may contain sensitive information. `logs:Unmask` is not permitted, but not
+all sensitive data is necessarily masked. Restrict membership, redact output
+before sharing and do not publish diagnostic snapshots.
+
+Set `identity.permissions.diagnostics.enabled` to `false` (or omit `permissions`
+or `diagnostics`) and reconcile normally
+to remove diagnostics assignments. The group, its memberships and permission set
+remain managed, with the last installed policy unchanged; disabling does not need
+fresh log discovery. Re-enabling validates current logs, refreshes the policy and
+restores assignments to the same identities—**existing group members regain
+access**. With global identity disabled, assignment cleanup still runs while
+identity resources are preserved; set diagnostics to false before disabling identity.
+
+Assignment removal is eventually consistent and does not instantly revoke already
+issued credentials. Emergency revocation needs an administrator procedure.
+Physical deletion of the group/set and downgrading blindly to older code after
+enablement are not supported; prefer a roll-forward fix or disable the option.
+
 ## 5. Make ongoing changes through GitOps
 
 Use org-infra's **`organization`** repository for future configuration changes.
@@ -403,7 +610,7 @@ push destination: **do not disable its push URL**.
 
 For your first change, a budget threshold is a simple example. Avoid changing
 budget recipients without planning the migration described in
-[operational constraints](docs/ARCHITECTURE.md#operational-constraints).
+[operational constraints](ARCHITECTURE.md#operational-constraints).
 
 ```bash
 cd org-forge-organization
@@ -598,13 +805,13 @@ responsible for decommissioning those resources.
 ## If something fails
 
 Save the execution/stack IDs and inspect the failed action and CloudFormation
-events. Follow [Recovery](docs/RECOVERY.md) before retrying. Do not delete
+events. Follow [Recovery](RECOVERY.md) before retrying. Do not delete
 inventory stacks, recreate account identities, weaken trust or repeatedly
 rerun against failed/nonterminal stacks.
 
 Removing a checkout or configuration does not close accounts or stop billing.
 Workload teardown belongs to the project; account closure is a separate,
-destructive [retirement procedure](docs/RECOVERY.md#closing-an-account-90-day-window)
+destructive [retirement procedure](RECOVERY.md#closing-an-account-90-day-window)
 with a 90-day post-closure window. Nothing in this walkthrough requires teardown.
 
 ## Local development and packaging
@@ -621,7 +828,7 @@ pnpm org-forge:package -- --output dist/org-forge-template.zip
 
 Tests include local CDK synthesis. A synth with an undiscovered placeholder root
 is a management-only preview, not a deployable foundation. See
-[placeholder-root synthesis](docs/RECOVERY.md#placeholder-root-synth) for scope
+[placeholder-root synthesis](RECOVERY.md#placeholder-root-synth) for scope
 details. Do not deploy those preview templates manually.
 
 Packaging requires Git/zip, a clean tracked tree and a new output path. It rejects
