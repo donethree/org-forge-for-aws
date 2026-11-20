@@ -242,196 +242,42 @@ then use that account's ID with the same role name.
 
 ### Configure member CLI profiles
 
-Choose the profile for the account and permissions you need:
-
-- [org-infra-admin](#org-infra-admin) — organization repository and pipeline administration.
-- [source-admin](#source-admin) — source-account administration.
-- [Diagnostics profiles (read-only)](#diagnostics-profiles-read-only) — infrastructure inspection without admin access.
-
-These commands change only your local `~/.aws/config`. If a profile already
-exists, inspect it before making changes; do not overwrite an unrelated account
-profile. Verify the selected account and role before using any profile. CLI
-profiles do not switch your browser's account.
-
-The admin profiles assume a member role through your `management` login and use
-temporary credentials. Renew an expired upstream login with
-`aws sso login --profile management`; role-chained sessions are limited to one
-hour. Never copy access keys into your repository. Diagnostics uses direct SSO
-instead of this admin-role chain. [Account access](ACCOUNT_ACCESS.md) explains
-access failures.
+Follow [Foundation account CLI setup](ACCOUNT_ACCESS.md#foundation-account-cli-setup)
+for management, org-infra and source. It covers administrator profiles, direct
+SSO, account/role checks and separate read-only diagnostics profiles. Project
+profiles are documented under [Project account CLI setup](ACCOUNT_ACCESS.md#project-account-cli-setup).
 
 #### org-infra-admin
 
-Use this profile for org-infra CLI inspection, the first organization-pipeline
-approval lookup and later GitOps work. First look up org-infra's account ID:
-
-```bash
-ORG_INFRA_ACCOUNT_ID="$(aws cloudformation describe-stacks \
-  --stack-name OrgForgeBootstrapStack \
-  --profile management --region "$HOME_REGION" \
-  --query "Stacks[0].Outputs[?OutputKey=='OrgInfraAccountId'].OutputValue | [0]" \
-  --output text --no-cli-pager)"
-```
-
-Check that `ORG_INFRA_ACCOUNT_ID` is the intended 12-digit ID. Stop if the lookup
-fails or returns `None` or an empty value. Then configure the profile:
-
-```bash
-aws configure set role_arn "arn:aws:iam::${ORG_INFRA_ACCOUNT_ID}:role/OrganizationAccountAccessRole" --profile org-infra-admin
-aws configure set source_profile management --profile org-infra-admin
-aws configure set region "$HOME_REGION" --profile org-infra-admin
-aws configure set output json --profile org-infra-admin
-aws sts get-caller-identity --profile org-infra-admin --region "$HOME_REGION" --no-cli-pager
-```
-
-The returned `Account` must be org-infra's ID and `Arn` must contain
-`assumed-role/OrganizationAccountAccessRole/`. Include `--profile org-infra-admin`
-and the intended region on subsequent CLI commands.
+Configure and verify [org-infra-admin](ACCOUNT_ACCESS.md#org-infra-admin) for the
+first approval lookup and later organization GitOps administration. This path
+does not depend on member SSO assignments already existing.
 
 #### source-admin
 
-Use this profile when you need to administer the source account. Configure it
-once the source account exists, and wait for the foundation installation to
-succeed before using its repositories or project resources. Look up its ID
-from the management account's bootstrap stack:
-
-```bash
-SOURCE_ACCOUNT_ID="$(aws cloudformation describe-stacks \
-  --stack-name OrgForgeBootstrapStack \
-  --profile management --region "$HOME_REGION" \
-  --query "Stacks[0].Outputs[?OutputKey=='SourceAccountId'].OutputValue | [0]" \
-  --output text --no-cli-pager)"
-```
-
-Check that `SOURCE_ACCOUNT_ID` is the intended 12-digit source account ID. Stop
-if the lookup fails or returns `None` or an empty value. Then configure and
-verify the profile:
-
-```bash
-aws configure set role_arn "arn:aws:iam::${SOURCE_ACCOUNT_ID}:role/OrganizationAccountAccessRole" --profile source-admin
-aws configure set source_profile management --profile source-admin
-aws configure set region "$HOME_REGION" --profile source-admin
-aws configure set output json --profile source-admin
-aws sts get-caller-identity --profile source-admin --region "$HOME_REGION" --no-cli-pager
-```
-
-The returned `Account` must be source's ID and `Arn` must contain
-`assumed-role/OrganizationAccountAccessRole/`. Use `--profile source-admin`
-explicitly for source-account administrative tasks, not `org-infra-admin`.
-
-This is full source-account administration, not repository-only access. For
-project Git work and initial pipeline installation, use the separate
-[Author/SourceDeploy profiles](#source-access-profiles). A project administrator
-uses that project's own `beta-admin` or prod profile, not this source admin
-profile, as the starting point for its bridge.
+Configure [source-admin](ACCOUNT_ACCESS.md#source-admin) when full source-account
+administration is needed. For project repository work, use the project-scoped
+[source access profiles](ACCOUNT_ACCESS.md#source-access-profiles) instead.
 
 #### Diagnostics profiles (read-only)
 
-Use these profiles to inspect infrastructure without administrator access.
-They select the **`OrgForgeDiagnostics`** permission set directly through SSO.
-They are available only after [enabling diagnostics](#read-only-diagnostics),
-the entire organization-pipeline execution succeeds and an administrator adds
-your user to the diagnostics group. They cannot approve the first installation.
-
-Add profiles to your local `~/.aws/config`, using your real account IDs and existing
-portal URL. These are nonsecret coordinates, not access keys. Avoid overwriting
-profiles used for another organization. You can reuse an existing named SSO
-session if its portal and Identity Center region match:
-
-```ini
-[sso-session org-forge-debug]
-sso_start_url = <existing-organization-portal-url>
-sso_region = <identity-center-region>
-sso_registration_scopes = sso:account:access
-
-[profile management-debug]
-sso_session = org-forge-debug
-sso_account_id = <management-account-id>
-sso_role_name = OrgForgeDiagnostics
-region = <home-region>
-output = json
-
-[profile org-infra-debug]
-sso_session = org-forge-debug
-sso_account_id = <org-infra-account-id>
-sso_role_name = OrgForgeDiagnostics
-region = <home-region>
-output = json
-
-[profile source-debug]
-sso_session = org-forge-debug
-sso_account_id = <source-account-id>
-sso_role_name = OrgForgeDiagnostics
-region = <home-region>
-output = json
-
-[profile app-beta-debug]
-sso_session = org-forge-debug
-sso_account_id = <app-beta-account-id>
-sso_role_name = OrgForgeDiagnostics
-region = <target-region>
-output = json
-```
-
-Create an analogous `dns-debug` profile if DNS is enabled, and one profile per
-prod account and each named sandbox (for example, `app-dev-alice-debug`). A profile
-always identifies one account; it does not switch automatically between a
-project's environments. The SSO region and workload region can differ. These
-profiles use direct SSO credentials: no `role_arn`, `source_profile` or admin-role
-chain is needed. Do not commit this file or your SSO caches.
-
-Sign in and explicitly select both profile and region for diagnostic commands:
-
-```bash
-aws sso login --profile management-debug --region <home-region>
-aws --profile management-debug --region <home-region> sts get-caller-identity
-aws --profile org-infra-debug --region <home-region> codepipeline get-pipeline-state --name OrgForgeOrganizationPipeline
-```
-
-Check that the caller is the intended account and its assumed role is
-`AWSReservedSSO_OrgForgeDiagnostics_...`. A profile name alone does not prove
-read-only access. Scripts should validate the expected account/role, paginate
-list results and stop on a mismatch or denial. Never fall back to default,
-environment or administrator credentials to get past an error. If an allowed
-read is denied, check the caller, target account/region and service's account-level
-restrictions before requesting any permission change.
-
-Account sessions last **one hour**. The CLI can refresh them while your SSO login
-is valid; this does not mean you must sign in interactively every hour. MFA and
-portal session policies remain your organization's responsibility. See
-[diagnostics scope and privacy](#read-only-diagnostics) for the access limits.
+After [enabling diagnostics](#read-only-diagnostics), the entire pipeline
+execution succeeds and group enrollment is complete, follow
+[Foundation diagnostics profiles](ACCOUNT_ACCESS.md#foundation-diagnostics-profiles-read-only)
+for the three foundation CLI profiles, shared SSO session and read-only checks.
+Use [Project diagnostics profiles](ACCOUNT_ACCESS.md#project-diagnostics-profiles-read-only)
+for beta, prod and named sandboxes. Diagnostics cannot approve the first installation.
 
 ### Approve the named execution
 
-1. Copy the **pipeline name and execution ID** from bootstrap's pending message.
-   The pipeline is **`OrgForgeOrganizationPipeline` in org-infra**, not source
-   or management.
-2. In org-infra's home region, open **CodePipeline → Pipelines →
-   OrgForgeOrganizationPipeline → Execution**. Select that **exact execution ID**.
-3. Check its source commit and configuration changes. In your unchanged original
-   checkout, `git rev-parse HEAD` shows the seeded revision, including any
-   generated-file commit bootstrap made.
-4. Open **Foundation → ApproveFoundation → Review**. Confirm the revision under
-   **Revisions**, enter a review comment, choose **Approve**, then **Submit**.
-   Do not choose **Release change**, start another execution or approve a
-   different revision to get past the pause.
-5. **Wait for the entire named execution to show Succeeded**, including the
-   post-approval **Reconcile** action. Accepting an approval is not completion:
-   account and foundation changes continue afterward. Do not rerun bootstrap
-   while the execution is **In progress**.
+Use bootstrap's **exact source revision and execution ID** with the
+[organization pipeline access and approval steps](GIT_ACCESS.md#5-access-review-and-approve-the-organization-pipeline).
+That procedure covers the **org-infra** console/CLI context, authorized approver,
+**Foundation → ApproveFoundation**, revision review and failure handling.
 
-If it fails, capture the failed action, execution ID and CloudFormation events,
-then follow [Recovery](RECOVERY.md) rather than rerunning immediately.
-
-You can inspect the execution without approving it from the CLI:
-
-```bash
-PIPELINE_EXECUTION_ID='REPLACE_WITH_EXECUTION_ID_FROM_BOOTSTRAP'
-aws codepipeline get-pipeline-execution \
-  --pipeline-name OrgForgeOrganizationPipeline \
-  --pipeline-execution-id "$PIPELINE_EXECUTION_ID" \
-  --profile org-infra-admin --region "$HOME_REGION" --no-cli-pager
-```
+Wait for the entire execution to show **Succeeded**, including **Reconcile**.
+Do not start another execution or rerun bootstrap while it is **In progress**.
+Then return here for the initial bootstrap finish step.
 
 ### Finish bootstrap
 
@@ -485,19 +331,10 @@ For routine work, select the appropriate account and permission set instead of
 using the bootstrap management administrator. If identity is disabled, continue
 with your authorized non-root administrator/approver access path.
 
-For direct CLI SSO access after an assignment exists:
-
-```bash
-aws configure sso --profile org-infra-sso
-aws sso login --profile org-infra-sso
-aws sts get-caller-identity --profile org-infra-sso --region "$HOME_REGION" --no-cli-pager
-```
-
-Use your existing portal URL and Identity Center region; choose **org-infra** and
-your assigned permission set. Set your home region as the default client region.
-This direct SSO profile is separate from the management-backed `org-infra-admin`
-profile. You may use an appropriately authorized SSO profile for ongoing work;
-substitute its name in the commands below.
+Once an assignment exists, follow [direct SSO for routine foundation access](ACCOUNT_ACCESS.md#direct-sso-for-routine-foundation-access)
+or [project account CLI setup](ACCOUNT_ACCESS.md#project-account-cli-setup).
+You may substitute an appropriately authorized direct SSO profile for ongoing
+work; it is separate from the management-backed `org-infra-admin` profile.
 
 With `projects: []`, you now have the organization foundation. Continue with
 GitOps below; application delivery is optional and separate.
@@ -559,9 +396,10 @@ source deployment still uses SourceDeploy. Diagnostics must never be your pipeli
 deployment identity. See the [policy reference](DIAGNOSTICS_POLICY.md) for the
 precise actions and resource boundaries.
 
-Configure the [diagnostics CLI profiles](#diagnostics-profiles-read-only) after
-enablement and group enrollment. Their setup is documented once under
-**Configure member CLI profiles**, alongside the admin profiles.
+After enablement and group enrollment, configure
+[foundation diagnostics profiles](ACCOUNT_ACCESS.md#foundation-diagnostics-profiles-read-only)
+or [project diagnostics profiles](ACCOUNT_ACCESS.md#project-diagnostics-profiles-read-only).
+CLI setup and read-only verification commands are documented once in Account Access.
 
 #### Privacy and disabling access
 
@@ -591,70 +429,27 @@ Use org-infra's **`organization`** repository for future configuration changes.
 Do not repeat initial bootstrap for routine changes or edit the starter example
 instead of your organization's configuration.
 
-Using the authorized `org-infra-admin` profile from
-[member CLI profiles](#configure-member-cli-profiles), confirm the caller account
-is org-infra, then clone the **exact URL printed by bootstrap** into a new folder:
-
-```bash
-aws sts get-caller-identity --profile org-infra-admin --region "$HOME_REGION" --no-cli-pager
-git -c credential.helper= \
-    -c 'credential.helper=!aws --profile org-infra-admin --region "$HOME_REGION" codecommit credential-helper $@' \
-    -c credential.UseHttpPath=true clone <printed-organization-clone-url> org-forge-organization
-```
-
-The helper uses the `HOME_REGION` you exported in step 1; set it again if you
-open a new terminal. Unlike the starter checkout, this clone's `origin` is your intended organization
-push destination: **do not disable its push URL**.
+Follow [Git Access → Organization repository](GIT_ACCESS.md#organization-repository)
+to clone or open the correct checkout, verify its remote layout and credentials,
+and pull the organization's latest history. CLI profile setup stays in
+[Account Access](ACCOUNT_ACCESS.md#foundation-account-cli-setup).
 
 ### Change, review and push
 
-For your first change, a budget threshold is a simple example. Avoid changing
-budget recipients without planning the migration described in
-[operational constraints](ARCHITECTURE.md#operational-constraints).
-
-```bash
-cd org-forge-organization
-git config user.name "Your Name"
-git config user.email "your-author-email@example.com"
-pnpm install --frozen-lockfile
-# Edit config/organization.config.ts, then:
-pnpm config:check
-pnpm exec tsc --noEmit
-git add config/organization.config.ts
-git diff --cached
-git commit -m "Update organization configuration"
-git remote get-url --all origin
-git remote get-url --push --all origin
-git -c credential.helper= \
-    -c 'credential.helper=!aws --profile org-infra-admin --region "$HOME_REGION" codecommit credential-helper $@' \
-    -c credential.UseHttpPath=true push origin HEAD:refs/heads/main
-```
-
-Before pushing, check that every effective fetch/push URL points to the intended
-org-infra repository, including any Git URL rewrites. Use the same command-local
-helper/profile for later Git operations instead of changing a global credential
-helper. Review the exact execution for your new commit using
-[the approval steps](#approve-the-named-execution), then wait for it to succeed.
-For these routine GitOps changes, **do not rerun bootstrap afterward**.
+Use [Change, validate, commit and push](GIT_ACCESS.md#4-change-validate-commit-and-push),
+then follow [the matching organization pipeline execution](GIT_ACCESS.md#5-access-review-and-approve-the-organization-pipeline)
+through approval and Reconcile. For routine GitOps changes, **do not rerun
+bootstrap afterward**.
 
 Add future projects or environments through this same configuration workflow.
 F[ORG]E reconciles the foundation while preserving existing account identities.
 
 ### Pull updates without rewriting history
 
-Before editing in a shared organization clone, pull the organization's latest
-changes with the same helper:
-
-```bash
-git -c credential.helper= \
-    -c 'credential.helper=!aws --profile org-infra-admin --region "$HOME_REGION" codecommit credential-helper $@' \
-    -c credential.UseHttpPath=true pull --no-rebase origin main
-```
-
-To bring in starter improvements, add or use a separate starter remote and merge
-its changes; do not replace the organization remote. Never rebase published
-commits or force-push. Resolve generated-config conflicts by preserving
-AWS-managed values; never overwrite them with starter placeholders.
+Use the [organization pull procedure](GIT_ACCESS.md#3-pull-the-organizations-latest-changes)
+before editing and the [starter-update merge procedure](GIT_ACCESS.md#6-bring-in-starter-improvements-without-rewriting-history)
+for upstream improvements. They cover both remote layouts, rejected pushes and
+generated-configuration conflicts without rewriting published history.
 
 ## 6. Set up a project when you need one
 
@@ -670,85 +465,18 @@ The platform provisions no project CDK toolkits.
 
 ### Source access profiles
 
-For a project with beta or prod enabled, its administrator reaches source using
-this temporary-credential chain:
-
-```text
-beta/prod administrator → project AuthorBridge → source Author OR SourceDeploy
-```
-
-`beta-admin` means an existing authorized administrator profile for that beta
-account. It can be direct Identity Center `OrganizationAdmin` access or a member
-role profile. For the latter, use the following in your local `~/.aws/config`,
-following the [member-profile guidance](#configure-member-cli-profiles):
-
-```ini
-[profile beta-admin]
-source_profile = management
-role_arn = arn:aws:iam::<beta-account-id>:role/OrganizationAccountAccessRole
-region = <home-region>
-```
-
-Verify the account before configuring the source profiles:
-
-```bash
-aws sts get-caller-identity --profile beta-admin --region "$HOME_REGION" --no-cli-pager
-```
-
-Find the actual bridge ARN through the beta/prod account's project bridge stack:
-open its **Resources**, select the AuthorBridge IAM role and copy its ARN. Find
-`OrgForgeSourceDeploymentRoleArn` in the project's source foundation stack
-outputs. Use those ARNs and their actual shared `OfD<token>` prefix; do not guess
-the token or use a different project's roles. Then add these local profiles:
-
-```ini
-[profile project-bridge]
-source_profile = beta-admin
-role_arn = arn:aws:iam::<beta-account-id>:role/OfD<token>-AuthorBridge
-region = <home-region>
-
-[profile project-source-author]
-source_profile = project-bridge
-role_arn = arn:aws:iam::<source-account-id>:role/OfD<token>-Author
-region = <home-region>
-
-[profile project-source-deploy]
-source_profile = project-bridge
-role_arn = arn:aws:iam::<source-account-id>:role/OfD<token>-SourceDeploy
-region = <home-region>
-```
-
-Each `source_profile` supplies temporary credentials to assume the next role.
-These profiles select existing roles; they do not grant permissions or require
-manual IAM edits. A prod administrator uses the corresponding prod bridge.
-Installation-wide OrgAdmins can alternatively use their existing source admin
-session.
-
-Use **Author for Git**, and **SourceDeploy for source bootstrap and initial
-pipeline deployment**. The Author role cannot deploy or assume SourceDeploy.
-SourceDeploy is intentionally administrative in the **shared source account**;
-it is not an enforced per-project isolation boundary. Do not use it to bypass
-repository review or protected-branch rules.
-
+Configure and verify the [project account CLI profiles](ACCOUNT_ACCESS.md#project-account-cli-setup),
+then the [AuthorBridge → Author/SourceDeploy profiles](ACCOUNT_ACCESS.md#source-access-profiles).
+Use Author for Git and SourceDeploy for initial source deployment; their exact
+setup and privilege boundaries live in Account Access.
 Never put management credentials into project code or pipeline configuration.
-Management may be the upstream login for your local member profile, but project
-commands must select the intended project role. Machine pipelines use their own
-deployment roles, not your human management session.
 
 ### Clone the project repository
 
-Confirm the source caller account/role, then clone the project's source-account
-repository using Author credentials:
-
-```bash
-aws sts get-caller-identity --profile project-source-author --region "$HOME_REGION" --no-cli-pager
-git -c credential.helper= \
-    -c 'credential.helper=!aws --profile project-source-author --region "$HOME_REGION" codecommit credential-helper $@' \
-    -c credential.UseHttpPath=true clone <project-repository-clone-url> app
-```
-
-Use the same command-local helper/profile for subsequent Git operations. Add
-your project's CDK app and follow the protected branch's review/merge process.
+Follow [Git Access → Project repositories](GIT_ACCESS.md#project-repositories)
+for verified source-account Author access, clone/checkout, feature-branch pushes
+and pull-request review/merge. That guide also covers project-owned pipeline
+viewing and manual approvals using separate authorized access.
 
 ### Admin-run first install
 

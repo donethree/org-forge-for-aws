@@ -80,6 +80,7 @@ hosted zones; application DNS remains project-owned.
 ## Reference
 
 - [Account access](docs/ACCOUNT_ACCESS.md) — access paths, profile guidance and troubleshooting.
+- [Git access](docs/GIT_ACCESS.md) — organization/project clone, push, pipeline access and approvals.
 - [Diagnostics access](docs/GETTING_STARTED.md#read-only-diagnostics) — enable the dedicated read-only group and SSO profiles.
 - [Architecture](docs/ARCHITECTURE.md) — account layout, ownership, trust and deployment design.
 - [Recovery](docs/RECOVERY.md) — interrupted runs, retained resources and account retirement.

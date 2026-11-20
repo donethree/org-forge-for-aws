@@ -14,11 +14,13 @@ test('onboarding has two canonical guides and a feature-focused README', () => {
   const readme = doc('README.md');
   expect(readme).toContain('[Prerequisites](docs/PREREQUISITE.md)');
   expect(readme).toContain('[Getting started](docs/GETTING_STARTED.md)');
+  expect(readme).toContain('[Git access](docs/GIT_ACCESS.md)');
   expect(readme).not.toMatch(/```(?:bash|ini|ts)\b/);
   expect(doc('docs/GETTING_STARTED.md')).toContain('[Prerequisites](PREREQUISITE.md)');
   expect(doc('docs/GETTING_STARTED.md')).toContain('## 1. Clone and install');
   for (const old of ['PREREQUISITE.md', 'GETTING_STARTED.md', 'docs/QUICKSTART.md', 'docs/LIVE_TEST.md']) expect(existsSync(old)).toBe(false);
-  expect(doc('docs/ACCOUNT_ACCESS.md')).not.toMatch(/```(?:bash|ini)\b/);
+  expect(doc('docs/GETTING_STARTED.md')).toContain('ACCOUNT_ACCESS.md#foundation-account-cli-setup');
+  expect(doc('docs/GETTING_STARTED.md')).toContain('ACCOUNT_ACCESS.md#project-account-cli-setup');
 });
 
 test('prerequisites explain management-account preparation and temporary credentials', () => {
@@ -34,19 +36,122 @@ test('walkthrough retains setup, approval, verification and optional project del
   const guide = doc('docs/GETTING_STARTED.md');
   for (const required of ['git remote set-url --push origin disabled', 'projects: []', 'org-forge:preflight',
     'config:check', 'git diff --cached', 'awaiting-prerequisites', 'awaiting-approval', 'control-plane-installed',
-    'ApproveFoundation', 'Reconcile', 'OrganizationAccountAccessRole', 'get-pipeline-execution',
-    'OrgInfraAccountId', 'SourceAccountId', 'git remote get-url --push --all',
-    'credential.UseHttpPath=true', 'HEAD:refs/heads/main', '--no-rebase', 'ParentZoneNameservers',
-    'beta-admin', 'AuthorBridge', 'SourceDeploy', 'OrgForgeSourceDeploymentRoleArn',
-    'identity.permissions.diagnostics', 'OrgForgeDiagnostics', 'management-debug', 'sso_session = org-forge-debug',
-    '--trust <source-account-id>', '--profile project-source-deploy', '--profile project-source-author']) {
+    'ApproveFoundation', 'Reconcile', 'OrganizationAccountAccessRole',
+    'git remote get-url --push --all',
+    'ParentZoneNameservers',
+    'AuthorBridge', 'SourceDeploy', 'OrgForgeSourceDeploymentRoleArn',
+    'identity.permissions.diagnostics', 'OrgForgeDiagnostics',
+    '--trust <source-account-id>', '--profile project-source-deploy',
+    'GIT_ACCESS.md#organization-repository', 'GIT_ACCESS.md#project-repositories']) {
     expect(guide, `walkthrough covers ${required}`).toContain(required);
   }
   expect(guide).toMatch(/entire[^\n]*execution[^\n]*Succeeded/i);
   expect(guide).toMatch(/unchanged source/i);
-  expect(guide).toMatch(/Author[^.]*cannot[^.]*SourceDeploy/);
+  expect(doc('docs/ACCOUNT_ACCESS.md')).toMatch(/Author[^.]*cannot[^.]*SourceDeploy/);
   expect(guide).toMatch(/management credentials/i);
   expect(guide).toMatch(/each target[^.]*own[^.]*administrator/i);
+});
+
+test('Git Access owns organization and project Git workflows and pipeline approvals', () => {
+  const git = doc('docs/GIT_ACCESS.md');
+  const guide = doc('docs/GETTING_STARTED.md');
+  const orgStart = git.indexOf('## Organization repository');
+  const projectStart = git.indexOf('## Project repositories');
+  expect(orgStart).toBeGreaterThan(-1);
+  expect(projectStart).toBeGreaterThan(orgStart);
+  const org = git.slice(orgStart, projectStart);
+  const project = git.slice(projectStart);
+  for (const required of ['--profile org-infra-admin', 'credential.helper=', 'credential.UseHttpPath=true',
+    'HEAD:refs/heads/main', '--no-rebase', 'OrgForgeOrganizationPipeline', 'ApproveFoundation',
+    'Reconcile', 'get-pipeline-execution', 'list-pipeline-executions',
+    'config/organization.generated.ts', 'ACCOUNT_ACCESS.md#org-infra-admin']) expect(org, required).toContain(required);
+  for (const required of ['--profile project-source-author', 'git switch -c',
+    'HEAD:refs/heads/', 'credential.UseHttpPath=true', 'pull request', 'delivery.branch',
+    'get-pipeline-state', 'get-pipeline-execution', 'PROJECT_PIPELINE_PROFILE',
+    'ACCOUNT_ACCESS.md#source-access-profiles']) expect(project, required).toContain(required);
+  for (const file of ['docs/ACCOUNT_ACCESS.md', 'docs/GETTING_STARTED.md']) expect(doc(file), file).toContain('GIT_ACCESS.md#');
+  expect(guide).not.toContain('credential.helper=');
+  for (const anchor of ['approve-the-named-execution', 'change-review-and-push',
+    'pull-updates-without-rewriting-history', 'clone-the-project-repository']) expect(headingAnchors(guide).has(anchor), anchor).toBe(true);
+});
+
+test('Git instructions preserve remote, branch and project approval boundaries', () => {
+  const git = doc('docs/GIT_ACCESS.md').replace(/\s+/g, ' ');
+  expect(git).toMatch(/origin[^.]*CodeCommit/i);
+  expect(git).toMatch(/origin[^.]*starter/i);
+  expect(git).toContain('git remote get-url --push --all');
+  expect(git).toMatch(/Never[^.]*force-push/i);
+  expect(git).toMatch(/Never[^.]*rebase published commits/i);
+  expect(git).toMatch(/generated[^.]*AWS-managed values/i);
+  expect(git).toMatch(/CodeCommitDeveloper[^.]*den[^.]*protected branch/i);
+  expect(git).toMatch(/Author[^.]*does not grant[^.]*pipeline/i);
+  expect(git).toMatch(/pull request[^.]*not[^.]*pipeline approval/i);
+  expect(git).toMatch(/ReleaseApprover[^.]*only[^.]*organization pipeline/i);
+  expect(git).toMatch(/project[^.]*authorized[^.]*approver/i);
+  expect(git).toMatch(/no[^.]*pipeline[^.]*first install/i);
+  expect(git).toMatch(/no[^.]*manual approval[^.]*do not/i);
+  expect(git).toMatch(/entire[^.]*execution[^.]*Succeeded/i);
+  expect(git).toMatch(/Do not[^.]*Release change/i);
+  expect(git).not.toMatch(/\b\d{12}\b|https:\/\/d-[a-z0-9]+\.awsapps\.com/);
+});
+
+test('organization push recovery records the successfully published revision after any merge', () => {
+  const git = doc('docs/GIT_ACCESS.md');
+  const recovery = git.slice(git.indexOf('A rejected non-fast-forward push'),
+    git.indexOf('### 5. Access, review and approve the organization pipeline'));
+  expect(recovery).toContain('ORGANIZATION_COMMIT="$(git rev-parse HEAD)"');
+  expect(recovery.replace(/\s+/g, ' ')).toMatch(/after[^.]*successful push/i);
+});
+
+test('project PR console review hands off from Author to authorized repository-console access', () => {
+  const git = doc('docs/GIT_ACCESS.md');
+  const review = git.slice(git.indexOf('### 3. Review and merge the pull request'),
+    git.indexOf('### 4. Find and inspect the project pipeline')).replace(/\s+/g, ' ');
+  expect(review).toMatch(/separately authorized repository-console identity/i);
+  expect(review).toContain('GetPullRequest');
+  expect(review).toContain('ListPullRequests');
+  expect(review).toMatch(/Author[^.]*does not[^.]*console review/i);
+});
+
+test('CLI setup is canonical in Account Access and separates foundation from project profiles', () => {
+  const access = doc('docs/ACCOUNT_ACCESS.md');
+  const guide = doc('docs/GETTING_STARTED.md');
+  const foundationStart = access.indexOf('## Foundation account CLI setup');
+  const projectStart = access.indexOf('## Project account CLI setup');
+  expect(foundationStart).toBeGreaterThan(-1);
+  expect(projectStart).toBeGreaterThan(foundationStart);
+  const foundation = access.slice(foundationStart, projectStart);
+  const project = access.slice(projectStart, access.indexOf('## Troubleshooting', projectStart));
+  for (const required of ['PREREQUISITE.md#5-create-the-management-profile',
+    'OrgInfraAccountId', 'SourceAccountId', '--profile org-infra-admin', '--profile source-admin',
+    'aws configure sso --profile management-debug', 'aws configure sso --profile org-infra-debug',
+    'aws configure sso --profile source-debug', 'org-forge-debug', 'sso:account:access',
+    'AWSReservedSSO_OrgForgeDiagnostics_', 'get-caller-identity', 'get-pipeline-state',
+    'OrgForgeOrganizationPipeline', 'dns-debug']) expect(foundation, required).toContain(required);
+  expect(foundation).not.toContain('[profile app-beta-debug]');
+  for (const required of ['beta-admin', '[profile app-beta-debug]', '[profile app-prod-debug]',
+    '[profile app-dev-alice-debug]', 'sso_session = org-forge-debug',
+    'OrgForgeSourceDeploymentRoleArn', '[profile project-bridge]',
+    '[profile project-source-author]', '[profile project-source-deploy]']) expect(project, required).toContain(required);
+  expect(guide).not.toMatch(/\[profile |\[sso-session |aws configure (?:sso|set)\b/);
+  for (const anchor of ['configure-member-cli-profiles', 'org-infra-admin', 'source-admin',
+    'diagnostics-profiles-read-only', 'source-access-profiles']) expect(headingAnchors(guide).has(anchor), anchor).toBe(true);
+});
+
+test('account setup preserves SSO, sandbox and credential-boundary safeguards', () => {
+  const access = doc('docs/ACCOUNT_ACCESS.md').replace(/\s+/g, ' ');
+  expect(access).toMatch(/do not overwrite[^.]*unrelated/i);
+  expect(access).toMatch(/reuse[^.]*org-forge-debug/i);
+  expect(access).toMatch(/Identity Center region[^.]*differ[^.]*workload region/i);
+  expect(access).toMatch(/AuthorBridge roles[^.]*only[^.]*beta\/prod[^.]*not[^.]*sandbox/i);
+  expect(access).toMatch(/sandbox[^.]*assigned permission set/i);
+  expect(access).toMatch(/profile name alone[^.]*not prove/i);
+  expect(access).toContain('assumed-role/OrganizationAccountAccessRole/');
+  expect(access).toContain('AWSReservedSSO_OrgForgeDiagnostics_');
+  expect(access).toMatch(/SourceDeploy is intentionally administrative in the \*\*shared source account\*\*/i);
+  expect(access).toMatch(/not an enforced per-project isolation boundary/i);
+  expect(access).toMatch(/Never put management credentials into project code/i);
+  expect(access).not.toMatch(/\b\d{12}\b|https:\/\/d-[a-z0-9]+\.awsapps\.com/);
 });
 
 test('project verification distinguishes repository, delivery and environment options', () => {
@@ -62,8 +167,8 @@ test('public docs preserve budget, artifact encryption and shared-source authori
   const architecture = doc('docs/ARCHITECTURE.md').replace(/\s+/g, ' ');
   const recovery = doc('docs/RECOVERY.md').replace(/\s+/g, ' ');
   expect(prerequisites).toMatch(/changing an existing budget's recipients.*replacement.*fail/i);
-  expect(guide).toMatch(/SourceDeploy is intentionally administrative in the \*\*shared source account\*\*/i);
-  expect(guide).toMatch(/not an enforced per-project isolation boundary/i);
+  expect(doc('docs/ACCOUNT_ACCESS.md')).toMatch(/SourceDeploy is intentionally administrative in the \*\*shared source account\*\*/i);
+  expect(doc('docs/ACCOUNT_ACCESS.md')).toMatch(/not an enforced per-project isolation boundary/i);
   expect(architecture).toContain('AWS-managed `aws/s3`');
   expect(architecture).toContain('No customer-managed key or alias is provisioned');
   expect(recovery).toContain('old objects are not automatically re-encrypted');
