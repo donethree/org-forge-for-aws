@@ -13,7 +13,7 @@ pipeline. Commit a configuration change, review it and approve the rollout.
   project-specific author access.
 - **IAM Identity Center** — configure directory groups, permission sets, account
   assignments and delegated administration.
-- **Read-only diagnostics** — opt-in `OrgForgeDiagnostics` access across managed
+- **Read-only diagnostics Profiles ** — opt-in `OrgForgeDiagnostics` access across managed
   accounts, with infrastructure metadata and verified organization-pipeline logs.
 - **Service control policies (SCPs)** — apply organization guardrails.
 - **Budgets** — set monthly spending thresholds and email alerts.
@@ -24,9 +24,9 @@ pipeline. Commit a configuration change, review it and approve the rollout.
 
 ## How it fits together
 
-| Account | Purpose |
+| Account created | Purpose |
 | --- | --- |
-| Management | Owns the AWS organization, OUs, accounts and organization policies. |
+| management | Owns the AWS organization, OUs, accounts and organization policies. |
 | org-infra | Hosts the organization repository, GitOps pipeline and delegated Identity Center administration. |
 | source | Hosts project repositories and their project-owned delivery pipelines. |
 | dns (optional) | Hosts parent DNS zones. |
@@ -38,36 +38,34 @@ creates new member accounts; it does not migrate existing accounts or workloads.
 ### Organization foundation, project-owned applications
 
 F[ORG]E manages the organization foundation. Each project brings its own CDK
-application, delivery pipeline, workloads and ECR push/pull permissions. The
-platform provisions no project CDK toolkits and does not deploy application code.
+application, delivery pipeline, workloads and ECR push/pull permissions. F[ORG]E
+platform provisions no project CDK,  and does not deploy application code. It provides
+complete freedom on how you want to structure your project code. It does provision 
+a git repository in AWS CodeCommit in the sources account but is not required to be used.
 Project teams own their application approvals, runtime permissions and cleanup.
 
-Project repository access is separate from source-account deployment access.
-The Author role is repository-only; SourceDeploy provides administrative access
-for initial project pipeline installation. Projects share the source account;
-that account is not an enforced cross-project isolation boundary.
+If you do decide to use the repository in AWS CodeCommit, project repository access 
+is separate from source-account deployment access.The Author role is repository-only;
+SourceDeploy provides administrative access for initial project pipeline installation. 
+Projects share the source account;
 
-### Reviewed changes and durable ownership
+### CICD and GitOps for your Organization.
 
-The organization repository lives in org-infra, separate from project repositories
-in source. Its CodePipeline V2 pipeline queues configuration changes and requires
-human approval before foundation reconciliation.
-
-CloudFormation records resource ownership and account identities. Disabling a
-configuration entry retains its account rather than closing or recreating it.
-Account closure is a separate, explicit operation; management and foundation
-accounts are protected from retirement.
+F[ORG]E  provisions the organization repository in org-infra account, separate from
+project repositories in source account. F[ORG]E comes with AWS CodePipeline V2 pipeline  
+that queues configuration changes and requires human approval. Once F[ORG]E is setup,
+all routine operations like creating new projects, creating test/sandbox accounts,
+creating prod accounts can be done with a simple check-in and approval in pipeline.
 
 ### Costs and optional services
 
-The default foundation does not create NAT gateways, databases, AWS Config,
-GuardDuty, Security Hub or CloudTrail. Builds, pipelines, storage and optional
-hosted zones still incur AWS charges. The organization pipeline uses AWS-managed
-artifact encryption; projects choose their own encryption settings.
+F[ORG]E  does not create NAT gateways, databases, AWS Config, GuardDuty, Security Hub or 
+CloudTrail. Builds, pipelines, storage and optional hosted zones still incur AWS charges 
+when outside of free tier. The organization pipeline uses AWS-managed artifact encryption 
+and not KMS; projects can choose their own encryption settings.
 
 Monthly budget alerts default to **$1, $10 and $25**, with configurable thresholds
-and direct email delivery to `billing.alertEmails`. Optional DNS provides parent
-hosted zones; application DNS remains project-owned.
+and direct email delivery to `billing.alertEmails`. 
 
 ## Getting started
 
