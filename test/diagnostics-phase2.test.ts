@@ -56,8 +56,8 @@ test('enable resolves owner output before dependent waves and second reconciliat
   expect(generated.identityCenter.permissionSetArns?.OrgForgeDiagnostics).toMatch(/^arn:aws:sso:::/);
   expect(f.writes.indexOf('deploy:OrgForgeAccessOwnershipStack')).toBeLessThan(f.writes.indexOf('deploy:OrgForgeAccessStack'));
   expect(f.writes.indexOf('deploy:OrgForgeAccessMemberAssignmentsStack')).toBeLessThan(f.writes.indexOf('deploy:OrgForgeAccessAssignmentsStack'));
-  expect(diagnosticResources(f.native.get(memberKey)!.template)).toHaveLength(3);
-  expect(diagnosticResources(f.native.get(managementKey)!.template)).toHaveLength(1);
+  expect(diagnosticResources(f.native.get(memberKey)!.template)).toHaveLength(0);
+  expect(diagnosticResources(f.native.get(managementKey)!.template)).toHaveLength(4);
   f.writes.length = 0; await run(f);
   expect(f.writes.filter((w) => w.startsWith('deploy:'))).toEqual([]);
 });
@@ -77,7 +77,7 @@ test('disable freezes identities/policy without log discovery and re-enable refr
   delete pipeline.template.Resources.Synth.Properties;
   f.config.identity.permissions.diagnostics.enabled = true; await run(f);
   expect(f.native.get(ownerKey)!.physicalIds).toEqual(owner.physicalIds);
-  expect(diagnosticResources(f.native.get(managementKey)!.template)).toHaveLength(1);
+  expect(diagnosticResources(f.native.get(managementKey)!.template)).toHaveLength(4);
   f.config.identity.permissions.diagnostics.enabled = false; f.config.identity.enabled = false; await run(f);
   expect(f.native.has(memberKey)).toBe(false); expect(f.native.has(managementKey)).toBe(false);
   expect(f.native.get(ownerKey)!.template).toEqual(owner.template); expect(f.native.get(groupKey)!.template).toEqual(groups.template);
@@ -138,7 +138,48 @@ test('interrupted owner creation retries its recorded intent before assigning di
   await expect(run(f)).rejects.toThrow('interrupted');
   expect(f.native.has(groupKey)).toBe(false);
   await run(f);
-  expect(diagnosticResources(f.native.get(managementKey)!.template)).toHaveLength(1);
+  expect(diagnosticResources(f.native.get(managementKey)!.template)).toHaveLength(4);
+});
+
+test.each([false, true])('later project activation works after management provisioning, diagnostics=%s', async (diagnostics) => {
+  const f = diagnosticsPhase2Fixture();
+  f.config.identity.permissions.diagnostics.enabled = diagnostics;
+  f.config.projects[0].environments.beta!.enabled = false;
+  const lockedSets = new Set<string>();
+  const rejectDelegation = (kind: string, template: CfnTemplate) => {
+    const assignments = Object.values(template.Resources).filter((r) => r.Type === 'AWS::SSO::Assignment').map((r) => {
+      const p = r.Properties;
+      if (typeof p?.permissionSet !== 'string' || typeof p.accountId !== 'string') throw new Error('invalid fixture assignment');
+      return { permissionSet: p.permissionSet, accountId: p.accountId };
+    });
+    if (kind === 'member' && assignments.some((a) => lockedSets.has(a.permissionSet))) throw new Error('sso:CreateAccountAssignment denied for management-provisioned permission set');
+    return assignments;
+  };
+  const deploy = f.deps.deployment.deployTarget;
+  f.deps.deployment.deployTarget = async (t, template, expected) => {
+    const assignments = rejectDelegation(t.kind, template);
+    await deploy(t, template, expected);
+    if (t.kind === 'management') for (const a of assignments) if (a.accountId === '111111111111') lockedSets.add(a.permissionSet);
+  };
+  const remove = f.deps.deployment.deleteTarget;
+  f.deps.deployment.deleteTarget = async (t) => {
+    const native = f.native.get(t.key);
+    if (native) rejectDelegation(t.kind, native.template);
+    await remove(t);
+  };
+  await run(f);
+  expect([...lockedSets].sort()).toEqual(diagnostics ? ['OrgForgeDiagnostics', 'OrganizationAdmin'] : ['OrganizationAdmin']);
+  f.config.projects[0].environments.beta!.enabled = true;
+  await run(f);
+  const projectAssignments = Object.values(f.native.get(managementKey)!.template.Resources)
+    .filter((r) => r.Properties?.accountId === '666666666666').map((r) => r.Properties!.permissionSet).sort();
+  expect(projectAssignments).toEqual(diagnostics ? ['OrgForgeDiagnostics', 'OrganizationAdmin'] : ['OrganizationAdmin']);
+  expect(rejectDelegation('member', f.native.get(memberKey)!.template).some((a) => lockedSets.has(a.permissionSet))).toBe(false);
+  f.writes.length = 0; await run(f);
+  expect(f.writes.filter((w) => w.startsWith('deploy:'))).toEqual([]);
+  f.config.identity.permissions.diagnostics.enabled = false; f.config.identity.enabled = false;
+  await run(f);
+  expect(f.native.has(memberKey)).toBe(false); expect(f.native.has(managementKey)).toBe(false);
 });
 
 test.each(['instance', 'store'])('discovery cannot move installed identity %s coordinates before any writes', async (field) => {

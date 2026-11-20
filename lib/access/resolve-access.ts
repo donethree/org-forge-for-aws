@@ -21,8 +21,10 @@ export const MANAGEMENT_PERMISSION_SET = 'OrganizationAdmin';
  * Locked assignment convention (spec §10): OrgAdmins hold OrganizationAdmin
  * everywhere + PlatformOperator on foundation; Developers get sandbox-deploy
  * and beta/prod read-only plus CodeCommit on source; ReleaseApprovers approve
- * on source for project pipelines and org-infra for the organization pipeline.
+ * in source and org-infra (the permission-set policy limits actual pipelines).
  * Diagnostics adds an independent group/set without changing legacy mappings.
+ * The returned lists identify the execution account, not the target account:
+ * a permission set provisioned in management cannot be assigned by delegation.
  */
 export function resolveAccessAssignments(input: {
   config: OrganizationConfig;
@@ -89,5 +91,9 @@ export function resolveAccessAssignments(input: {
       (account.accountId === generated.managementAccountId ? management : member).push(assignment);
     }
   }
-  return { member, management };
+  const managementSets = new Set(management.map((a) => a.permissionSet));
+  return {
+    member: member.filter((a) => !managementSets.has(a.permissionSet)),
+    management: [...management, ...member.filter((a) => managementSets.has(a.permissionSet))],
+  };
 }

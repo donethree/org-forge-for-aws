@@ -190,7 +190,7 @@ test('reference docs retain access, ownership, cost and recovery boundaries', ()
   for (const required of ['Identity Center', 'Control Tower', 'alertEmails', 'ECR']) expect(readme).toContain(required);
   for (const required of ['org-infra', 'source', 'GitOps', 'trust', 'management-owned permission set',
     'platform toolkit covers org-infra only', 'control-plane structure verified']) expect(architecture).toContain(required);
-  expect(architecture).toMatch(/delegated[^.]*consumes (?:the )?owned|org-infra[^.]*consumes/i);
+  expect(architecture.replace(/\s+/g, ' ')).toMatch(/Management executes all its assignments[^.]*project accounts/i);
   expect(architecture).toMatch(/no separate[^.]*backend/i);
   for (const required of ['ROLLBACK', 'placeholder', '90-day', 'wrong account', 'CODE_ZIP',
     'closure-requested', 'already-requested', 'already-closed', '--decommissioned']) expect(recovery).toContain(required);

@@ -132,16 +132,22 @@ assets; asset-bearing changes need an explicit deployment design. The organizati
 pipeline keeps normal CDK synthesis and its org-infra toolkit.
 Identity-disabled fresh installs make no identity calls; disabling managed identity
 deletes/waits only assignment stacks and retains reusable groups/sets. OrganizationAdmin is the
-management-owned permission set; delegated org-infra consumes the owned ARNs.
+management-owned permission set. Management executes all its assignments, including
+those targeting org-infra, source, optional DNS and project accounts. Identity
+Center does not allow a delegated administrator to manage permission sets already
+provisioned in management. Routing follows the permission set's management context,
+not the target account: delegated org-infra owns the groups, delegated-only sets
+and their assignments; shared-set assignments belong to management's
+`OrgForgeAccessAssignmentsStack`.
 Assignment tuple identities stay stable when declarations are reordered.
 
 Optional `identity.permissions.diagnostics.enabled` derives an additional `OrgForgeDiagnostics`
 group and permission set without changing the legacy three-group/six-set config
 contract. Management owns the single custom-policy set (`PT1H`); delegated
-org-infra owns its group and consumes the owned ARN for member assignments.
-The management assignment is a second wave after native group output discovery.
-The default remains off, so existing installations add no diagnostics resources
-until explicitly enabled through their normal pipeline. Disabling removes
+org-infra owns its group, but management executes diagnostics assignments for
+**every** eligible target account. Management assignments are a second wave after
+native group output discovery. The default remains off; enablement uses the
+normal organization pipeline. Disabling removes
 assignments but preserves the set/group and last policy; re-enable refreshes policy
 before restoring assignments. Group memberships are never changed by F[ORG]E.
 

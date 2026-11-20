@@ -120,12 +120,15 @@ over 10,240 bytes before deployment. The three standard build jobs fit even with
 maximum-length CodeBuild physical names. Extra groups or unusually long custom
 names may exceed the quota; the builder never broadens access to make them fit.
 
-The existing management execution role already grants permission-set
-create/read/update/inline-policy/provision operations, account-assignment lifecycle
-operations and reserved `AWSReservedSSO_*` IAM role provisioning. Delegated groups
-use the existing member administration path. This feature adds no provider IAM
-permissions, keys, pipeline credentials or manual IAM migration. The dedicated
-set remains management-owned and is reused by member assignments.
+The management execution role grants permission-set create/read/update/inline-policy/
+provision operations and account-assignment lifecycle operations for management
+and member targets. Its assignment action allowlist covers SSO `account/*`
+resources because management-provisioned sets must be assigned from management,
+even when the target is a member. Reserved `AWSReservedSSO_*` IAM role provisioning
+and CloudFormation permissions remain management-account scoped. Delegated groups
+use the member administration path; diagnostics assignments for every account
+use the management-owned set and management execution path. No additional keys,
+pipeline credentials or delegated permission-set copies are created.
 
 Local policy-evaluation fixtures cover representative allowed and denied cases,
 not the complete AWS authorization engine. Provisioned stack structure alone does

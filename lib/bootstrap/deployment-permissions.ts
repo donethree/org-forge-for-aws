@@ -51,8 +51,11 @@ export function managementPermissionStatements(input: { partition: string; accou
     grant(['assignment-stack-delete'], [`${stack}/${MGMT_ASSIGNMENTS_STACK}/*`]),
     grant(['identity-discovery'], ['*']),
     grant(['permission-set-create', 'permission-set-read', 'permission-set-update', 'permission-set-delete'], instanceAndSets),
-    grant(['assignment-create', 'assignment-read', 'assignment-delete'], [...instanceAndSets, `arn:${partition}:sso:::account/${accountId}`]),
-    // Owned OrganizationAdmin is also consumed by member assignments. Provider
+    // Sets provisioned in management require management execution for ALL
+    // assignments, including member targets. This broadens only SSO account
+    // resources; cross-account IAM/CloudFormation authority is unchanged.
+    grant(['assignment-create', 'assignment-read', 'assignment-delete'], [...instanceAndSets, `arn:${partition}:sso:::account/*`]),
+    // Owned OrganizationAdmin is also provisioned in member accounts. Provider
     // updates reprovision ALL_PROVISIONED_ACCOUNTS, not just management.
     grant(['permission-set-provision'], [...instanceAndSets, `arn:${partition}:sso:::account/*`]),
     grant(['management-role-provision'], reservedRoles),

@@ -56,27 +56,27 @@ test('release approvers receive distinct source application and org-infra organi
   ]);
 });
 
-test('org admins hold OrganizationAdmin on every enabled project env account', () => {
-  const { member } = resolveAccessAssignments({ config: configWithSandbox(), generated: generated() });
-  const admin = member.filter((a) => a.group === 'OrgAdmins' && a.permissionSet === 'OrganizationAdmin');
+test('management executes OrganizationAdmin assignments for every enabled account, not only management', () => {
+  const { member, management } = resolveAccessAssignments({ config: configWithSandbox(), generated: generated() });
+  const admin = management.filter((a) => a.group === 'OrgAdmins' && a.permissionSet === 'OrganizationAdmin');
   const ids = admin.map((a) => a.accountId).sort();
-  expect(ids).toEqual(['222222222222', '333333333333', '444444444444', '666666666666', '777777777777', '888888888888']);
+  expect(ids).toEqual(['111111111111', '222222222222', '333333333333', '444444444444', '666666666666', '777777777777', '888888888888']);
+  expect(member.some((a) => a.permissionSet === 'OrganizationAdmin')).toBe(false);
 });
 
-test('management list holds OrganizationAdmin only', () => {
+test('without diagnostics the management executor handles only OrganizationAdmin', () => {
   const { management } = resolveAccessAssignments({ config, generated: generated() });
   expect(management.length).toBeGreaterThan(0);
   for (const a of management) {
     expect(a.permissionSet).toBe('OrganizationAdmin');
-    expect(a.accountId).toBe('111111111111');
   }
 });
 
 test('disabled envs produce no assignments', () => {
   const cfg = JSON.parse(JSON.stringify(example));
   cfg.projects[0].environments.beta.enabled = false;
-  const { member } = resolveAccessAssignments({ config: validateOrganizationConfig(cfg), generated: generated() });
-  expect(member.filter((a) => a.accountId === '666666666666')).toEqual([]);
+  const { member, management } = resolveAccessAssignments({ config: validateOrganizationConfig(cfg), generated: generated() });
+  expect([...member, ...management].filter((a) => a.accountId === '666666666666')).toEqual([]);
 });
 
 test('unknown group in permission mapping fails', () => {
@@ -96,6 +96,8 @@ test('diagnostics independently covers management, foundation and every enabled 
   expect(diagnostics.map((a) => a.accountId).sort()).toEqual(['111111111111', '222222222222', '333333333333',
     '444444444444', '666666666666', '777777777777', '888888888888', '999999999999']);
   expect(diagnostics.every((a) => a.permissionSet === 'OrgForgeDiagnostics')).toBe(true);
+  expect(result.member.some((a) => ['OrganizationAdmin', 'OrgForgeDiagnostics'].includes(a.permissionSet))).toBe(false);
+  expect(result.management.filter((a) => a.group === 'OrgForgeDiagnostics')).toEqual(diagnostics);
   config.identity.permissions.diagnostics = { enabled: false };
   const legacy = resolveAccessAssignments({ config, generated: live });
   expect(result.member.filter((a) => a.group !== 'OrgForgeDiagnostics')).toEqual(legacy.member);
@@ -111,5 +113,6 @@ test('diagnostics excludes disabled, pending and nonactive native projection acc
   live.accountIds.projects!.example['dev-alice'] = '';
   live.accountIds.source = live.accountIds.orgInfra;
   const result = resolveAccessAssignments({ config, generated: live });
-  expect(result.member.filter((a) => a.group === 'OrgForgeDiagnostics').map((a) => a.accountId)).toEqual(['222222222222']);
+  expect(result.member.some((a) => a.group === 'OrgForgeDiagnostics')).toBe(false);
+  expect(result.management.filter((a) => a.group === 'OrgForgeDiagnostics').map((a) => a.accountId)).toEqual(['111111111111', '222222222222']);
 });

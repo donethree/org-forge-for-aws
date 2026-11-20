@@ -50,7 +50,7 @@ test('actual execution role covers published PermissionSet and Assignment provid
   }
   for (const action of ['sso:CreateAccountAssignment', 'sso:DeleteAccountAssignment', 'sso:ListAccountAssignments']) {
     expect(allows(policy, action, `arn:aws:sso:::account/${ACCOUNT}`)).toBe(true);
-    expect(allows(policy, action, 'arn:aws:sso:::account/999999999999')).toBe(false);
+    expect(allows(policy, action, 'arn:aws:sso:::account/999999999999')).toBe(true);
   }
 });
 
