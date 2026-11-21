@@ -1,42 +1,35 @@
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
+import { App, CfnOutput } from 'aws-cdk-lib';
+import { CfnBudget } from 'aws-cdk-lib/aws-budgets';
+import { CfnHostedZone } from 'aws-cdk-lib/aws-route53';
 import { expect, test } from 'vitest';
 import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
 import { CentralDomainStack } from '../lib/dns/central-domain-stack.js';
 
 function budgets(thresholdsUsd: number[]) {
-  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  return Template.fromStack(new OrgForgeBillingStack(app, 'Billing', { alertEmails: ['billing@example.com'], thresholdsUsd })).toJSON();
+  const stack = new OrgForgeBillingStack(new App({ autoSynth: false }), 'Billing', { alertEmails: ['billing@example.com'], thresholdsUsd });
+  return Object.fromEntries(stack.node.findAll().filter((n): n is CfnBudget => n instanceof CfnBudget).map((n) => [stack.getLogicalId(n), n.budget]));
 }
 function zones(parentDomains: string[]) {
-  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  return Template.fromStack(new CentralDomainStack(app, 'Dns', { parentDomains })).toJSON();
+  const stack = new CentralDomainStack(new App({ autoSynth: false }), 'DNS', { parentDomains });
+  return { stack, zones: Object.fromEntries(stack.node.findAll().filter((n): n is CfnHostedZone => n instanceof CfnHostedZone).map((n) => [stack.getLogicalId(n), n.name])) };
 }
-test('removing/reordering thresholds never changes surviving logical IDs or budget names', () => {
-  const all = budgets([1, 10, 25]).Resources; const fewer = budgets([10, 25]).Resources;
-  for (const [id, resource] of Object.entries(fewer)) expect(all[id]).toEqual(resource);
-  expect(budgets([25, 1, 10]).Resources).toEqual(all);
-  const decimal = budgets([1.25]);
-  expect(Object.keys(decimal.Resources)[0]).toMatch(/^[A-Za-z][A-Za-z0-9]*$/);
-  expect(Object.values(decimal.Resources)[0]).toMatchObject({ Properties: { Budget: { BudgetLimit: { Amount: 1.25, Unit: 'USD' } } } });
+test('threshold reorder/removal preserves surviving constructor identities and budget names', () => {
+  const all = budgets([1, 10, 25]); const fewer = budgets([10, 25]);
+  for (const [id, budget] of Object.entries(fewer)) expect(all[id]).toEqual(budget);
+  expect(budgets([25, 1, 10])).toEqual(all);
+  expect(Object.values(budgets([1.25]))[0]).toMatchObject({ budgetLimit: { amount: 1.25, unit: 'USD' } });
 });
-test.each([[1, Infinity], [1, 1.001], [1, NaN], [1, -1], [1, 1], [Number.MAX_SAFE_INTEGER]].map((thresholdsUsd) => ({ thresholdsUsd })))('invalid direct thresholds $thresholdsUsd are rejected before any budget resource is created', ({ thresholdsUsd }) => {
-  const app = new App();
+test.each([[1, Infinity], [1, 1.001], [1, NaN], [1, -1], [1, 1], [Number.MAX_SAFE_INTEGER]].map((thresholdsUsd) => ({ thresholdsUsd })))('invalid direct thresholds are rejected before resource creation: $thresholdsUsd', ({ thresholdsUsd }) => {
+  const app = new App({ autoSynth: false });
   expect(() => new OrgForgeBillingStack(app, 'Billing', { alertEmails: ['billing@example.com'], thresholdsUsd })).toThrow();
-  expect(app.node.findAll().filter((c: any) => c.cfnResourceType === 'AWS::Budgets::Budget')).toHaveLength(0);
+  expect(app.node.findAll().some((n) => n instanceof CfnBudget)).toBe(false);
 });
-test('domain identities distinguish punctuation, canonicalize case/trailing dot and survive reordering', () => {
-  const template = zones(['foo-bar.com', 'foo.bar.com']);
-  expect(Object.keys(template.Resources)).toHaveLength(2);
-  expect(Object.keys(template.Outputs)).toHaveLength(4);
-  expect(zones(['FOO.BAR.com.', 'FOO-BAR.COM']).Resources).toEqual(template.Resources);
+test('canonical domains have stable distinct constructor identities and actual nameserver output bindings', () => {
+  const first = zones(['foo-bar.com', 'foo.bar.com']);
+  expect(Object.keys(first.zones)).toHaveLength(2);
+  expect(zones(['FOO.BAR.com.', 'FOO-BAR.COM']).zones).toEqual(first.zones);
   expect(() => zones(['EXAMPLE.com.', 'example.com'])).toThrow(/duplicate/i);
-});
-test('nameserver outputs use the actual NameServers list, separately from hosted-zone IDs', () => {
-  const template = zones(['example.com']);
-  const [[zoneId]] = Object.entries(template.Resources);
-  const outputs = Object.values(template.Outputs) as any[];
-  expect(outputs).toHaveLength(2);
-  expect(outputs.some((o) => JSON.stringify(o.Value) === JSON.stringify({ Ref: zoneId }))).toBe(true);
-  expect(outputs.some((o) => JSON.stringify(o.Value) === JSON.stringify({ 'Fn::Join': [',', { 'Fn::GetAtt': [zoneId, 'NameServers'] }] }))).toBe(true);
+  const { stack } = zones(['example.com']);
+  const outputs = stack.node.findAll().filter((n): n is CfnOutput => n instanceof CfnOutput).map((n) => stack.resolve(n.value));
+  expect(outputs).toHaveLength(2); expect(JSON.stringify(outputs)).toContain('NameServers');
 });

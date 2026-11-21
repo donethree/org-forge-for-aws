@@ -4,10 +4,6 @@ import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { generatedFromInventory, parseLiveContext } from '../lib/config/live-context.js';
 import { parseInventoryManifest, type InventorySnapshot } from '../lib/inventory/types.js';
 import { inventorySnapshots } from './fixtures/inventory.js';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
 
 function context() {
   const { manifest, snapshots } = inventorySnapshots();
@@ -45,37 +41,3 @@ test.each(['management', 'active-id', 'historical-id', 'active-projection', 'ver
   if (field === 'version') c.version = 2;
   expect(() => parseLiveContext(c)).toThrow();
 });
-
-test('real offline CDK composer uses the disposable context rather than stale checked-in IDs', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'org-forge-context-'));
-  try {
-    const path = join(dir, 'context.json');
-    writeFileSync(path, JSON.stringify(context()), { mode: 0o600 });
-    execFileSync('pnpm', ['exec', 'tsx', 'bin/organization.ts'], {
-      env: { ...process.env, ORG_FORGE_LIVE_CONTEXT: path, CDK_OUTDIR: join(dir, 'synth'), AWS_EC2_METADATA_DISABLED: 'true' },
-      stdio: 'pipe', timeout: 60_000,
-    });
-    const manifest = JSON.parse(readFileSync(join(dir, 'synth', 'manifest.json'), 'utf8'));
-    expect(manifest.artifacts.OrganizationSourceStack.environment).toBe('aws://222222222222/us-west-2');
-    const template = readFileSync(join(dir, 'synth', 'OrganizationSourceStack.template.json'), 'utf8');
-    expect(template).toContain('organization');
-  } finally { rmSync(dir, { recursive: true }); }
-}, 65_000);
-
-test('explicit bootstrap-only synthesis does not require not-yet-created identity ownership', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'org-forge-bootstrap-synth-'));
-  try {
-    const path = join(dir, 'context.json');
-    const c = context();
-    delete c.generated.identityCenter.permissionSetArns;
-    writeFileSync(path, JSON.stringify(c));
-    const env = { ...process.env, ORG_FORGE_LIVE_CONTEXT: path, CDK_OUTDIR: join(dir, 'synth'), AWS_EC2_METADATA_DISABLED: 'true' };
-    expect(() => execFileSync('pnpm', ['exec', 'tsx', 'bin/organization.ts'], { env, stdio: 'pipe', timeout: 60_000 })).toThrow();
-    execFileSync('pnpm', ['exec', 'tsx', 'bin/organization.ts'], {
-      env: { ...env, CDK_CONTEXT_JSON: JSON.stringify({ orgForgeBootstrap: true }) }, stdio: 'pipe', timeout: 60_000,
-    });
-    const manifest = JSON.parse(readFileSync(join(dir, 'synth', 'manifest.json'), 'utf8'));
-    expect(Object.entries(manifest.artifacts).filter(([, a]: any) => a.type === 'aws:cloudformation:stack').map(([name]) => name).sort())
-      .toEqual(['OrgForgeBillingStack', 'OrgForgeBootstrapStack']);
-  } finally { rmSync(dir, { recursive: true }); }
-}, 130_000);

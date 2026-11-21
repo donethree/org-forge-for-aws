@@ -1,5 +1,5 @@
 import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
+import { CfnRepository } from 'aws-cdk-lib/aws-codecommit';
 import { expect, test } from 'vitest';
 import { boundedName } from '../lib/config/names.js';
 import { organizationArtifactBucketName } from '../lib/infrastructure/organization-pipeline-stack.js';
@@ -27,8 +27,8 @@ test('application repository logical identities stay valid at maximum supported 
   project.key = 'p'.repeat(40);
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
   const source = new AppReposStack(app, 'Source', { projects: [project] });
-  const resources = Template.fromStack(source).findResources('AWS::CodeCommit::Repository');
-  expect(Object.keys(resources)).toHaveLength(1);
-  expect(Object.keys(resources)[0]).toMatch(/^[A-Za-z][A-Za-z0-9]{0,254}$/);
-  expect(Object.values(resources)[0].Properties.RepositoryName).toBe('payments');
+  const resources = source.node.findAll().filter((n): n is CfnRepository => n instanceof CfnRepository);
+  expect(resources).toHaveLength(1);
+  expect(source.getLogicalId(resources[0])).toMatch(/^[A-Za-z][A-Za-z0-9]{0,254}$/);
+  expect(resources[0].repositoryName).toBe('payments');
 });

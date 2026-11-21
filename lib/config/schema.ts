@@ -65,11 +65,25 @@ export const ProjectConfig = z
         !branch.startsWith('/') && !branch.endsWith('/') && !branch.endsWith('.') && branch !== '@' &&
         branch.split('/').every((part) => !!part && !part.startsWith('.') && !part.endsWith('.lock')), 'invalid delivery branch')
       .default('main') }).strict().optional(),
+    pipelineDiagnostics: z.object({ pipelines: z.array(z.object({
+      name: z.string().min(1).max(100).regex(/^[A-Za-z0-9.@_-]+$/),
+      stackName: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,127}$/),
+      region: regionSchema.optional(),
+      account: z.union([z.literal('source'), z.object({ environment: slug }).strict()]).optional(),
+    }).strict()) }).strict().optional(),
   })
   .strict().superRefine((project, ctx) => {
     const keys = (project.environments.sandbox ?? []).map((s) => s.name);
     if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', message: 'duplicate sandbox name' });
     if (project.repository === false && project.delivery?.enabled) ctx.addIssue({ code: 'custom', message: 'enabled delivery requires a repository' });
+    const pipelines = project.pipelineDiagnostics?.pipelines ?? [];
+    if (new Set(pipelines.map((p) => p.name)).size !== pipelines.length) ctx.addIssue({ code: 'custom', message: 'duplicate pipeline diagnostics name' });
+    for (const pipeline of pipelines) if (pipeline.account && pipeline.account !== 'source') {
+      const env = pipeline.account.environment;
+      const enabled = env === 'beta' ? project.environments.beta?.enabled : env === 'prod' ? project.environments.prod?.enabled
+        : project.environments.sandbox?.find((s) => s.name === env)?.enabled;
+      if (!enabled) ctx.addIssue({ code: 'custom', message: 'pipeline diagnostics environment must be enabled in this project' });
+    }
   }).transform((project) => ({ ...project, delivery: project.delivery ?? { enabled: project.repository !== false, branch: 'main' } }));
 export type ProjectConfig = z.infer<typeof ProjectConfig>;
 
@@ -135,6 +149,9 @@ export const OrganizationConfig = z
   .strict()
   .superRefine((cfg, ctx) => {
     if (cfg.identity.permissions.diagnostics.enabled && !cfg.identity.enabled) ctx.addIssue({ code: 'custom', message: 'diagnostics requires identity.enabled' });
+    if (!cfg.identity.permissions.diagnostics.enabled && cfg.projects.some((p) => p.pipelineDiagnostics?.pipelines.length)) {
+      ctx.addIssue({ code: 'custom', message: 'project pipeline registrations require diagnostics enabled' });
+    }
     if (cfg.identity.groups.includes(DIAGNOSTICS_GROUP) || DIAGNOSTICS_PERMISSION_SET in cfg.identity.permissionSets) {
       ctx.addIssue({ code: 'custom', message: 'OrgForgeDiagnostics names are reserved; use identity.permissions.diagnostics.enabled instead' });
     }

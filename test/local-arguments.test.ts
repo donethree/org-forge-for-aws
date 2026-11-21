@@ -1,0 +1,25 @@
+import { expect, test } from 'vitest';
+import { parseProfileArgs, parsePipelineArgs } from '../bin/support/arguments.js';
+
+test('setup uses conventional profiles without accepting profile-name arguments', () => {
+  expect(parseProfileArgs(['setup', '--org'])).toMatchObject({ command: 'setup', scope: { org: true }, dryRun: false });
+  expect(parseProfileArgs(['--', 'setup', '--project', 'payments', '--dry-run'])).toMatchObject({ scope: { project: 'payments' }, dryRun: true });
+  expect(() => parseProfileArgs(['setup', '--org', '--profile', 'management'])).toThrow(/unsupported/i);
+});
+test.each([
+  ['setup'], ['setup', '--org', '--project', 'payments'], ['setup', '--org', '--org'], ['setup', '--project', '../other'],
+  ['setup', '--project'], ['setup', '--org', '--unknown'],
+])('ambiguous setup arguments are rejected: %j', (...args) => expect(() => parseProfileArgs(args)).toThrow());
+test('pipeline defaults and exact execution/action options require no profile', () => {
+  expect(parsePipelineArgs(['logs', '--org'])).toMatchObject({ command: 'logs', scope: { org: true }, limit: 200 });
+  expect(parsePipelineArgs(['status', '--project', 'payments', '--pipeline', 'Application', '--execution', '12345678-1234-1234-1234-123456789abc']))
+    .toMatchObject({ pipeline: 'Application', scope: { project: 'payments' } });
+});
+test.each([
+  ['logs', '--project', 'payments'], ['logs', '--org', '--limit', '0'], ['logs', '--org', '--limit', '20001'],
+  ['status', '--org', '--action', 'Build'], ['logs', '--org', '--profile', 'admin'], ['logs', '--org', '--execution', 'bad'],
+])('unsafe pipeline arguments are rejected: %j', (...args) => expect(() => parsePipelineArgs(args)).toThrow());
+test('help is parsed without scope/authentication', () => {
+  expect(parseProfileArgs(['--help']).help).toBe(true);
+  expect(parsePipelineArgs(['logs', '--help']).help).toBe(true);
+});

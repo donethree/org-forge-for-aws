@@ -1,5 +1,5 @@
 import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
+import { CfnRepository } from 'aws-cdk-lib/aws-codecommit';
 import { expect, test } from 'vitest';
 import starter from '../config/organization.config.example.js';
 import synthetic from './fixtures/config.js';
@@ -47,9 +47,9 @@ test('application repositories precede account readiness without generating pipe
   expect(targets.filter((t) => t.purpose === 'pipeline').map((t) => t.stackName)).toEqual(['OrganizationPipelineStack']);
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
   const stacks = composeMemberStacks(app, { config, generated: context.generated, targets, context });
-  const repos = Template.fromStack(stacks.find((s) => s.stackName === 'AppReposStack')!);
-  expect(Object.values(repos.findResources('AWS::CodeCommit::Repository')).map((r: any) => r.Properties.RepositoryName).sort()).toEqual(['analytics', 'payments']);
-  for (const type of ['AWS::IAM::Role', 'AWS::Events::Rule', 'AWS::CodePipeline::Pipeline', 'AWS::ECR::Repository']) repos.resourceCountIs(type, 0);
+  const repos = stacks.find((s) => s.stackName === 'AppReposStack')!;
+  expect(repos.node.findAll().filter((n): n is CfnRepository => n instanceof CfnRepository).map((r) => r.repositoryName).sort()).toEqual(['analytics', 'payments']);
+  expect(repos.node.findAll().some((n: any) => ['AWS::IAM::Role', 'AWS::Events::Rule', 'AWS::CodePipeline::Pipeline', 'AWS::ECR::Repository'].includes(n.cfnResourceType))).toBe(false);
 });
 
 test('sanitized archives need no application declaration to import the starter', () => {

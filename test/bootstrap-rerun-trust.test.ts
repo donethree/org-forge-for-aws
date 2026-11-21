@@ -1,10 +1,8 @@
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
-import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
+import { rootTemplate } from './fixtures/rendering.js';
 import { ensureManagementStack, ensureDeploymentTrust, buildDeploymentTrustTemplate, preserveDeploymentTrust } from '../lib/bootstrap/ensure-management-stack.js';
 import { initialManifest, manifestTemplate } from '../lib/inventory/manifest.js';
 import type { CfnTemplate } from '../lib/inventory/types.js';
@@ -22,9 +20,7 @@ function role(template: CfnTemplate) {
   return Object.values(template.Resources).find((r) => r.Type === 'AWS::IAM::Role' && r.Properties?.RoleName === 'OrgForgeDeploymentRole')!;
 }
 function fixture() {
-  const stack = new OrgForgeBootstrapStack(new App(), 'OrgForgeBootstrapStack', { config, rootId: 'r-example' });
-  const raw = Template.fromStack(stack).toJSON();
-  const fresh: CfnTemplate = { ...raw, Resources: raw.Resources };
+  const fresh = rootTemplate();
   const manifest = initialManifest(inventoryFixture().installation, fresh);
   manifest.accounts['foundation/org-infra'].accountId = '222222222222';
   manifest.accounts['foundation/source'].accountId = '333333333333';

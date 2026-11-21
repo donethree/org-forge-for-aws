@@ -1,5 +1,5 @@
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
+import { App, Stack } from 'aws-cdk-lib';
+import { CfnPermissionSet, CfnAssignment } from 'aws-cdk-lib/aws-sso';
 import { expect, test } from 'vitest';
 import { developerRepositoryStatements, permissionSetInlinePolicy } from '../lib/project-delivery/repository-permissions.js';
 import { composeDelegatedAccess } from '../lib/access/composition.js';
@@ -61,14 +61,14 @@ test('generated permission-set capacity is checked before emitting an oversized 
 test('real delegated permission sets use generated inline developer/approval policies, with distinct source and org-infra approver assignments', () => {
   const f = deliveryFixture(); f.config.identity.enabled = true;
   const access = composeDelegatedAccess(new App(), { config: f.config, generated: f.context.generated })!;
-  const sets = Object.values(Template.fromStack(access.resources).findResources('AWS::SSO::PermissionSet')) as any[];
-  const developer = sets.find((s) => s.Properties.Name === 'CodeCommitDeveloper').Properties;
-  expect(developer.ManagedPolicies ?? []).toEqual([]);
-  expect(policyDecision(developer.InlinePolicy.Statement, 'codecommit:GitPush', repo, { 'codecommit:References': ['refs/heads/main'] })).toBe('deny');
-  expect(sets.some((s) => s.Properties.Name === 'OrganizationAdmin')).toBe(false);
+  const sets = access.resources.node.findAll().filter((n): n is CfnPermissionSet => n instanceof CfnPermissionSet);
+  const developer = sets.find((s) => s.name === 'CodeCommitDeveloper')!;
+  expect(developer.managedPolicies ?? []).toEqual([]);
+  expect(policyDecision((access.resources.resolve(developer.inlinePolicy) as any).Statement, 'codecommit:GitPush', repo, { 'codecommit:References': ['refs/heads/main'] })).toBe('deny');
+  expect(sets.some((s) => s.name === 'OrganizationAdmin')).toBe(false);
   const assignments = resolveAccessAssignments({ config: f.config, generated: f.context.generated }).member;
   expect(assignments.filter((a) => a.group === 'ReleaseApprovers').map((a) => a.accountId).sort()).toEqual(['222222222222', '333333333333']);
-  const approver = sets.find((s) => s.Properties.Name === 'ReleaseApprover').Properties.InlinePolicy.Statement;
+  const approver = (access.resources.resolve(sets.find((s) => s.name === 'ReleaseApprover')!.inlinePolicy) as any).Statement;
   expect(policyDecision(approver, 'codepipeline:PutApprovalResult', 'arn:aws:codepipeline:us-west-2:222222222222:OrgForgeOrganizationPipeline/Foundation/ApproveFoundation')).toBe('allow');
   expect(policyDecision(approver, 'codepipeline:PutApprovalResult', 'arn:aws:codepipeline:us-west-2:333333333333:ForeignPipeline/Release/Approve')).toBe('deny');
 });
@@ -80,7 +80,10 @@ test('disabled identity does not resolve any identity projection while project r
   f.config.projects.push({ key: 'analytics', repository: 'analytics', delivery: { enabled: true, branch: 'main' }, environments: {
     beta: { enabled: true, accountName: 'analytics-beta', email: 'aws+analytics-beta@example.com' } } });
   f.context.generated.accountIds.projects!.analytics = { beta: '999999999999' };
-  const assignments = () => Template.fromStack(composeDelegatedAccess(new App(), { config: f.config, generated: f.context.generated })!.assignments).findResources('AWS::SSO::Assignment');
+  const assignments = () => {
+    const stack = composeDelegatedAccess(new App({ autoSynth: false }), { config: f.config, generated: f.context.generated })!.assignments;
+    return Object.fromEntries(stack.node.findAll().filter((n): n is CfnAssignment => n instanceof CfnAssignment).map((n) => [Stack.of(n).getLogicalId(n), { permissionSetArn: n.permissionSetArn, principalId: n.principalId, targetId: n.targetId }]));
+  };
   const before = assignments(); f.config.projects.reverse();
   expect(assignments()).toEqual(before);
 });

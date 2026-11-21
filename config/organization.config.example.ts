@@ -31,6 +31,10 @@ const config = {
   dns: { parentDomains: ['example.com'] },
   security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', extraScps: [] },
   billing: { alertEmails: ['aws-billing@example.com'] },
+  // A project may optionally register an already-installed pipeline:
+  // pipelineDiagnostics: { pipelines: [{ name: 'actual-pipeline-name', stackName: 'ActualPipelineStack' }] }
+  // Add this inside that project's entry, with diagnostics enabled. Account IDs
+  // and exact build log groups are discovered by the organization pipeline.
   projects: [],
 } satisfies OrganizationConfigInput;
 

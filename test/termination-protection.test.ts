@@ -1,11 +1,9 @@
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { ensureManagementStack, ensureDeploymentTrust } from '../lib/bootstrap/ensure-management-stack.js';
-import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
+import { rootTemplate } from './fixtures/rendering.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { initialManifest, manifestTemplate } from '../lib/inventory/manifest.js';
 import type { CfnTemplate } from '../lib/inventory/types.js';
@@ -16,8 +14,7 @@ const name = 'OrgForgeBootstrapStack';
 const config = validateOrganizationConfig(synthetic);
 function fixture(mode: 'create' | 'update' | 'no-changes', effect: 'enabled' | 'denied' | 'no-effect' = 'enabled') {
   const dir = mkdtempSync(join(tmpdir(), 'org-forge-protection-'));
-  const raw = Template.fromStack(new OrgForgeBootstrapStack(new App(), name, { config, rootId: 'r-example' })).toJSON();
-  const fresh = { ...raw, Resources: raw.Resources } as CfnTemplate;
+  const fresh = rootTemplate();
   const manifest = initialManifest(inventoryFixture().installation, fresh);
   manifest.accounts['foundation/org-infra'].accountId = '222222222222';
   manifest.accounts['foundation/source'].accountId = '333333333333';

@@ -1,9 +1,8 @@
-import { App } from 'aws-cdk-lib';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
-import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
+import { rootTemplate as bootstrapTemplate } from './fixtures/rendering.js';
 import {
   buildDeploymentTrustTemplate,
   describeStackOrNull,
@@ -166,10 +165,8 @@ test('buildDeploymentTrustTemplate replaces the root principal with the exact ro
   expect(JSON.stringify(statement)).not.toContain('111111111111:root');
 });
 
-test('buildDeploymentTrustTemplate finds the role by RoleName in real synthesized output', () => {
-  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  new OrgForgeBootstrapStack(app, 'T', { config: exampleConfig, rootId: 'r-ab12' });
-  const template = app.synth().getStackArtifact('T').template as CfnTemplate;
+test('buildDeploymentTrustTemplate finds the role by RoleName independently of its native logical ID', () => {
+  const template = bootstrapTemplate();
   const manifest = initialManifest(inventoryFixture().installation, template);
   manifest.accounts['foundation/org-infra'].accountId = '222222222222';
   const templateJson = JSON.stringify(manifestTemplate(template, manifest));

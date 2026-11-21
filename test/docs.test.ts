@@ -41,7 +41,7 @@ test('walkthrough retains setup, approval, verification and optional project del
     'ParentZoneNameservers',
     'AuthorBridge', 'SourceDeploy', 'OrgForgeSourceDeploymentRoleArn',
     'identity.permissions.diagnostics', 'OrgForgeDiagnostics',
-    '--trust <source-account-id>', '--profile project-source-deploy',
+    '--trust <source-account-id>', '--profile "${PROJECT_KEY}-source-deploy"',
     'GIT_ACCESS.md#organization-repository', 'GIT_ACCESS.md#project-repositories']) {
     expect(guide, `walkthrough covers ${required}`).toContain(required);
   }
@@ -63,11 +63,11 @@ test('Git Access owns organization and project Git workflows and pipeline approv
   const project = git.slice(projectStart);
   for (const required of ['--profile org-infra-admin', 'credential.helper=', 'credential.UseHttpPath=true',
     'HEAD:refs/heads/main', '--no-rebase', 'OrgForgeOrganizationPipeline', 'ApproveFoundation',
-    'Reconcile', 'get-pipeline-execution', 'list-pipeline-executions',
+    'Reconcile', 'pnpm pipeline status --org', 'pnpm pipeline logs --org',
     'config/organization.generated.ts', 'ACCOUNT_ACCESS.md#org-infra-admin']) expect(org, required).toContain(required);
-  for (const required of ['--profile project-source-author', 'git switch -c',
+  for (const required of ['--profile "$PROJECT_AUTHOR_PROFILE"', 'git switch -c',
     'HEAD:refs/heads/', 'credential.UseHttpPath=true', 'pull request', 'delivery.branch',
-    'get-pipeline-state', 'get-pipeline-execution', 'PROJECT_PIPELINE_PROFILE',
+    'pnpm pipeline status --project', 'pnpm pipeline logs --project', 'pipelineDiagnostics',
     'ACCOUNT_ACCESS.md#source-access-profiles']) expect(project, required).toContain(required);
   for (const file of ['docs/ACCOUNT_ACCESS.md', 'docs/GETTING_STARTED.md']) expect(doc(file), file).toContain('GIT_ACCESS.md#');
   expect(guide).not.toContain('credential.helper=');
@@ -123,16 +123,13 @@ test('CLI setup is canonical in Account Access and separates foundation from pro
   const foundation = access.slice(foundationStart, projectStart);
   const project = access.slice(projectStart, access.indexOf('## Troubleshooting', projectStart));
   for (const required of ['PREREQUISITE.md#5-create-the-management-profile',
-    'OrgInfraAccountId', 'SourceAccountId', '--profile org-infra-admin', '--profile source-admin',
-    'aws configure sso --profile management-debug', 'aws configure sso --profile org-infra-debug',
-    'aws configure sso --profile source-debug', 'org-forge-debug', 'sso:account:access',
-    'AWSReservedSSO_OrgForgeDiagnostics_', 'get-caller-identity', 'get-pipeline-state',
+    'pnpm profiles setup --org', 'management-debug', 'org-infra-debug', 'source-debug',
+    'org-forge-debug', 'sso:account:access',
+    'AWSReservedSSO_OrgForgeDiagnostics_', 'org-infra-admin', 'source-admin',
     'OrgForgeOrganizationPipeline', 'dns-debug']) expect(foundation, required).toContain(required);
   expect(foundation).not.toContain('[profile app-beta-debug]');
-  for (const required of ['beta-admin', '[profile app-beta-debug]', '[profile app-prod-debug]',
-    '[profile app-dev-alice-debug]', 'sso_session = org-forge-debug',
-    'OrgForgeSourceDeploymentRoleArn', '[profile project-bridge]',
-    '[profile project-source-author]', '[profile project-source-deploy]']) expect(project, required).toContain(required);
+  for (const required of ['pnpm profiles setup --project', '<key>-<env>-admin', '<key>-<env>-debug',
+    'OrgForgeSourceDeploymentRoleArn', '<key>-<env>-bridge', '<key>-source-author', '<key>-source-deploy']) expect(project, required).toContain(required);
   expect(guide).not.toMatch(/\[profile |\[sso-session |aws configure (?:sso|set)\b/);
   for (const anchor of ['configure-member-cli-profiles', 'org-infra-admin', 'source-admin',
     'diagnostics-profiles-read-only', 'source-access-profiles']) expect(headingAnchors(guide).has(anchor), anchor).toBe(true);

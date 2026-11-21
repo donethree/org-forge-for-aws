@@ -90,6 +90,15 @@ test('unproven log scope stops before any topology/assignment mutation', async (
   expect(f.writes).toEqual([]);
 });
 
+test('registered project log discovery failure stops before any topology or assignment writes', async () => {
+  const f = diagnosticsPhase2Fixture(); f.config.identity.permissions.diagnostics.enabled = true;
+  f.config.projects[0].pipelineDiagnostics = { pipelines: [{ name: 'PaymentsDelivery', stackName: 'PaymentsPipeline' }] };
+  await expect(run(f)).rejects.toThrow(/discovery.*wired/i);
+  f.deps.projectPipelineLogs = async () => { throw new Error('project logs unproven'); };
+  await expect(run(f)).rejects.toThrow('project logs unproven');
+  expect(f.writes).toEqual([]);
+});
+
 test.each(['OrgForgeAccessStack', 'OrgForgeAccessMemberAssignmentsStack', 'OrgForgeAccessAssignmentsStack', 'readiness'])('retry after interruption at %s does not duplicate identities', async (at) => {
   const f = diagnosticsPhase2Fixture(); f.config.identity.permissions.diagnostics.enabled = true;
   const deploy = f.deps.deployment.deployTarget; const verify = f.deps.verifyOrg; let interrupted = false;

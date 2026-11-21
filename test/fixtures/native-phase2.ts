@@ -1,17 +1,13 @@
 import { createHash } from 'node:crypto';
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
 import { loadInventory } from '../../lib/inventory/read-inventory.js';
 import { manifestTemplate } from '../../lib/inventory/manifest.js';
 import type { CfnTemplate, InventoryManifest, InventorySnapshot, OwnedStackSnapshot } from '../../lib/inventory/types.js';
 import type { DeploymentTarget } from '../../lib/pipeline/deployment-manifest.js';
-import { OrgForgeBillingStack } from '../../lib/management/org-forge-billing-stack.js';
-import { OrgForgePoliciesStack } from '../../lib/management/org-forge-policies-stack.js';
 import { nativeContext } from './native-context.js';
 import { verifyDeployment } from '../../lib/pipeline/readiness.js';
 import type { DeploymentManifest } from '../../lib/pipeline/deployment-manifest.js';
 import { desiredMemberTargets } from '../../lib/pipeline/deployment-manifest.js';
-import { synthesizeMemberTemplates } from '../../lib/pipeline/member-composition.js';
+import { memberTemplates } from './rendering.js';
 
 export function nativePhase2Fixture(identity = false, controlPlaneInstalled = true) {
   const f = nativeContext(identity); const installation = f.context.inventory.manifest.installation;
@@ -47,7 +43,7 @@ export function nativePhase2Fixture(identity = false, controlPlaneInstalled = tr
   // from an account-only cloud missing the very pipeline that invokes it.
   const controlTargets = controlPlaneInstalled ? desiredMemberTargets({ config: f.config, generated: f.context.generated })
     .filter((t) => ['OrganizationSourceStack', 'OrganizationPipelineStack'].includes(t.stackName)) : [];
-  const controlTemplates = synthesizeMemberTemplates({ config: f.config, context: f.context,
+  const controlTemplates = memberTemplates({ config: f.config, context: f.context,
     manifest: { installationId: installation.installationId, identityWork: 'none', targets: controlTargets } });
   for (const t of controlTargets) installNative(t, controlTemplates[t.key]);
   root().template = manifestTemplate(root().template, { ...f.context.inventory.manifest, targets: controlTargets,
@@ -82,9 +78,9 @@ export function nativePhase2Fixture(identity = false, controlPlaneInstalled = tr
     async verifyOrg(manifest: DeploymentManifest) { writes.push('verify'); return verifyDeployment({ readStack: readTarget,
       async inspectControlPlane(input) { return input.targets.filter((t) => t.kind === 'member' && t.action !== 'delete').map((t) => ({ key: t.key, ok: true, detail: 'read-only SDK boundary fixture' })); } }, manifest); },
   };
-  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  const billing = new OrgForgeBillingStack(app, 'OrgForgeBillingStack', { alertEmails: f.config.billing.alertEmails, thresholdsUsd: f.config.billing.monthlyThresholdsUsd });
-  const policies = new OrgForgePoliciesStack(app, 'OrgForgePoliciesStack', { rootId: 'r-example', baselineStrategy: 'create' });
-  const extraManagementStacks = [billing, policies].map((s) => ({ stackName: s.stackName, templateBody: JSON.stringify(Template.fromStack(s).toJSON()) }));
+  const extraManagementStacks = [
+    { stackName: 'OrgForgeBillingStack', templateBody: JSON.stringify({ Resources: { Budget: { Type: 'AWS::Budgets::Budget', Properties: { Budget: { BudgetName: 'fixture-monthly', BudgetLimit: { Amount: 1, Unit: 'USD' }, BudgetType: 'COST', TimeUnit: 'MONTHLY' } } } } }) },
+    { stackName: 'OrgForgePoliciesStack', templateBody: JSON.stringify({ Resources: { BaselineLeaveClose: { Type: 'AWS::Organizations::Policy', Properties: { Name: 'OrgForgeBaselineLeaveClose', Type: 'SERVICE_CONTROL_POLICY', TargetIds: ['r-example'], Content: { Statement: [{ Effect: 'Deny', Action: ['organizations:LeaveOrganization', 'account:CloseAccount'], Resource: '*' }] } } } } }) },
+  ];
   return { ...f, deps, native, writes, states, persisted, loadNative, extraManagementStacks, root };
 }

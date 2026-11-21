@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
 import { nativeContext } from './fixtures/native-context.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
-import { discoverProjectPipelineLogs, resolveProjectPipeline } from '../lib/access/project-pipeline-logs.js';
+import { discoverProjectPipelineLogs, resolveProjectPipeline, createProjectPipelineReader } from '../lib/access/project-pipeline-logs.js';
 import type { OwnedStackSnapshot } from '../lib/inventory/types.js';
+import { discoverHelperPipeline } from '../bin/support/pipeline-discovery.js';
 
 function fixture() {
   const f = nativeContext(true);
@@ -74,4 +75,14 @@ test('normal cross-account deployments are supported but remote builds and unpro
 test.each(['UPDATE_IN_PROGRESS', 'UPDATE_ROLLBACK_COMPLETE'])('grants reject unhealthy owning stack %s', async (status) => {
   const f = fixture(); f.stack.status = status;
   await expect(discoverProjectPipelineLogs(f.location(), f.reader)).rejects.toThrow(/health|complete/i);
+  expect((await discoverHelperPipeline(f.location(), f.reader)).projects).toEqual(['PaymentsBuild']);
+});
+
+test('pipeline stack reads support actual YAML CloudFormation templates', async () => {
+  const client = { async send(command: any) {
+    if (command.constructor.name === 'DescribeStacksCommand') return { Stacks: [{ StackName: 'PaymentsPipeline', StackId: 'arn:aws:cloudformation:us-west-2:333333333333:stack/PaymentsPipeline/id', StackStatus: 'UPDATE_COMPLETE' }] };
+    if (command.constructor.name === 'GetTemplateCommand') return { TemplateBody: 'Resources:\n  Build:\n    Type: AWS::CodeBuild::Project\n' };
+    return { StackResourceSummaries: [{ LogicalResourceId: 'Build', PhysicalResourceId: 'PaymentsBuild' }] };
+  } };
+  expect((await createProjectPipelineReader({ cfn: client as never, codepipeline: {} as never, codebuild: {} as never }).readStack('PaymentsPipeline'))?.template.Resources.Build.Type).toBe('AWS::CodeBuild::Project');
 });

@@ -1,0 +1,54 @@
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline/promises';
+import { STSClient } from '@aws-sdk/client-sts';
+import { IAMClient, GetRoleCommand } from '@aws-sdk/client-iam';
+import { CloudFormationClient } from '@aws-sdk/client-cloudformation';
+import { fromTemporaryCredentials } from '@aws-sdk/credential-providers';
+import type { HelperConfig as OrganizationConfig } from './organization-model.js';
+import { createStackReader as createInventoryReader } from './stack-reader.js';
+import { namedCredentials, nativeClients, readLocalInventory, verifyCaller, type AwsCredentialIdentityProvider } from './native-discovery.js';
+import type { AwsFiles } from './config-files.js';
+import type { ProfileSetupDeps } from './profile-setup.js';
+
+export function profileRuntime(config: OrganizationConfig, files: Required<AwsFiles>): ProfileSetupDeps {
+  const providers = new Map<string, AwsCredentialIdentityProvider>();
+  const member = (accountId: string) => {
+    if (!/^\d{12}$/.test(accountId)) throw new Error('invalid native account ID');
+    if (!providers.has(accountId)) providers.set(accountId, fromTemporaryCredentials({ masterCredentials: namedCredentials('management', files),
+      // Organizations creates this documented role in new member accounts. This
+      // is only a lookup candidate: STS and GetRole below prove the actual role.
+      params: { RoleArn: `arn:aws:iam::${accountId}:role/OrganizationAccountAccessRole`, RoleSessionName: 'org-forge-profile-discovery', DurationSeconds: 3600 }, clientConfig: { region: config.homeRegion, maxAttempts: 1 } }));
+    return providers.get(accountId)!;
+  };
+  return { config, files, write: (text) => console.log(text),
+    async confirm(message) {
+      if (!process.stdin.isTTY) throw new Error('interactive confirmation required; run setup in a terminal');
+      const readline = createInterface({ input: process.stdin, output: process.stdout });
+      try { return /^(y|yes)$/i.test((await readline.question(`${message} [y/N] `)).trim()); } finally { readline.close(); }
+    },
+    async sso(args, configFile) {
+      // Never invoke a shell, export credentials or reuse ambient AWS_PROFILE.
+      const env = { ...process.env, AWS_CONFIG_FILE: configFile, AWS_SHARED_CREDENTIALS_FILE: files.credentialsFile };
+      for (const key of ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_PROFILE', 'AWS_DEFAULT_PROFILE']) delete env[key as keyof typeof env];
+      await new Promise<void>((done, reject) => {
+        const child = spawn('aws', args, { env, stdio: 'inherit', shell: false });
+        child.once('error', () => reject(new Error('AWS CLI v2 is required for interactive SSO login')));
+        child.once('exit', (code) => code === 0 ? done() : reject(new Error('SSO configuration/login did not succeed; no bulk profile changes installed')));
+      });
+    },
+    async verify(profile, selected, expected) { await verifyCaller(new STSClient({ credentials: namedCredentials(profile, selected), region: config.homeRegion }), expected); },
+    async inventory(profile, selected) { return readLocalInventory(config, nativeClients(namedCredentials(profile, selected), config.homeRegion), 'setup'); },
+    async readRole(accountId, name) {
+      const credentials = member(accountId);
+      await verifyCaller(new STSClient({ credentials, region: config.homeRegion }), { accountId, role: 'OrganizationAccountAccessRole' });
+      const role = (await new IAMClient({ credentials, region: config.homeRegion }).send(new GetRoleCommand({ RoleName: name }))).Role;
+      if (!role?.Arn || !role.RoleName) throw new Error('actual IAM role was not returned');
+      return { arn: role.Arn, name: role.RoleName };
+    },
+    async readStack(accountId, region, name) {
+      const credentials = member(accountId);
+      await verifyCaller(new STSClient({ credentials, region }), { accountId, role: 'OrganizationAccountAccessRole' });
+      return createInventoryReader(new CloudFormationClient({ credentials, region })).readStack(name);
+    },
+  };
+}

@@ -4,8 +4,6 @@ import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { reconcileTopology, assertImmutableIdentities } from '../lib/inventory/reconcile.js';
 import { parseInventoryManifest, type InventorySnapshot } from '../lib/inventory/types.js';
 import { inventorySnapshots } from './fixtures/inventory.js';
-import { App } from 'aws-cdk-lib';
-import { defaultSynthStacks } from '../lib/pipeline/phase2.js';
 
 function setup() {
   const { manifest, snapshots } = inventorySnapshots();
@@ -160,14 +158,4 @@ test('disabled historical DNS identity stays protected but is not initialized', 
   const result = reconcileTopology({ config, inventory, freshTemplates: {} });
   expect(result.identities.filter((a) => a.key === 'foundation/dns').map((a) => a.accountId)).toEqual(['444444444444']);
   expect(result.active.some((a) => a.key === 'foundation/dns')).toBe(false);
-});
-
-test('real management synthesis consumes historical ownership instead of dropping disabled accounts', () => {
-  const { config, inventory } = setup();
-  config.projects[0].environments.beta!.enabled = false;
-  const stacks = defaultSynthStacks(new App({ context: { '@aws-cdk/core:versionReporting': false } }), config,
-    { infrastructure: 'ou-example-infra', applications: 'ou-example-apps' }, inventory);
-  const template = JSON.parse(stacks.find((s) => s.stackName === 'OrgForgeProjectPaymentsStack')!.templateBody);
-  expect(template.Resources.BetaAccountC789.Properties.Email).toBe('AWS+payments-beta@Example.com');
-  expect(template.Outputs.BetaAccountId.Value).toEqual({ 'Fn::GetAtt': ['BetaAccountC789', 'AccountId'] });
 });

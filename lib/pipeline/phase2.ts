@@ -16,11 +16,13 @@ import type { ReadinessResult } from './readiness.js';
 import { verifyManifestStacks } from './verify.js';
 import { defaultSynthStacks, ownershipTemplate, type Phase2TopologyStack } from './phase2-templates.js';
 import { prepareDiagnosticsOwnership, requireDiagnosticsArn, validateDiagnosticsIdentity } from '../access/diagnostics-ownership.js';
+import type { DiagnosticsLogScope } from '../access/diagnostics-log-scope.js';
 export { defaultSynthStacks, type Phase2TopologyStack } from './phase2-templates.js';
 export { managementOwnedSets } from '../access/diagnostics-ownership.js';
 export { applyDeploymentManifest, type DeploymentApplyDeps } from './apply-deployment.js';
 
 export interface Phase2Deps {
+  projectPipelineLogs?(config: OrganizationConfig, context: LiveContext): Promise<DiagnosticsLogScope[]>;
   preflight(config: OrganizationConfig): Promise<PreflightResult>;
   loadInventory(): Promise<InventorySnapshot>;
   persistInventory(next: InventoryManifest): Promise<void>;
@@ -76,7 +78,10 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
     if (!native && initial.manifest.targetStates?.[target.key]?.state === 'owned') throw new Error('native identity group ownership is missing');
     return native;
   } });
-  const diagnostics = await prepareDiagnosticsOwnership({ config, context: initialContext, identityCenter,
+  const registered = config.projects.some((p) => p.pipelineDiagnostics?.pipelines.length);
+  if (registered && !deps.projectPipelineLogs) throw new Error('registered project pipeline log discovery is not wired');
+  const projectLogs = registered ? await deps.projectPipelineLogs!(config, initialContext) : [];
+  const diagnostics = await prepareDiagnosticsOwnership({ config, context: initialContext, identityCenter, projectLogs,
     readPipeline: async () => {
       const target = control.targets.find((t) => t.stackName === 'OrganizationPipelineStack');
       return target ? deps.deployment.readTarget(target) : null;

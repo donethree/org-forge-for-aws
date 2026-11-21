@@ -7,7 +7,7 @@ SSO profiles and disabling access, follow
 [Getting started](GETTING_STARTED.md#read-only-diagnostics).
 
 The deterministic [policy builder](../lib/access/diagnostics-policy.ts) defines
-policy version **1**. It deliberately does not use AWS `ReadOnlyAccess`. The
+policy version **2**. It deliberately does not use AWS `ReadOnlyAccess`. The
 exact action inventory below is the capability boundary, not a promise that an
 API succeeds in accounts where its service forbids the operation.
 
@@ -28,7 +28,7 @@ organization ID, management account, Identity Center instance and identity store
 | Pipeline list | `codepipeline:ListPipelines` | `*`. |
 | Pipeline metadata/status | `codepipeline:GetPipeline`, `codepipeline:GetPipelineState`, `codepipeline:GetPipelineExecution`, `codepipeline:ListPipelineExecutions`, `codepipeline:ListActionExecutions` | Local pipeline ARNs. No approvals or execution controls. |
 | Build list | `codebuild:ListProjects` | `*`. |
-| Build configuration/status | `codebuild:BatchGetProjects`, `codebuild:ListBuildsForProject`, `codebuild:BatchGetBuilds` | Local `project/*` ARNs, including BatchGetBuilds authorization; not build ARNs. |
+| Build configuration/status | `codebuild:BatchGetProjects`, `codebuild:ListBuildsForProject`, `codebuild:BatchGetBuilds`, `codebuild:BatchGetBuildBatches` | Local `project/*` ARNs, including individual/batch read authorization; not build ARNs. No build controls. |
 | EventBridge lists | `events:ListEventBuses`, `events:ListRules` | `*`; ListRules does not support resource-level scope. |
 | EventBridge wiring | `events:DescribeEventBus`, `events:DescribeRule`, `events:ListTargetsByRule`, `events:ListTagsForResource` | Local `event-bus/*` and `rule/*` ARNs, covering default and custom buses. |
 | IAM lists | `iam:ListRoles`, `iam:ListPolicies` | `*`. |
@@ -46,6 +46,7 @@ organization ID, management account, Identity Center instance and identity store
 | ECR metadata | `ecr:DescribeRepositories`, `ecr:GetRepositoryPolicy` | Local `repository/*` ARNs. No auth tokens, image layers or image retrieval. |
 | Log-group metadata | `logs:DescribeLogGroups` | `*`; metadata only, not arbitrary log contents. |
 | Organization-pipeline logs | `logs:DescribeLogStreams`, `logs:GetLogEvents` | Exact proven pipeline groups in org-infra's home region. Each group uses `arn:aws:logs:<region>:<org-infra-id>:log-group:<exact-name>:*`. |
+| Registered project pipeline build/deployment logs | `logs:DescribeLogStreams`, `logs:GetLogEvents` | Exact proven CodeBuild groups in each registered hosting account/region; current principal must belong to that account. No runtime/application group wildcard. |
 
 `GetBucketEncryption` is the CLI/API operation name; its IAM permission is
 **`s3:GetEncryptionConfiguration`**, not `s3:GetBucketEncryption`.
@@ -78,6 +79,9 @@ its variable is in the resource path after the fifth colon.
 - Local metadata similarly requires matching `aws:ResourceAccount`. A wildcard
   **Deny** on local resource ARNs protects against external resource-policy grants
   and missing owner context; no wildcard action is granted.
+- Log content reads also require `aws:ResourceAccount` to equal the current
+  principal account, with an explicit Deny for missing/mismatched ownership. A
+  project's diagnostics session cannot read another account's approved logs.
 - Identity Store group APIs require the exact target store's authorization in
   addition to the group resource. A foreign store fails the resource fence even
   with a resource-based grant. The policy does not require
@@ -98,8 +102,33 @@ F[ORG]E validates the installed `OrganizationPipelineStack` name, stack ARN,
 installation tag, complete status and pipeline identity. It reads physical
 CodeBuild project IDs for default `/aws/codebuild/<physical-name>` groups.
 Explicit `LogsConfig.CloudWatchLogs.GroupName` strings are supported; disabled,
-S3-only, unresolved or unknown logging configurations fail closed. No project
+S3-only, unresolved or unknown logging configurations fail closed. No build project
 or log group is renamed or created to grant access.
+
+Optional project `pipelineDiagnostics` registrations identify already-installed
+pipeline names and their actual owning CloudFormation stack. Account selectors
+refer only to source or an enabled environment of the same project; IDs come from
+active native inventory. Before changing diagnostics ownership, the organization
+pipeline verifies the actual pipeline resource, same-account/region CodeBuild
+actions and build-project physical resources in that stack/nested lineage. Actual
+CodeBuild metadata resolves enabled default or exact custom CloudWatch groups;
+custom groups must be owned/dedicated, never shared with runtime workloads.
+Conflicting project/installation tags, missing/unhealthy ownership, remote build
+actions and unproven logging configurations stop discovery before writes.
+
+Cross-account CloudFormation deployment actions remain inspectable through the
+hosting pipeline's metadata; this does not grant destination workload log access.
+Registration attests dedicated build output: metadata cannot prove what arbitrary
+build code writes. Builds may print application data or secrets, so restrict
+diagnostics membership and treat their output as sensitive.
+
+[Local helpers](ACCOUNT_ACCESS.md#pipeline-status-and-builddeployment-logs) choose
+diagnostics profiles automatically, bind logs to the selected execution/build or
+batch-child IDs, and intersect current proven groups with the installed permission
+set's exact inline-policy resources. Inspection can use proven installed physical
+identities during an update/rollback, but cannot create grants. A changed log group
+requires a normal reviewed organization pipeline refresh. No admin fallback,
+runtime log fetch, artifact read, automatic upload or persistent log cache occurs.
 
 Before ownership changes, discovered instance coordinates must agree with all
 installed permission sets, and the discovered identity-store ID must agree with
@@ -140,6 +169,9 @@ denials; use an administrator-reviewed authorization analysis instead.
 
 Action names, resource types, dependencies, conditions and limits were reviewed
 against these public references on 2026-11-17 (documentation, not deployed facts):
+
+The batch-build metadata action and CloudWatch `aws:ResourceAccount` boundary were
+additionally checked against the current CodeBuild/IAM references on 2026-11-20.
 
 - [STS](https://docs.aws.amazon.com/service-authorization/latest/reference/list_sts.html)
 - [CloudFormation](https://docs.aws.amazon.com/service-authorization/latest/reference/list_awscloudformation.html)

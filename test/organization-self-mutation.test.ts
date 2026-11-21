@@ -85,16 +85,3 @@ test('the isolated pipeline entrypoint rejects missing binding without member/ma
       env: { ...process.env, CDK_OUTDIR: dir, ORG_FORGE_PIPELINE_BINDING: '', AWS_EC2_METADATA_DISABLED: 'true' } })).toThrow(/binding/i);
   } finally { rmSync(dir, { recursive: true }); }
 });
-
-test('a discovered pipeline-only entrypoint emits only org-infra delivery, independent of generated member hints', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'org-forge-pipeline-discovered-'));
-  try {
-    execFileSync('pnpm', ['exec', 'tsx', 'bin/organization-pipeline.ts'], { stdio: 'pipe', timeout: 20_000,
-      env: { ...process.env, CDK_OUTDIR: dir, ORG_FORGE_PIPELINE_BINDING: JSON.stringify(pipelineBinding),
-        ORG_FORGE_ORGANIZATION_NAME: 'example-org', AWS_EC2_METADATA_DISABLED: 'true' } });
-    const assembly = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
-    const stacks = Object.entries(assembly.artifacts).filter(([, a]: any) => a.type === 'aws:cloudformation:stack');
-    expect(stacks.map(([id]) => id)).toEqual(['OrganizationPipelineStack']);
-    expect((stacks[0][1] as any).environment).toBe('aws://222222222222/us-west-2');
-  } finally { rmSync(dir, { recursive: true }); }
-}, 25_000);

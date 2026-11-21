@@ -1,5 +1,5 @@
 import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
+import { CfnRole, CfnPolicy } from 'aws-cdk-lib/aws-iam';
 import { expect, test } from 'vitest';
 import { ProjectAuthorBridgeStack } from '../lib/project-delivery/author-bridge-stack.js';
 import { deliveryFixture } from './fixtures/delivery.js';
@@ -10,19 +10,20 @@ test.each(['beta', 'prod'])('native %s bridge admits only its intended administr
   const { contract: c } = deliveryFixture(); const member = c.members[envKey];
   const stack = new ProjectAuthorBridgeStack(new App(), 'Bridge', { contract: c, envKey, identityCenterEnabled: true });
   expect(stack.account).toBe(member.accountId);
-  const t = Template.fromStack(stack); const r: any = Object.values(t.findResources('AWS::IAM::Role'))[0];
+  const role = stack.node.findAll().find((n): n is CfnRole => n instanceof CfnRole)!;
+  const trust = stack.resolve(role.assumeRolePolicyDocument);
   const admin = `arn:aws:iam::${member.accountId}:role/aws-reserved/sso.amazonaws.com/us-west-2/AWSReservedSSO_OrganizationAdmin_0123456789abcdef`;
-  expect(trustAllows(r.Properties.AssumeRolePolicyDocument, admin)).toBe(true);
+  expect(trustAllows(trust, admin)).toBe(true);
   for (const principal of [admin.replace('OrganizationAdmin', 'EnvironmentReadOnly'), admin.replace('OrganizationAdmin', 'SandboxDeveloper'), admin.replace(member.accountId, '888888888888'), `arn:aws:iam::${member.accountId}:role/AdministratorAccess`]) {
-    expect(trustAllows(r.Properties.AssumeRolePolicyDocument, principal)).toBe(false);
+    expect(trustAllows(trust, principal)).toBe(false);
   }
-  const statements = Object.values(t.findResources('AWS::IAM::Policy')).flatMap((p: any) => p.Properties.PolicyDocument.Statement);
+  const statements = stack.node.findAll().filter((n): n is CfnPolicy => n instanceof CfnPolicy).flatMap((p) => (stack.resolve(p.policyDocument) as any).Statement);
   const n = deliveryNames(c.installationId, c.projectKey);
   expect(policyDecision(statements, 'sts:AssumeRole', `arn:aws:iam::333333333333:role/${n.authorRoleName}`)).toBe('allow');
   expect(policyDecision(statements, 'sts:AssumeRole', `arn:aws:iam::333333333333:role/${n.sourceDeploymentRoleName}`)).toBe('allow');
   expect(policyDecision(statements, 'sts:AssumeRole', 'arn:aws:iam::333333333333:role/SomeForeignRole')).not.toBe('allow');
   expect(policyDecision(statements, 'sts:AssumeRole', 'arn:aws:iam::222222222222:role/SomeForeignRole')).not.toBe('allow');
-  expect(r.DeletionPolicy).toBe('Retain');
+  expect(role.cfnOptions.deletionPolicy).toBe('Retain');
 });
 
 test('sandbox, foreign environment and wrong account coordinates do not get an author bridge', () => {
@@ -34,7 +35,7 @@ test('sandbox, foreign environment and wrong account coordinates do not get an a
 test('identity-disabled bridge retains the exact bootstrap administrator path without admitting arbitrary member roles', () => {
   const { contract } = deliveryFixture();
   const stack = new ProjectAuthorBridgeStack(new App(), 'Bridge', { contract, envKey: 'beta', identityCenterEnabled: false });
-  const r: any = Object.values(Template.fromStack(stack).findResources('AWS::IAM::Role'))[0];
-  expect(trustAllows(r.Properties.AssumeRolePolicyDocument, 'arn:aws:iam::666666666666:role/OrganizationAccountAccessRole')).toBe(true);
-  expect(trustAllows(r.Properties.AssumeRolePolicyDocument, 'arn:aws:iam::666666666666:role/aws-reserved/sso.amazonaws.com/us-west-2/AWSReservedSSO_OrganizationAdmin_0123456789abcdef')).toBe(false);
+  const role = stack.node.findAll().find((n): n is CfnRole => n instanceof CfnRole)!;
+  expect(trustAllows(stack.resolve(role.assumeRolePolicyDocument), 'arn:aws:iam::666666666666:role/OrganizationAccountAccessRole')).toBe(true);
+  expect(trustAllows(stack.resolve(role.assumeRolePolicyDocument), 'arn:aws:iam::666666666666:role/aws-reserved/sso.amazonaws.com/us-west-2/AWSReservedSSO_OrganizationAdmin_0123456789abcdef')).toBe(false);
 });

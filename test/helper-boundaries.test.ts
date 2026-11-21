@@ -1,0 +1,27 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import ts from 'typescript';
+import { expect, test } from 'vitest';
+
+function files(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => entry.isDirectory() ? files(join(directory, entry.name))
+    : entry.name.endsWith('.ts') ? [join(directory, entry.name)] : []);
+}
+function runtimeImports(path: string): string[] {
+  const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
+  return source.statements.flatMap((node) => {
+    if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier)) return [];
+    const clause = node.importClause;
+    if (clause?.isTypeOnly) return [];
+    if (!clause?.name && clause?.namedBindings && ts.isNamedImports(clause.namedBindings) && clause.namedBindings.elements.every((e) => e.isTypeOnly)) return [];
+    return [node.moduleSpecifier.text];
+  });
+}
+test('local helper runtime is independent of deployment libraries and CDK', () => {
+  const violations = ['bin/profiles.ts', 'bin/pipeline.ts', ...files('bin/support')].flatMap((path) => runtimeImports(path)
+    .filter((module) => module.includes('/lib/') || module.startsWith('aws-cdk-lib')).map((module) => `${path} -> ${module}`));
+  expect(violations).toEqual([]);
+});
+test('deployment libraries never import operational helper implementations', () => {
+  expect(files('lib').flatMap((path) => runtimeImports(path).filter((module) => /bin\/(?:support|profiles|pipeline\.)/.test(module)).map((module) => `${path} -> ${module}`))).toEqual([]);
+});

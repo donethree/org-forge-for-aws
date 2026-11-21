@@ -184,14 +184,11 @@ org-infra administrator or the assigned **ReleaseApprover** permission set.
 The platform's ReleaseApprover covers **only the organization pipeline**, not
 application pipelines. Do not select a diagnostics role to approve.
 
-You can inspect recent executions without starting or approving one:
+After diagnostics enrollment and `pnpm profiles setup --org`, inspect without
+choosing a profile, starting or approving an execution:
 
 ```bash
-aws codepipeline list-pipeline-executions \
-  --pipeline-name OrgForgeOrganizationPipeline \
-  --profile org-infra-admin --region "$HOME_REGION" \
-  --query 'pipelineExecutionSummaries[].{Execution:pipelineExecutionId,Status:status,Revisions:sourceRevisions}' \
-  --no-cli-pager
+pnpm pipeline status --org
 ```
 
 Match the **full source revision** to your intended commit, then copy its actual
@@ -200,11 +197,14 @@ pause. Inspect the exact one:
 
 ```bash
 PIPELINE_EXECUTION_ID='<matching-organization-execution-id>'
-aws codepipeline get-pipeline-execution \
-  --pipeline-name OrgForgeOrganizationPipeline \
-  --pipeline-execution-id "$PIPELINE_EXECUTION_ID" \
-  --profile org-infra-admin --region "$HOME_REGION" --no-cli-pager
+pnpm pipeline status --org --execution "$PIPELINE_EXECUTION_ID"
+pnpm pipeline logs --org --execution "$PIPELINE_EXECUTION_ID"
 ```
+
+These commands automatically use `org-infra-debug`, with `management-debug` for
+native discovery. Before initial diagnostics enablement, use the authorized
+administrator console to inspect/approve the bootstrap-named execution instead.
+The helpers do not grant approval or use administrator credentials as a fallback.
 
 1. Open that execution in the console and check **Revisions**, the configuration
    changes and any linked change details against the intended commit.
@@ -288,7 +288,8 @@ substitute its actual profile name in every Git/helper command when using it.
 Named sandboxes do not provide the beta/prod AuthorBridge path.
 
 ```bash
-aws sts get-caller-identity --profile project-source-author --region "$HOME_REGION" --no-cli-pager
+export PROJECT_AUTHOR_PROFILE='<project-key>-source-author'
+aws sts get-caller-identity --profile "$PROJECT_AUTHOR_PROFILE" --region "$HOME_REGION" --no-cli-pager
 ```
 
 For Author, verify **source's** account ID and that project's actual
@@ -305,7 +306,7 @@ the project key. For example:
 PROJECT_REPOSITORY='<actual-project-repository-name>'
 PROJECT_URL="$(aws codecommit get-repository \
   --repository-name "$PROJECT_REPOSITORY" \
-  --profile project-source-author --region "$HOME_REGION" \
+  --profile "$PROJECT_AUTHOR_PROFILE" --region "$HOME_REGION" \
   --query 'repositoryMetadata.cloneUrlHttp' --output text --no-cli-pager)"
 ```
 
@@ -314,7 +315,7 @@ source account, region and URL, then clone into a new local directory:
 
 ```bash
 git -c credential.helper= \
-    -c 'credential.helper=!aws --profile project-source-author --region "$HOME_REGION" codecommit credential-helper $@' \
+    -c 'credential.helper=!aws --profile "$PROJECT_AUTHOR_PROFILE" --region "$HOME_REGION" codecommit credential-helper $@' \
     -c credential.UseHttpPath=true clone "$PROJECT_URL" app
 cd app
 git remote get-url --all origin
@@ -336,7 +337,7 @@ the same helper, then create a new feature branch from the delivery branch:
 ```bash
 DELIVERY_BRANCH='<configured-delivery-branch>'
 git -c credential.helper= \
-    -c 'credential.helper=!aws --profile project-source-author --region "$HOME_REGION" codecommit credential-helper $@' \
+    -c 'credential.helper=!aws --profile "$PROJECT_AUTHOR_PROFILE" --region "$HOME_REGION" codecommit credential-helper $@' \
     -c credential.UseHttpPath=true fetch --no-tags origin
 git branch --all
 git switch -c feature/my-change --no-track "origin/$DELIVERY_BRANCH"
@@ -362,7 +363,7 @@ git commit -m "Describe the project change"
 git remote get-url --all origin
 git remote get-url --push --all origin
 git -c credential.helper= \
-    -c 'credential.helper=!aws --profile project-source-author --region "$HOME_REGION" codecommit credential-helper $@' \
+    -c 'credential.helper=!aws --profile "$PROJECT_AUTHOR_PROFILE" --region "$HOME_REGION" codecommit credential-helper $@' \
     -c credential.UseHttpPath=true push --set-upstream origin HEAD:refs/heads/feature/my-change
 ```
 
@@ -422,21 +423,16 @@ project owner or its CDK outputs. If the project deliberately hosts its pipeline
 elsewhere, use that actual account/region. Do not look for an assumed universal
 `OrgForge` application pipeline name or use management credentials.
 
-Use a separately authorized project pipeline viewer profile—not repository-only
-Author—and substitute its real name below. These variables do not create a
-profile or grant permissions:
+After the pipeline exists, register its actual name/owning stack in the project's
+`pipelineDiagnostics` config, approve the organization rollout and run project
+profile setup as described in [Account access](ACCOUNT_ACCESS.md#pipeline-status-and-builddeployment-logs).
+The helpers select `source-debug`, or the registered hosting environment's debug
+profile, automatically. Repository-only Author is not a pipeline viewer.
+Run these helpers from your **organization checkout**, not the application
+repository cloned above; keep a separate terminal for application Git work.
 
 ```bash
-PROJECT_PIPELINE_PROFILE='<existing-authorized-project-viewer-profile>'
-PROJECT_PIPELINE_REGION='<actual-project-pipeline-region>'
-PROJECT_PIPELINE_NAME='<actual-project-pipeline-name>'
-aws sts get-caller-identity \
-  --profile "$PROJECT_PIPELINE_PROFILE" --region "$PROJECT_PIPELINE_REGION" --no-cli-pager
-aws codepipeline list-pipeline-executions \
-  --pipeline-name "$PROJECT_PIPELINE_NAME" \
-  --profile "$PROJECT_PIPELINE_PROFILE" --region "$PROJECT_PIPELINE_REGION" \
-  --query 'pipelineExecutionSummaries[].{Execution:pipelineExecutionId,Status:status,Revisions:sourceRevisions}' \
-  --no-cli-pager
+pnpm pipeline status --project <key> --pipeline <actual-name>
 ```
 
 Check the caller's expected account/role before interpreting results. Match the
@@ -445,16 +441,14 @@ exact execution rather than choosing whichever one is newest:
 
 ```bash
 PROJECT_EXECUTION_ID='<matching-project-execution-id>'
-aws codepipeline get-pipeline-execution \
-  --pipeline-name "$PROJECT_PIPELINE_NAME" \
-  --pipeline-execution-id "$PROJECT_EXECUTION_ID" \
-  --profile "$PROJECT_PIPELINE_PROFILE" --region "$PROJECT_PIPELINE_REGION" --no-cli-pager
-aws codepipeline get-pipeline-state \
-  --name "$PROJECT_PIPELINE_NAME" \
-  --profile "$PROJECT_PIPELINE_PROFILE" --region "$PROJECT_PIPELINE_REGION" \
-  --query 'stageStates[].{Stage:stageName,Status:latestExecution.status}' \
-  --output table --no-cli-pager
+pnpm pipeline status --project <key> --pipeline <actual-name> --execution "$PROJECT_EXECUTION_ID"
+pnpm pipeline logs --project <key> --pipeline <actual-name> --execution "$PROJECT_EXECUTION_ID"
 ```
+
+Build/deployment logs are restricted to exact registered groups and that
+execution's real build IDs. Application runtime logs are excluded. Other hosting
+accounts/providers outside the supported registration model use the project's own
+authorized runbook; helpers never search arbitrary accounts or fall back to admin.
 
 Pipeline state is an overview; different stages can show different revisions.
 Use the execution-specific view for the commit you intend to approve. If it

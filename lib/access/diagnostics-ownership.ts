@@ -6,7 +6,7 @@ import type { PermissionSetDefinition } from './access-stack.js';
 import { diagnosticsRequested, DIAGNOSTICS_PERMISSION_SET, DIAGNOSTICS_SESSION_HOURS } from './diagnostics-model.js';
 import { MANAGEMENT_PERMISSION_SET } from './resolve-access.js';
 import { MGMT_OWNERSHIP_STACK, permissionSetArnsFromOwner, permissionSetOutputKey } from './permission-set-outputs.js';
-import { deriveOrganizationPipelineLogGroups } from './diagnostics-log-scope.js';
+import { deriveOrganizationPipelineLogGroups, type DiagnosticsLogScope } from './diagnostics-log-scope.js';
 import { buildDiagnosticsPolicy } from './diagnostics-policy.js';
 
 export function managementOwnedSets(config: OrganizationConfig, diagnostics?: PermissionSetDefinition): Record<string, PermissionSetDefinition> {
@@ -19,14 +19,15 @@ export function managementOwnedSets(config: OrganizationConfig, diagnostics?: Pe
 
 /** Called before topology mutation. Disabled installs never need fresh log reads. */
 export async function prepareDiagnosticsOwnership(input: { config: OrganizationConfig; context: LiveContext;
-  identityCenter: GeneratedConfig['identityCenter']; readPipeline(): Promise<OwnedStackSnapshot | null> }): Promise<PermissionSetDefinition | undefined> {
+  identityCenter: GeneratedConfig['identityCenter']; readPipeline(): Promise<OwnedStackSnapshot | null>;
+  projectLogs?: DiagnosticsLogScope[] }): Promise<PermissionSetDefinition | undefined> {
   if (!diagnosticsRequested(input.config)) return undefined;
   const { installation } = input.context.inventory.manifest;
   const logs = deriveOrganizationPipelineLogGroups({ stack: await input.readPipeline(), installationId: installation.installationId,
     expectedAccountId: input.context.generated.accountIds.orgInfra, expectedRegion: installation.homeRegion });
   return { sessionHours: DIAGNOSTICS_SESSION_HOURS, policies: [], inlinePolicy: buildDiagnosticsPolicy({
     managementAccountId: installation.managementAccountId, organizationId: installation.organizationId,
-    instanceArn: input.identityCenter.instanceArn, identityStoreId: input.identityCenter.identityStoreId, logs }) };
+    instanceArn: input.identityCenter.instanceArn, identityStoreId: input.identityCenter.identityStoreId, logs, projectLogs: input.projectLogs }) };
 }
 
 /** Never replace installed permission sets/groups because discovery changed. */

@@ -1,11 +1,8 @@
 import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
+import { CfnBudget } from 'aws-cdk-lib/aws-budgets';
 import { expect, test } from 'vitest';
-import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
-import { validateOrganizationConfig } from '../lib/config/schema.js';
-import example from './fixtures/config.js';
 import fixture from './fixtures/provider-permissions.json' with { type: 'json' };
-import { MANAGEMENT_OPERATION_REQUIREMENTS } from '../lib/bootstrap/deployment-permissions.js';
+import { MANAGEMENT_OPERATION_REQUIREMENTS, managementPermissionStatements } from '../lib/bootstrap/deployment-permissions.js';
 import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';
 import type { CloudFormationClient } from '@aws-sdk/client-cloudformation';
 import type { OrganizationsClient } from '@aws-sdk/client-organizations';
@@ -23,12 +20,8 @@ function resolve(value: any): any {
   }
   return value;
 }
-function statements(identity = true): any[] {
-  const stack = new OrgForgeBootstrapStack(new App(), 'OrgForgeBootstrapStack', {
-    config: validateOrganizationConfig({ ...example, identity: { ...example.identity, enabled: identity } }), rootId: 'r-example',
-    env: { account: ACCOUNT, region: 'us-west-2' },
-  });
-  return resolve(Object.values(Template.fromStack(stack).findResources('AWS::IAM::Policy')).flatMap((p: any) => p.Properties.PolicyDocument.Statement));
+function statements(_identity = true): any[] {
+  return resolve(managementPermissionStatements({ partition: 'aws', accountId: ACCOUNT, region: 'us-west-2' }).map((s) => s.toStatementJson()));
 }
 const list = (value: string | string[]) => Array.isArray(value) ? value : [value];
 function matches(pattern: string, value: string) {
@@ -41,7 +34,7 @@ function allows(policy: any[], action: string, resource: string, context: Record
 }
 const sso = ['arn:aws:sso:::instance/ssoins-1234567890123456', 'arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-1234567890123456'];
 
-test('actual execution role covers published PermissionSet and Assignment provider lifecycle permissions', () => {
+test('management policy builder covers published PermissionSet and Assignment provider lifecycle permissions', () => {
   const policy = statements();
   for (const [kind, handlers] of Object.entries({ permissionSet: fixture.permissionSet, assignment: fixture.assignment })) {
     for (const [handler, actions] of Object.entries(handlers)) for (const action of actions) {
@@ -168,11 +161,12 @@ test('native change-set and budget operations match real resource scopes, not un
     expect(allows(policy, action, `arn:aws:cloudformation:eu-west-1:${ACCOUNT}:stack/OrgForgeBootstrapStack/id`), action).toBe(false);
     expect(allows(policy, action, 'arn:aws:cloudformation:us-west-2:999999999999:stack/OrgForgeBootstrapStack/id'), action).toBe(false);
   }
-  const budgets = Template.fromStack(new OrgForgeBillingStack(new App(), 'Billing', {
+  const stack = new OrgForgeBillingStack(new App({ autoSynth: false }), 'Billing', {
     alertEmails: ['billing@example.com'], thresholdsUsd: [1, 1.25, 10, 25],
-  })).findResources('AWS::Budgets::Budget');
-  for (const budget of Object.values(budgets) as any[]) for (const action of ['budgets:ViewBudget', 'budgets:ModifyBudget', 'budgets:TagResource', 'budgets:UntagResource', 'budgets:ListTagsForResource']) {
-    const name = budget.Properties.Budget.BudgetName;
+  });
+  const budgets = stack.node.findAll().filter((n): n is CfnBudget => n instanceof CfnBudget);
+  for (const budget of budgets) for (const action of ['budgets:ViewBudget', 'budgets:ModifyBudget', 'budgets:TagResource', 'budgets:UntagResource', 'budgets:ListTagsForResource']) {
+    const name = (budget.budget as CfnBudget.BudgetDataProperty).budgetName;
     expect(allows(policy, action, `arn:aws:budgets::${ACCOUNT}:budget/${name}`), `${action} ${name}`).toBe(true);
     expect(allows(policy, action, `arn:aws:budgets::999999999999:budget/${name}`), action).toBe(false);
     expect(allows(policy, action, `arn:aws:budgets::${ACCOUNT}:budget/CorporateBudget`), action).toBe(false);

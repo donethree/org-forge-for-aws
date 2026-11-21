@@ -13,8 +13,13 @@ pipeline. Commit a configuration change, review it and approve the rollout.
   project-specific author access.
 - **IAM Identity Center** — configure directory groups, permission sets, account
   assignments and delegated administration.
-- **Read-only diagnostics Profiles ** — opt-in `OrgForgeDiagnostics` access across managed
-  accounts, with infrastructure metadata and verified organization-pipeline logs.
+- **Local profile setup** — `pnpm profiles setup --org` and
+  `pnpm profiles setup --project <key>` discover and verify account/role profiles.
+- **Read-only diagnostics** — opt-in `OrgForgeDiagnostics` access across managed
+  accounts, with infrastructure metadata and exact organization/registered project
+  pipeline build/deployment logs; no application runtime logs.
+- **Pipeline helpers** — `pnpm pipeline status --org` / `pnpm pipeline logs --org`,
+  with project equivalents, automatically select diagnostics credentials.
 - **Service control policies (SCPs)** — apply organization guardrails.
 - **Budgets** — set monthly spending thresholds and email alerts.
 - **DNS** — optionally create parent Route 53 hosted zones.

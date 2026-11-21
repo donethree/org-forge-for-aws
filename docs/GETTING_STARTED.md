@@ -247,6 +247,11 @@ for management, org-infra and source. It covers administrator profiles, direct
 SSO, account/role checks and separate read-only diagnostics profiles. Project
 profiles are documented under [Project account CLI setup](ACCOUNT_ACCESS.md#project-account-cli-setup).
 
+Run `pnpm profiles setup --org` once; after provisioning a project, run
+`pnpm profiles setup --project <key>`. Setup discovers native IDs and verifies all
+generated profiles without manual account/role copying. Separate administrator
+and diagnostics users still require their own SSO logins.
+
 #### org-infra-admin
 
 Configure and verify [org-infra-admin](ACCOUNT_ACCESS.md#org-infra-admin) for the
@@ -381,9 +386,12 @@ artifact-encryption settings. Organization/Identity Center APIs still enforce
 their management/delegated-administrator restrictions; not every account can
 answer every API. Assignment reads are scoped to the selected account.
 
-**What you can read from logs:** only verified CodeBuild log groups belonging to
+**What you can read from logs:** verified CodeBuild log groups belonging to
 `OrgForgeOrganizationPipeline` in org-infra (including Synth, self-mutation and
-Reconcile). Application build/runtime logs are excluded, even if similarly named.
+Reconcile), plus exact build/deployment groups of explicitly registered project
+pipelines. Project `pipelineDiagnostics` entries identify actual names/stacks;
+the organization pipeline proves ownership and installs grants. Application runtime
+logs remain excluded, even if similarly named. See [registration and commands](ACCOUNT_ACCESS.md#pipeline-status-and-builddeployment-logs).
 F[ORG]E discovers installed physical names rather than trusting name prefixes.
 Missing/foreign ownership, unresolved logging overrides or an oversized policy
 stop enablement rather than granting broader access. Replaced/historical log
@@ -409,8 +417,9 @@ logs may contain sensitive information. `logs:Unmask` is not permitted, but not
 all sensitive data is necessarily masked. Restrict membership, redact output
 before sharing and do not publish diagnostic snapshots.
 
-Set `identity.permissions.diagnostics.enabled` to `false` (or omit `permissions`
-or `diagnostics`) and reconcile normally
+Remove project pipeline diagnostics registrations before setting
+`identity.permissions.diagnostics.enabled` to `false` (or omitting `permissions`
+or `diagnostics`), then reconcile normally
 to remove diagnostics assignments. The group, its memberships and permission set
 remain managed, with the last installed policy unchanged; disabling does not need
 fresh log discovery. Re-enabling validates current logs, refreshes the policy and
@@ -465,8 +474,9 @@ The platform provisions no project CDK toolkits.
 
 ### Source access profiles
 
-Configure and verify the [project account CLI profiles](ACCOUNT_ACCESS.md#project-account-cli-setup),
-then the [AuthorBridge → Author/SourceDeploy profiles](ACCOUNT_ACCESS.md#source-access-profiles).
+Run `pnpm profiles setup --project <key>` in the organization checkout to configure
+and verify the [project account profiles](ACCOUNT_ACCESS.md#project-account-cli-setup),
+including the [AuthorBridge → Author/SourceDeploy profiles](ACCOUNT_ACCESS.md#source-access-profiles).
 Use Author for Git and SourceDeploy for initial source deployment; their exact
 setup and privilege boundaries live in Account Access.
 Never put management credentials into project code or pipeline configuration.
@@ -484,23 +494,28 @@ A beta/prod administrator installs each project's pipeline once. From the
 project's own CDK checkout, use SourceDeploy for the **source** account and each
 target's **own authorized administrator credentials** for its bootstrap:
 
-1. Check that `project-source-deploy` resolves to the intended source account:
+Set `PROJECT_KEY` to the project key whose profiles setup generated, for example
+`export PROJECT_KEY='<project-key>'`. The operations below are an explicitly
+authorized human first install, not actions performed by the local profile/log
+helpers.
+
+1. Check that `<project-key>-source-deploy` resolves to the intended source account:
 
    ```bash
-   aws sts get-caller-identity --profile project-source-deploy --region "$HOME_REGION" --no-cli-pager
+   aws sts get-caller-identity --profile "${PROJECT_KEY}-source-deploy" --region "$HOME_REGION" --no-cli-pager
    ```
 
 2. Bootstrap the source account for the project:
 
    ```bash
-   npx cdk bootstrap aws://<source-account-id>/<home-region> --profile project-source-deploy
+   npx cdk bootstrap aws://<source-account-id>/<home-region> --profile "${PROJECT_KEY}-source-deploy"
    ```
 
 3. Bootstrap **each target account/region** the project pipeline deploys to,
    trusting the intended source account. For a beta target:
 
    ```bash
-   npx cdk bootstrap aws://<beta-account-id>/<deploy-region> --profile beta-admin \
+   npx cdk bootstrap aws://<beta-account-id>/<deploy-region> --profile "${PROJECT_KEY}-beta-admin" \
      --trust <source-account-id> \
      --cloudformation-execution-policies arn:aws:iam::aws:policy/AdministratorAccess
    ```
@@ -513,7 +528,7 @@ target's **own authorized administrator credentials** for its bootstrap:
 4. Deploy the project's pipeline stack into source:
 
    ```bash
-   npx cdk deploy <project-pipeline-stack> --profile project-source-deploy
+   npx cdk deploy <project-pipeline-stack> --profile "${PROJECT_KEY}-source-deploy"
    ```
 
    Replace the stack placeholder with the stack defined by your project's CDK app.

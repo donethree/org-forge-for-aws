@@ -36,6 +36,7 @@ import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.
 import { runPhase2 } from '../lib/pipeline/phase2.js';
 import { formatGeneratedConfig } from '../lib/config/generate.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
+import { resolveProjectPipeline, discoverProjectPipelineLogs, createProjectPipelineReader } from '../lib/access/project-pipeline-logs.js';
 
 const args = process.argv.slice(2);
 const profileIndex = args.indexOf('--profile');
@@ -95,6 +96,15 @@ async function main() {
   const billing = new OrgForgeBillingStack(app, 'OrgForgeBillingStack', { alertEmails: config.billing.alertEmails, thresholdsUsd: config.billing.monthlyThresholdsUsd });
   const assembly = app.synth();
   const final = await runPhase2({
+    async projectPipelineLogs(current, context) {
+      const scopes = [];
+      for (const project of current.projects) for (const registration of project.pipelineDiagnostics?.pipelines ?? []) {
+        const location = resolveProjectPipeline(current, context.inventory, project.key, registration.name);
+        const account = await assumeAccount(location.accountId, location.region);
+        scopes.push(await discoverProjectPipelineLogs(location, createProjectPipelineReader(account)));
+      }
+      return scopes;
+    },
     loadInventory: loadNative,
     async persistInventory(next) {
       const expected = templateFingerprint(lastInventory.stacks[ROOT_INVENTORY_STACK].template);

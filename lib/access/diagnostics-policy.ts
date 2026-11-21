@@ -1,13 +1,14 @@
 import { SUPPORTED_REGIONS } from '../config/supported-regions.js';
 import { validLogGroupName, type DiagnosticsLogScope } from './diagnostics-log-scope.js';
 
-export const DIAGNOSTICS_POLICY_VERSION = 1;
+export const DIAGNOSTICS_POLICY_VERSION = 2;
 export interface DiagnosticsPolicyScope {
   managementAccountId: string;
   organizationId: string;
   instanceArn: string;
   identityStoreId: string;
   logs: DiagnosticsLogScope;
+  projectLogs?: DiagnosticsLogScope[];
 }
 export interface DiagnosticsStatement {
   Effect: 'Allow' | 'Deny'; Action?: string[]; NotAction?: string[];
@@ -26,7 +27,7 @@ const metadata = ['cloudformation:DescribeStacks', 'cloudformation:DescribeStack
   'cloudformation:GetTemplate', 'cloudformation:DescribeChangeSet', 'cloudformation:ListChangeSets',
   'codepipeline:GetPipeline', 'codepipeline:GetPipelineState', 'codepipeline:GetPipelineExecution',
   'codepipeline:ListPipelineExecutions', 'codepipeline:ListActionExecutions',
-  'codebuild:BatchGetProjects', 'codebuild:ListBuildsForProject', 'codebuild:BatchGetBuilds',
+  'codebuild:BatchGetProjects', 'codebuild:ListBuildsForProject', 'codebuild:BatchGetBuilds', 'codebuild:BatchGetBuildBatches',
   'events:DescribeEventBus', 'events:DescribeRule', 'events:ListTargetsByRule', 'events:ListTagsForResource',
   'iam:GetRole', 'iam:ListRolePolicies', 'iam:GetRolePolicy', 'iam:ListAttachedRolePolicies', 'iam:GetPolicy', 'iam:GetPolicyVersion',
   'organizations:DescribeAccount', 'organizations:ListParents', 'organizations:ListChildren',
@@ -44,10 +45,11 @@ export const DIAGNOSTICS_ACTION_ALLOWLIST: readonly string[] = Object.freeze([..
 
 /** Shared across accounts; local reads require resource owner = principal account. */
 export function buildDiagnosticsPolicy(scope: DiagnosticsPolicyScope): { Version: string; Statement: DiagnosticsStatement[] } {
+  const logScopes = [scope.logs, ...(scope.projectLogs ?? [])];
   if (!/^\d{12}$/.test(scope.managementAccountId) || !/^o-[a-z0-9]+$/.test(scope.organizationId) ||
       !/^arn:aws:sso:::instance\/ssoins-[a-f0-9]{16}$/.test(scope.instanceArn) || !/^(?:d-[a-f0-9]{10}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(scope.identityStoreId) ||
-      !/^\d{12}$/.test(scope.logs.accountId) || !SUPPORTED_REGIONS.has(scope.logs.region) ||
-      scope.logs.logGroupNames.some((name) => !validLogGroupName(name))) throw new Error('invalid diagnostics installation or log scope');
+      logScopes.some((s) => !/^\d{12}$/.test(s.accountId) || !SUPPORTED_REGIONS.has(s.region) ||
+        s.logGroupNames.some((name) => !validLogGroupName(name)))) throw new Error('invalid diagnostics installation or log scope');
   const account = '${aws:PrincipalAccount}'; // valid in conditions/resource paths, NOT ARN account fields
   const local = (service: string, path: string, region = '*') => `arn:aws:${service}:${region}:????????????:${path}`;
   const org = `arn:aws:organizations::${scope.managementAccountId}:`;
@@ -86,11 +88,12 @@ export function buildDiagnosticsPolicy(scope: DiagnosticsPolicyScope): { Version
   // identitystore:IdentityStoreArn is an identity-enhanced session assertion,
   // not the request's target-store key; ordinary SSO profiles do not supply it.
   scoped(groups, [store, 'arn:aws:identitystore:::group/*']);
-  const names = [...new Set(scope.logs.logGroupNames)].sort();
+  const names = [...new Set(logScopes.flatMap((s) => s.logGroupNames.map((n) => `arn:aws:logs:${s.region}:${s.accountId}:log-group:${n}:*`)))].sort();
   if (names.length) {
     // CloudWatch's group ARN (trailing :*) also matches that exact group's
     // :log-stream:<name> ARNs. Only these two actions can use these resources.
-    scoped(logs, names.map((n) => `arn:aws:logs:${scope.logs.region}:${scope.logs.accountId}:log-group:${n}:*`));
+    scoped(logs, names, { StringEquals: { 'aws:ResourceAccount': account } });
+    Statement.push({ Effect: 'Deny', Action: logs, Resource: ['*'], Condition: { StringNotEquals: { 'aws:ResourceAccount': account } } });
   } else Statement.push({ Effect: 'Deny', Action: logs, Resource: ['*'] });
   // The only exceptions to resource fencing are the exact resource-less APIs.
   // ARNs have distinct service/type namespaces; required multi-resource calls

@@ -1,22 +1,15 @@
-import { App } from 'aws-cdk-lib';
-import { Template } from 'aws-cdk-lib/assertions';
 import { expect, test } from 'vitest';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import example from './fixtures/config.js';
-import { OrgForgeBootstrapStack } from '../lib/management/org-forge-bootstrap-stack.js';
+import { rootTemplate } from './fixtures/rendering.js';
 import { initialManifest, registerPending, promoteOwned, manifestTemplate, persistManifest, templateFingerprint } from '../lib/inventory/manifest.js';
 import { parseInventoryManifest, type CfnTemplate, type AccountIdentity } from '../lib/inventory/types.js';
 import { inventoryFixture, inventorySnapshots } from './fixtures/inventory.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { ensureManagementStack, ensureDeploymentTrust } from '../lib/bootstrap/ensure-management-stack.js';
 
-function rootTemplate(): CfnTemplate {
-  return Template.fromStack(new OrgForgeBootstrapStack(new App(), 'OrgForgeBootstrapStack', {
-    config: validateOrganizationConfig(example), rootId: 'r-test1234',
-  })).toJSON() as CfnTemplate;
-}
 function pending() {
   const m = parseInventoryManifest(inventoryFixture());
   const identity: AccountIdentity = { key: 'project/ledger/beta', kind: 'project', projectKey: 'ledger', envKey: 'beta',
