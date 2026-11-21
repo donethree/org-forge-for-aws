@@ -126,3 +126,14 @@ test('legacy UUID identity stores get the same scoped metadata access without id
   expect(decision('identitystore:ListGroups', store, undefined, false, {}, legacy)).toBe(true);
   expect(decision('identitystore:ListGroups', 'arn:aws:identitystore:::group/*', undefined, false, {}, legacy)).toBe(true);
 });
+
+test('project build logs remain exact and account-local even with an external resource grant', () => {
+  const input = { ...scope, projectLogs: [{ accountId: '333333333333', region: 'eu-west-1', logGroupNames: ['/aws/codebuild/PaymentsBuild'] }] };
+  const stream = 'arn:aws:logs:eu-west-1:333333333333:log-group:/aws/codebuild/PaymentsBuild:log-stream:build';
+  expect(decision('logs:GetLogEvents', stream, '333333333333', false, {}, input)).toBe(true);
+  expect(decision('logs:GetLogEvents', stream, '222222222222', true, {}, input)).toBe(false);
+  expect(decision('logs:GetLogEvents', stream.replace('PaymentsBuild', 'Runtime'), '333333333333', true, {}, input)).toBe(false);
+  expect(decision('codebuild:BatchGetBuildBatches', 'arn:aws:codebuild:eu-west-1:333333333333:project/PaymentsBuild', '333333333333', false, {}, input)).toBe(true);
+  expect(decision('codebuild:RetryBuildBatch', '*', '333333333333', true, {}, input)).toBe(false);
+  expect(Buffer.byteLength(JSON.stringify(buildDiagnosticsPolicy(input)))).toBeLessThanOrEqual(10_240);
+});

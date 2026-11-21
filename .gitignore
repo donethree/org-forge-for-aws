@@ -3,5 +3,6 @@ cdk.out/
 dist/
 .env*
 .superpowers/
+/docs/superpowers/
 .DS_Store
 /org-forge-template*.zip
