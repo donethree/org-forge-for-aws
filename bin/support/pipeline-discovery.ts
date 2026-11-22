@@ -11,7 +11,7 @@ export function validHelperLogGroup(value: unknown): value is string { return ty
 export function resolveHelperProjectPipeline(config: HelperConfig, inventory: InventorySnapshot, projectKey: string, name: string): HelperPipelineLocation {
   const project = config.projects.find((p) => p.key === projectKey); const registered = project?.pipelineDiagnostics?.pipelines.filter((p) => p.name === name);
   if (!project || registered?.length !== 1) throw new Error(`register pipeline ${name} in project ${projectKey} pipelineDiagnostics first`);
-  const registration = registered[0]; const accounts = selectHelperAccounts(config, inventory);
+  const registration = registered[0]; const accounts = selectHelperAccounts(config, inventory, 'inspect');
   const env = registration.account && registration.account !== 'source' ? registration.account.environment : undefined;
   const account = accounts.find((a) => env ? a.projectKey === projectKey && a.envKey === env : a.key === 'foundation/source');
   const region = registration.region ?? config.homeRegion;

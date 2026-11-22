@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { nativeContext } from './fixtures/native-context.js';
 import { namedCredentials, readLocalInventory, verifyCaller } from '../bin/support/native-discovery.js';
+import { inspectPipeline } from '../bin/support/pipeline-inspection.js';
+import { parsePipelineArgs } from '../bin/support/arguments.js';
+import { selectHelperAccounts } from '../bin/support/organization-model.js';
 
 const diagnostics = 'arn:aws:sts::111111111111:assumed-role/AWSReservedSSO_OrgForgeDiagnostics_1234567890abcdef/diagnostic-user';
 function clients() {
@@ -92,4 +95,35 @@ test('a pending project stack cannot block inspection of proven installed founda
   const result = await readLocalInventory(f.config, f.deps, 'inspect');
   expect(result.accounts['foundation/source'].accountId).toBe('333333333333');
   expect(result.accounts['project/ledger/beta'].accountId).toBeUndefined();
+});
+
+test('an unrelated suspended project is reported but cannot block organization pipeline inspection or authorize that project', async () => {
+  const f = clients(); f.config.identity.permissions.diagnostics.enabled = true;
+  f.config.projects[0].pipelineDiagnostics = { pipelines: [{ name: 'PaymentsDelivery', stackName: 'PaymentsPipeline', account: { environment: 'beta' } }] };
+  f.deps.accountState = async (id?: string) => id === '666666666666' ? 'SUSPENDED' : 'ACTIVE';
+  const inspected: string[] = [];
+  const deps = { config: f.config, inventory: () => readLocalInventory(f.config, f.deps, 'inspect'),
+    async verify(location: { accountId: string }) { inspected.push(location.accountId); },
+    async listExecutions() { return { pipelineExecutionSummaries: [] }; },
+    async getExecution() { return undefined; }, async listActions() { return { actionExecutionDetails: [] }; },
+  };
+  const report = await inspectPipeline(parsePipelineArgs(['status', '--org']), deps);
+  expect(report.location.accountId).toBe('222222222222');
+  expect(report.notes?.join()).toMatch(/project\/payments\/beta.*SUSPENDED/i);
+  await expect(inspectPipeline(parsePipelineArgs(['status', '--project', 'payments', '--pipeline', 'PaymentsDelivery']), deps)).rejects.toThrow(/active|state/i);
+  expect(inspected).toEqual(['222222222222']);
+  await expect(readLocalInventory(f.config, f.deps, 'setup')).rejects.toThrow(/ACTIVE|state/i);
+});
+
+test.each([{ projectKey: 'payments' }, { envKey: 'beta' }, { projectKey: 'payments', envKey: 'beta' }])('foundation native identities reject project classification before routing: %j', async (classification) => {
+  const f = clients();
+  const root = f.context.inventory.stacks.OrgForgeBootstrapStack.template.Metadata!.OrgForgeInventory as typeof f.context.inventory.manifest;
+  Object.assign(root.accounts['foundation/source'], classification);
+  await expect(readLocalInventory(f.config, f.deps, 'inspect')).rejects.toThrow(/classification|identity/i);
+});
+
+test('account selection independently rejects declaration/native classification disagreement', () => {
+  const f = clients(); f.context.inventory.accounts['foundation/source'].projectKey = 'payments';
+  f.context.inventory.accounts['foundation/source'].envKey = 'beta';
+  expect(() => selectHelperAccounts(f.config, f.context.inventory)).toThrow(/classification|identity/i);
 });

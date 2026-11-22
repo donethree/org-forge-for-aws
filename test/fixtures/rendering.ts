@@ -15,7 +15,7 @@ import { groupOutputKey, permissionSetOutputKey } from '../../lib/access/permiss
 import { buildDeliveryContract } from '../../lib/project-delivery/contract.js';
 import { deliveryNames } from '../../lib/project-delivery/names.js';
 import { resolveGroupIds } from '../../lib/access/deploy-access.js';
-import { pipelineFixture } from './diagnostics.js';
+import { organizationPipelineTemplate } from './organization-pipeline.js';
 
 const retained = (Type: string, Properties: Record<string, unknown>) => ({ Type, DeletionPolicy: 'Retain', UpdateReplacePolicy: 'Retain', Properties });
 const output = (id: string, attribute: string) => ({ Value: { 'Fn::GetAtt': [id, attribute] } });
@@ -68,7 +68,7 @@ export function memberTemplates(input: { config: OrganizationConfig; context: Li
   const { config, context, manifest } = input;
   return Object.fromEntries(manifest.targets.filter((t) => ['member', 'bootstrap'].includes(t.kind) && t.action === 'deploy').map((target) => {
     let template: CfnTemplate = { Resources: { Role: retained('AWS::IAM::Role', { RoleName: 'OrgForgeMemberDeployRole', AssumeRolePolicyDocument: { Statement: [{ Effect: 'Allow', Action: 'sts:AssumeRole', Principal: { AWS: `arn:aws:iam::${context.generated.accountIds.orgInfra}:role/OrgForgeDeployBuildRole` } }] } }) } };
-    if (target.stackName === 'OrganizationPipelineStack') template = structuredClone(pipelineFixture().template);
+    if (target.stackName === 'OrganizationPipelineStack') template = organizationPipelineTemplate();
     else if (target.stackName === 'OrganizationSourceStack') template = { Resources: { Organization: retained('AWS::CodeCommit::Repository', { RepositoryName: 'organization' }) } };
     else if (target.stackName === 'AppReposStack') template = { Resources: Object.fromEntries(config.projects.filter((p) => p.repository !== false && context.active.some((a) => a.projectKey === p.key))
       .map((p) => [`Repository${p.key.replaceAll('-', '')}`, retained('AWS::CodeCommit::Repository', { RepositoryName: p.repository })])) };

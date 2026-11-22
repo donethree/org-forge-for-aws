@@ -32,7 +32,7 @@ test('the foundation provisions separate retained, revision-tagged author and de
   expect(roles.map((r) => r.roleName)).toEqual([n.authorRoleName, n.sourceDeploymentRoleName]);
   const policies = stack.node.findAll().filter((node): node is CfnManagedPolicy => node instanceof CfnManagedPolicy);
   expect(policies.length).toBe(2);
-  expect(JSON.stringify(stack.resolve(roles[0].tags.renderTags())))).toContain(digest);
+  expect(JSON.stringify(stack.resolve(roles[0].tags.renderTags()))).toContain(digest);
   for (const resource of [...roles, ...policies]) expect(resource.cfnOptions.deletionPolicy).toBe('Retain');
   expect(stack.node.findAll().some((node: any) => ['AWS::CodePipeline::Pipeline', 'AWS::CodeBuild::Project', 'AWS::ECR::Repository'].includes(node.cfnResourceType))).toBe(false);
 });

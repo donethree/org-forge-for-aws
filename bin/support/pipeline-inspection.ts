@@ -21,7 +21,7 @@ export interface PipelineReport { location: PipelineLocation; execution?: Pipeli
 export function resolvePipelineLocation(config: OrganizationConfig, inventory: InventorySnapshot, args: PipelineArgs): PipelineLocation {
   if (!config.identity.permissions.diagnostics.enabled) throw new Error('diagnostics is disabled; enable it through the organization pipeline first');
   if (args.scope.project) return resolveProjectPipeline(config, inventory, args.scope.project, args.pipeline!);
-  const infra = selectActiveAccounts(config, inventory).find((a) => a.key === 'foundation/org-infra');
+  const infra = selectActiveAccounts(config, inventory, 'inspect').find((a) => a.key === 'foundation/org-infra');
   if (!infra) throw new Error('native org-infra account is not installed/active');
   return { installationId: inventory.manifest.installation.installationId, name: 'OrgForgeOrganizationPipeline', stackName: 'OrganizationPipelineStack',
     accountId: infra.accountId, region: inventory.manifest.installation.homeRegion, profile: 'org-infra-debug' };

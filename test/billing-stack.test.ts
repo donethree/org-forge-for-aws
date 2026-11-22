@@ -10,7 +10,9 @@ function budgets(emails: string[], thresholds: number[]) {
 test('budget construction preserves thresholds and email subscribers without rendering', () => {
   const nodes = budgets(['a@example.com', 'b@example.com'], [1, 10, 25]);
   expect(nodes).toHaveLength(3);
-  expect(nodes.map((b) => Number((b.budget as CfnBudget.BudgetDataProperty).budgetLimit!.amount))).toEqual([1, 10, 25]);
+  expect(nodes.map((b) => b.budget)).toMatchObject([
+    { budgetLimit: { amount: 1 } }, { budgetLimit: { amount: 10 } }, { budgetLimit: { amount: 25 } },
+  ]);
   for (const node of nodes) {
     expect(node.budget).toMatchObject({ budgetType: 'COST', timeUnit: 'MONTHLY' });
     expect(node.notificationsWithSubscribers).toMatchObject([{ notification: { notificationType: 'ACTUAL', threshold: 100 },

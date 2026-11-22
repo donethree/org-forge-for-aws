@@ -12,7 +12,11 @@ export function parseAwsConfig(text: string): AwsConfigDocument {
     const header = semantic.match(/^\[([^\]]+)\]$/);
     if (header) {
       const parts = /^([\w-]+)\s(["'])?([\w-@+.%:/]+)\2$/.exec(header[1]);
-      const name = parts && ['profile', 'sso-session', 'services'].includes(parts[1]) ? `${parts[1]} ${parts[3]}` : header[1];
+      // Smithy's parser maps both [profile name] and [profile.name] to the
+      // same SDK section. Keep raw bytes for writes, but compare SDK identities.
+      const dotted = /^(profile|sso-session|services)\.(.+)$/.exec(header[1]);
+      const name = parts && ['profile', 'sso-session', 'services'].includes(parts[1]) ? `${parts[1]} ${parts[3]}`
+        : dotted ? `${dotted[1]} ${dotted[2]}` : header[1];
       if (name === '__proto__' || name === 'profile __proto__') throw new Error('invalid AWS profile name');
       if (seen.has(name)) throw new Error(`duplicate AWS config section ${name}`);
       seen.add(name); blocks.push({ header: name, lines: [line], values: Object.create(null), keyLines: new Map() }); continue;

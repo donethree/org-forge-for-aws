@@ -82,7 +82,7 @@ test('disabled identity does not resolve any identity projection while project r
   f.context.generated.accountIds.projects!.analytics = { beta: '999999999999' };
   const assignments = () => {
     const stack = composeDelegatedAccess(new App({ autoSynth: false }), { config: f.config, generated: f.context.generated })!.assignments;
-    return Object.fromEntries(stack.node.findAll().filter((n): n is CfnAssignment => n instanceof CfnAssignment).map((n) => [Stack.of(n).getLogicalId(n), { permissionSetArn: n.permissionSetArn, principalId: n.principalId, targetId: n.targetId }]));
+    return Object.fromEntries(stack.node.findAll().filter((n): n is CfnAssignment => n instanceof CfnAssignment).map((n) => [Stack.of(n).getLogicalId(n), stack.resolve({ permissionSetArn: n.permissionSetArn, principalId: n.principalId, targetId: n.targetId })]));
   };
   const before = assignments(); f.config.projects.reverse();
   expect(assignments()).toEqual(before);

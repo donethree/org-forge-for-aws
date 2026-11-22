@@ -1,4 +1,4 @@
-import { fromIni } from '@aws-sdk/credential-providers';
+import { fromSSO, fromTemporaryCredentials } from '@aws-sdk/credential-providers';
 import { CloudFormationClient } from '@aws-sdk/client-cloudformation';
 import { STSClient, GetCallerIdentityCommand } from '@aws-sdk/client-sts';
 import { OrganizationsClient, DescribeOrganizationCommand, DescribeAccountCommand } from '@aws-sdk/client-organizations';
@@ -36,12 +36,25 @@ export function validateProfileChain(doc: AwsConfigDocument, name: string, visit
 }
 
 export class ProfileAuthenticationError extends Error {}
-export type AwsCredentialIdentityProvider = ReturnType<typeof fromIni>;
+export type AwsCredentialIdentityProvider = ReturnType<typeof fromSSO>;
 export function namedCredentials(profile: string, files: AwsFiles): AwsCredentialIdentityProvider {
   const credentialsFile = files.credentialsFile ?? localAwsFiles().credentialsFile;
-  const names = validateProfileChain(parseAwsConfig(readConfigFile(files.configFile)), profile);
+  const doc = parseAwsConfig(readConfigFile(files.configFile));
+  const names = validateProfileChain(doc, profile);
   assertNoCredentialOverrides(readConfigFile(credentialsFile), names);
-  const provider = fromIni({ profile, configFilepath: files.configFile, filepath: credentialsFile, ignoreCache: true });
+  // The pinned fromIni drops explicit paths when delegating to SSO. Select the
+  // validated SSO leaf directly and build only its declared role hops, so private
+  // candidate profiles never resolve from the installed/ambient configuration.
+  let provider: AwsCredentialIdentityProvider = fromSSO({ profile: names.at(-1)!,
+    configFilepath: files.configFile, filepath: credentialsFile, ignoreCache: true });
+  for (const name of names.slice(0, -1).reverse()) {
+    const role = doc.section(`profile ${name}`)!;
+    provider = fromTemporaryCredentials({ masterCredentials: provider,
+      clientConfig: { profile: name, region: role.region, maxAttempts: 1 },
+      params: { RoleArn: role.role_arn, RoleSessionName: role.role_session_name ?? 'org-forge-helper',
+        DurationSeconds: Number.parseInt(role.duration_seconds ?? '3600', 10), ExternalId: role.external_id, SerialNumber: role.mfa_serial },
+    });
+  }
   return async () => {
     try { return await provider(); }
     catch { throw new ProfileAuthenticationError(`cannot authenticate profile ${profile}; renew its upstream SSO session (pnpm profiles setup --org); no fallback credentials used`); }
@@ -113,6 +126,11 @@ export async function readLocalInventory(config: OrganizationConfig, clients: Na
       result.accountStates[account.accountId] = 'NOT_IN_ORGANIZATION';
     }
   }
-  selectHelperAccounts(config, result);
+  if (mode === 'inspect') for (const item of Object.values(result.accounts)) {
+    if (item.accountId && (result.manifest.retirements?.[item.accountId] || result.accountStates[item.accountId] !== 'ACTIVE')) {
+      result.notices!.push(`${item.key}: state ${result.accountStates[item.accountId]}${result.manifest.retirements?.[item.accountId] ? ', recorded retirement' : ''}; excluded from target authorization.`);
+    }
+  }
+  selectHelperAccounts(config, result, mode);
   return result;
 }

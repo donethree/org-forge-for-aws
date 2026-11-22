@@ -26,6 +26,9 @@ test.each([
 test('quoted SDK profile names are canonicalized before duplicate/collision checks', () => {
   expect(() => parseAwsConfig('[profile management-debug]\nregion=us-west-2\n[profile "management-debug"]\ncredential_process=must-not-execute\n')).toThrow(/duplicate/i);
 });
+test.each(['profile', 'sso-session', 'services'])('dotted %s section aliases cannot override the SDK-equivalent section', (prefix) => {
+  expect(() => parseAwsConfig(`[${prefix} fixture.debug]\nregion=us-west-2\n[${prefix}.fixture.debug]\ncredential_process=must-not-execute\n`)).toThrow(/duplicate|alias|ambiguous/i);
+});
 test('existing conventional names cannot be retargeted or mix auth sources', () => {
   const merged = mergeProfiles('', [debug], [session]);
   expect(() => mergeProfiles(merged, [{ ...debug, values: { ...debug.values, sso_account_id: '999999999999' } }], [session])).toThrow(/collision/i);
