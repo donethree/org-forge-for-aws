@@ -47,6 +47,16 @@ test('management policy builder covers published PermissionSet and Assignment pr
   }
 });
 
+test('permission-set updates permit provider boundary-removal cleanup without granting boundary creation or broader resource access', () => {
+  const policy = statements();
+  const action = 'sso:DeletePermissionsBoundaryFromPermissionSet';
+  expect(allows(policy, action, sso[1])).toBe(true);
+  for (const resource of ['*', `arn:aws:sso:::account/${ACCOUNT}`, `arn:aws:iam::${ACCOUNT}:role/UnrelatedRole`]) {
+    expect(allows(policy, action, resource), resource).toBe(false);
+  }
+  expect(allows(policy, 'sso:PutPermissionsBoundaryToPermissionSet', sso[1])).toBe(false);
+});
+
 test('reserved management provisioning paths work while unrelated roles and providers cannot be mutated', () => {
   const policy = statements();
   for (const action of fixture.managementProvisioning.roles) {

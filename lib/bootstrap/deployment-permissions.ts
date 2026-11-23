@@ -12,7 +12,9 @@ const requirements = {
   'assignment-delete': ['sso:DeleteAccountAssignment', 'sso:DescribeAccountAssignmentDeletionStatus'],
   'permission-set-create': ['sso:CreatePermissionSet', 'sso:PutInlinePolicyToPermissionSet', 'sso:AttachManagedPolicyToPermissionSet', 'sso:TagResource'],
   'permission-set-read': ['sso:DescribePermissionSet', 'sso:ListManagedPoliciesInPermissionSet', 'sso:ListCustomerManagedPolicyReferencesInPermissionSet', 'sso:GetPermissionsBoundaryForPermissionSet', 'sso:GetInlinePolicyForPermissionSet', 'sso:ListTagsForResource'],
-  'permission-set-update': ['sso:UpdatePermissionSet', 'sso:AttachManagedPolicyToPermissionSet', 'sso:DetachManagedPolicyFromPermissionSet', 'sso:PutInlinePolicyToPermissionSet', 'sso:DeleteInlinePolicyFromPermissionSet', 'sso:TagResource', 'sso:UntagResource'],
+  // Provider reconciliation deletes an omitted optional permissions boundary;
+  // not configuring a boundary does not eliminate this update-time operation.
+  'permission-set-update': ['sso:UpdatePermissionSet', 'sso:AttachManagedPolicyToPermissionSet', 'sso:DetachManagedPolicyFromPermissionSet', 'sso:PutInlinePolicyToPermissionSet', 'sso:DeleteInlinePolicyFromPermissionSet', 'sso:DeletePermissionsBoundaryFromPermissionSet', 'sso:TagResource', 'sso:UntagResource'],
   'permission-set-delete': ['sso:DeletePermissionSet'],
   'permission-set-provision': ['sso:ProvisionPermissionSet', 'sso:DescribePermissionSetProvisioningStatus'],
   'management-role-provision': ['iam:CreateRole', 'iam:UpdateRole', 'iam:UpdateRoleDescription', 'iam:UpdateAssumeRolePolicy', 'iam:DeleteRole', 'iam:GetRole', 'iam:GetRolePolicy', 'iam:AttachRolePolicy', 'iam:DetachRolePolicy', 'iam:ListAttachedRolePolicies', 'iam:ListRolePolicies', 'iam:PutRolePolicy', 'iam:DeleteRolePolicy', 'iam:TagRole', 'iam:UntagRole'],

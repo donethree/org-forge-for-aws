@@ -26,7 +26,7 @@
   "permissionSet": {
     "create": ["sso:CreatePermissionSet", "sso:PutInlinePolicyToPermissionSet", "sso:AttachManagedPolicyToPermissionSet", "sso:ListManagedPoliciesInPermissionSet", "sso:TagResource", "sso:DescribePermissionSet", "sso:ListTagsForResource", "sso:ListCustomerManagedPolicyReferencesInPermissionSet", "sso:GetInlinePolicyForPermissionSet", "sso:GetPermissionsBoundaryForPermissionSet"],
     "read": ["sso:DescribePermissionSet", "sso:ListTagsForResource", "sso:ListManagedPoliciesInPermissionSet", "sso:ListCustomerManagedPolicyReferencesInPermissionSet", "sso:GetInlinePolicyForPermissionSet", "sso:GetPermissionsBoundaryForPermissionSet"],
-    "update": ["sso:UpdatePermissionSet", "sso:TagResource", "sso:UntagResource", "sso:ListTagsForResource", "sso:AttachManagedPolicyToPermissionSet", "sso:DetachManagedPolicyFromPermissionSet", "sso:ListManagedPoliciesInPermissionSet", "sso:ListCustomerManagedPolicyReferencesInPermissionSet", "sso:PutInlinePolicyToPermissionSet", "sso:GetPermissionsBoundaryForPermissionSet", "sso:DeleteInlinePolicyFromPermissionSet", "sso:ProvisionPermissionSet", "sso:DescribePermissionSet", "sso:GetInlinePolicyForPermissionSet", "sso:DescribePermissionSetProvisioningStatus"],
+    "update": ["sso:UpdatePermissionSet", "sso:TagResource", "sso:UntagResource", "sso:ListTagsForResource", "sso:AttachManagedPolicyToPermissionSet", "sso:DetachManagedPolicyFromPermissionSet", "sso:ListManagedPoliciesInPermissionSet", "sso:ListCustomerManagedPolicyReferencesInPermissionSet", "sso:PutInlinePolicyToPermissionSet", "sso:GetPermissionsBoundaryForPermissionSet", "sso:DeletePermissionsBoundaryFromPermissionSet", "sso:DeleteInlinePolicyFromPermissionSet", "sso:ProvisionPermissionSet", "sso:DescribePermissionSet", "sso:GetInlinePolicyForPermissionSet", "sso:DescribePermissionSetProvisioningStatus"],
     "delete": ["sso:DeletePermissionSet"]
   },
   "assignment": {
@@ -50,7 +50,6 @@
     "sso:AttachCustomerManagedPolicyReferenceToPermissionSet": "No CustomerManagedPolicyReferences in the supported permission-set template; reads are still required and included.",
     "sso:DetachCustomerManagedPolicyReferenceFromPermissionSet": "No supported customer-managed policy references to detach.",
     "sso:PutPermissionsBoundaryToPermissionSet": "No PermissionsBoundary in the supported permission-set template; read remains required.",
-    "sso:DeletePermissionsBoundaryFromPermissionSet": "No supported boundary to remove.",
     "sso:ListPermissionSets": "Provider list handler is not invoked by supported CRUD or native stack discovery.",
     "organizations:CloseAccount": "Account deletion is forbidden to the pipeline; native retained identities survive config removal. Explicit retirement uses separate operator credentials.",
     "iam:PutRolePermissionsBoundary": "No supported IAM role boundary. Bootstrap IAM role/policy are operator-owned; native root updates preserve them unchanged.",
@@ -58,6 +57,7 @@
     "iam:GetUserPolicy/PutUserPolicy/DeleteUserPolicy/GetGroupPolicy/PutGroupPolicy/DeleteGroupPolicy": "No IAM User/Group or user/group inline policies in any supported management template. Role-policy operations remain included on reserved SSO roles."
   },
   "notes": [
+    "Runtime correction to optional-operation filtering: CloudFormation PermissionSet UPDATE attempted DeletePermissionsBoundaryFromPermissionSet while the supported desired template omitted PermissionsBoundary. This cleanup action must remain in the update contract; absence of the optional property is not grounds to exclude it. The original schema snapshot retrieval date and hashes are unchanged; this is not a new schema retrieval.",
     "Extracted current public us-east-1 schema bundle for all eight management resource types, not archived GitHub provider schemas or production policy constants. Snapshot hashes permit independent refresh. Supported CRUD permissions only; exclusions are explicit above. Provider read reconciliation applies even when optional fields are absent.",
     "Management IAM SAML Update is documented as conditionally necessary and is scoped to the reserved AWSSSO_*_DO_NOT_DELETE provider, not arbitrary providers.",
     "Local tests evaluate the action/resource/explicit condition subset only; these are not AWS IAM simulation or live provider acceptance.",

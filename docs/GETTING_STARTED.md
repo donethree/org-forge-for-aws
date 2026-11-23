@@ -15,7 +15,7 @@ Clone the starter repository and disable accidental pushes back to it before
 adding your organization's configuration:
 
 ```bash
-git clone <your-repository-url> org-forge
+git clone git@github.com:donethree/org-forge-for-aws.git org-forge
 cd org-forge
 git remote set-url --push origin disabled
 git remote -v
@@ -23,7 +23,6 @@ pnpm install --frozen-lockfile
 cp config/organization.config.example.ts config/organization.config.ts
 ```
 
-Replace `<your-repository-url>` with the starter repository URL you are using.
 In `git remote -v`, `origin` should retain that URL for fetch and show `disabled`
 for push. Fetching and pulling starter updates still work. This guards against
 accidentally publishing your local configuration with `git push`; it is not a
