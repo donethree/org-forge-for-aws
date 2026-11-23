@@ -61,12 +61,14 @@ test('Git Access owns organization and project Git workflows and pipeline approv
   expect(projectStart).toBeGreaterThan(orgStart);
   const org = git.slice(orgStart, projectStart);
   const project = git.slice(projectStart);
-  for (const required of ['--profile org-infra-admin', 'credential.helper=', 'credential.UseHttpPath=true',
+  expect(git).toContain('pip install git-remote-codecommit');
+  expect(git).not.toContain('credential.helper=');
+  for (const required of ['--profile org-infra-admin', 'codecommit::${HOME_REGION}://org-infra-admin@organization',
     'HEAD:refs/heads/main', '--no-rebase', 'OrgForgeOrganizationPipeline', 'ApproveFoundation',
     'Reconcile', 'pnpm pipeline status --org', 'pnpm pipeline logs --org',
     'config/organization.generated.ts', 'ACCOUNT_ACCESS.md#org-infra-admin']) expect(org, required).toContain(required);
   for (const required of ['--profile "$PROJECT_AUTHOR_PROFILE"', 'git switch -c',
-    'HEAD:refs/heads/', 'credential.UseHttpPath=true', 'pull request', 'delivery.branch',
+    'HEAD:refs/heads/', 'codecommit::${HOME_REGION}://${PROJECT_AUTHOR_PROFILE}@${PROJECT_REPOSITORY}', 'pull request', 'delivery.branch',
     'pnpm pipeline status --project', 'pnpm pipeline logs --project', 'pipelineDiagnostics',
     'ACCOUNT_ACCESS.md#source-access-profiles']) expect(project, required).toContain(required);
   for (const file of ['docs/ACCOUNT_ACCESS.md', 'docs/GETTING_STARTED.md']) expect(doc(file), file).toContain('GIT_ACCESS.md#');

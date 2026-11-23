@@ -15,6 +15,9 @@ pipeline. Commit a configuration change, review it and approve the rollout.
   assignments and delegated administration.
 - **Local profile setup** — `pnpm profiles setup --org` and
   `pnpm profiles setup --project <key>` discover and verify account/role profiles.
+- **Simple CodeCommit Git** — install `git-remote-codecommit`, configure a
+  profile-qualified `codecommit://` remote once, then use `git push codecommit`
+  and `git pull --no-rebase codecommit`; see [Git access](docs/GIT_ACCESS.md).
 - **Read-only diagnostics** — opt-in `OrgForgeDiagnostics` access across managed
   accounts, with infrastructure metadata and exact organization/registered project
   pipeline build/deployment logs; no application runtime logs.

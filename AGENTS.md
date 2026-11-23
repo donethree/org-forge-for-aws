@@ -101,19 +101,25 @@ Run these commands to validate code and inspect state safely:
     git fetch origin
     git pull --no-rebase origin main
     ```
-  - Sync from the organization's own CodeCommit repository (remote `codecommit`
-    in the organization checkout) using the CodeCommit credential helper:
+  - For operator Git after bootstrap has fully finished, install
+    `git-remote-codecommit` with `pip install git-remote-codecommit` and ensure
+    its executable is on PATH. Configure the organization's verified remote once
+    with its actual region and `org-infra-admin` profile. Inspect all effective
+    fetch/push URLs first; an explicit push URL must be reviewed/updated too:
     ```bash
-    git -c credential.helper= \
-        -c 'credential.helper=!aws --profile <org-infra-profile> --region <home-region> codecommit credential-helper $@' \
-        -c credential.UseHttpPath=true fetch --no-tags codecommit
-    git -c credential.helper= \
-        -c 'credential.helper=!aws --profile <org-infra-profile> --region <home-region> codecommit credential-helper $@' \
-        -c credential.UseHttpPath=true pull --no-rebase codecommit main
-    git -c credential.helper= \
-        -c 'credential.helper=!aws --profile <org-infra-profile> --region <home-region> codecommit credential-helper $@' \
-        -c credential.UseHttpPath=true push codecommit HEAD:refs/heads/main
+    git remote set-url codecommit "codecommit::<home-region>://org-infra-admin@organization"
+    git fetch --no-tags codecommit
+    git pull --no-rebase codecommit main
+    git push --set-upstream codecommit HEAD:refs/heads/main
     ```
+    With local `main` tracking `codecommit/main`, subsequent publication is just
+    `git push codecommit`. Project repos in source use their actual repository
+    name and `<key>-source-author` / beta/prod environment Author profile, or an
+    assigned source developer SSO profile, not diagnostics or SourceDeploy.
+    Renew the appropriate upstream SSO session when expired. See
+    `docs/GIT_ACCESS.md` for clone, existing-origin, Python/PATH and pushurl steps.
+    Bootstrap's internal HTTPS seed/authentication remains unchanged: do not
+    convert its remote before finish-bootstrap, or assume bootstrap accepts GRC.
   - Never rename or overwrite AWS-managed values in
     `config/organization.generated.ts` while resolving conflicts; generated
     values always win.

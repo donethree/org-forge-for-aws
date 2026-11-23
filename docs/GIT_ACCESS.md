@@ -13,18 +13,83 @@ does not switch your browser's account. Verify the account and role separately
 for CLI and console work. Diagnostics profiles grant neither Git access nor
 pipeline approval; never use management credentials to run project code.
 
-Set the actual home region in each new terminal:
+## One-time local Git setup
+
+Install [git-remote-codecommit](https://github.com/aws/git-remote-codecommit) using
+a supported Python and pip:
+
+```bash
+pip install git-remote-codecommit
+command -v git-remote-codecommit
+```
+
+Git must find `git-remote-codecommit` on `PATH`, including in any IDE terminal.
+If pip reports an externally managed Python, use an isolated environment rather
+than `sudo pip` or overriding system-Python protections:
+
+```bash
+python3 -m venv "$HOME/.venvs/codecommit"
+"$HOME/.venvs/codecommit/bin/python" -m pip install git-remote-codecommit
+export PATH="$HOME/.venvs/codecommit/bin:$PATH"
+```
+
+Keep that PATH entry in your shell configuration for future terminals. This is a
+local Git tool, not a pnpm dependency or an AWS infrastructure change.
+
+Set the actual repository/home region for the one-time URL setup below:
 
 ```bash
 export HOME_REGION='<home-region>'
 ```
 
-The examples use command-local CodeCommit credential helpers, not saved access
-keys or a global credential-helper change. Keep `credential.helper=` to clear
-inherited helpers and `credential.UseHttpPath=true` to distinguish repositories.
-Renew the upstream SSO login using [Account Access](ACCOUNT_ACCESS.md) when it
-expires. Do not paste credentials, SSO caches or sensitive pipeline output into
-Git or support messages.
+Use `codecommit::<region>://<profile>@<repository-name>`. For example,
+`codecommit::us-west-2://org-infra-admin@organization`. The shorter
+`codecommit://<profile>@<repository-name>` uses the profile's configured region;
+this guide keeps the region explicit. URLs contain a **profile name**, not a
+password, token, account ID or HTTPS endpoint. The profile selects the account.
+
+| Repository | Account | Git profile |
+| --- | --- | --- |
+| `organization` | org-infra | `org-infra-admin` (administrative) |
+| Actual project repository name | source | `<key>-source-author`, `<key>-<env>-source-author` for beta/prod, or an assigned source `CodeCommitDeveloper` SSO profile |
+
+Configure the profiles first using [Account Access](ACCOUNT_ACCESS.md). Operator
+role profiles use the upstream `management` SSO session: renew it with
+`aws sso login --profile management`, not `aws sso login` against the downstream
+Author/administrator role profile. A direct source developer SSO profile uses its
+own login instead. GRC resolves the existing profile/role chain and obtains
+temporary credentials; it does not grant permissions. Do not export access keys
+or create static Git passwords. Diagnostics profiles cannot push.
+
+Once the URL is stored, Git needs no repeated profile, region or AWS credential
+helper arguments, and `HOME_REGION` is not needed for ordinary Git operations.
+Unrelated HTTPS credential-helper settings can stay; there is no global helper
+configuration to replace. Keep the selected Python tool available on PATH and
+renew the upstream SSO session when expired. Never paste credentials, SSO caches
+or sensitive pipeline output into Git or support messages.
+
+**Bootstrap exception:** complete installation, including
+[Finish bootstrap](GETTING_STARTED.md#finish-bootstrap), before converting its
+`codecommit` remote. Bootstrap still expects/seeds its original HTTPS URL using
+its internal authentication; it does not accept a GRC remote as that seed URL.
+Routine GitOps below uses GRC without changing bootstrap code or AWS resources.
+
+### Existing remote checks
+
+Before changing a URL, inspect `git remote -v`, all fetch/push URLs and rewrites:
+
+```bash
+git config --show-origin --get-regexp 'url\..*\.(insteadof|pushinsteadof)'
+```
+
+No matching settings can return exit 1; that is normal. Do not overwrite an
+unrelated remote, multiple destinations or an unexplained rewrite. A separate
+`remote.<name>.pushurl` overrides the fetch URL for pushes: `git remote set-url`
+alone does **not** update it. If exactly one explicit push URL exists and is the
+same intended repository, update it too with
+`git remote set-url --push <name> "<same-GRC-URL>"`.
+Recheck **every** effective push URL; never enable a starter
+remote whose push URL is intentionally `disabled`.
 
 ## Organization repository
 
@@ -41,25 +106,27 @@ aws sts get-caller-identity --profile org-infra-admin --region "$HOME_REGION" --
 
 Check org-infra's account ID and your expected administrator role. In the AWS
 console, select **org-infra → CodeCommit → organization** in the home region.
-Use its actual HTTPS clone URL, also printed by bootstrap. You can read it with:
+Verify the installed repository, then form its profile-qualified GRC URL:
 
 ```bash
-ORGANIZATION_URL="$(aws codecommit get-repository \
+aws codecommit get-repository \
   --repository-name organization \
   --profile org-infra-admin --region "$HOME_REGION" \
-  --query 'repositoryMetadata.cloneUrlHttp' --output text --no-cli-pager)"
+  --query 'repositoryMetadata.repositoryName' --output text --no-cli-pager
+ORGANIZATION_URL="codecommit::${HOME_REGION}://org-infra-admin@organization"
 ```
 
 Stop if the lookup fails, returns an empty value or `None`, or selects the wrong
-account/repository. Check the URL before using it. CodeCommit HTTPS URLs do not
-include the account ID, so the verified caller matters.
+account/repository. Check the URL before using it. GRC URLs select a profile,
+not an account ID, so the verified caller matters.
 
 Choose your existing checkout layout; **do not clone again if you already have
 the intended organization checkout**:
 
 | Checkout | Organization remote | Starter remote |
 | --- | --- | --- |
-| Fresh clone of the organization CodeCommit repository | `origin` is CodeCommit; keep its push URL enabled | Optional separate `starter` remote, pushes disabled |
+| New clone below | `codecommit` is CodeCommit; keep its push URL enabled | Optional separate `starter` remote, pushes disabled |
+| Existing organization clone | `origin` may be CodeCommit; keep its push URL enabled | Optional separate `starter` remote, pushes disabled |
 | Original bootstrap checkout cloned from GitHub | `codecommit` is the organization repository | `origin` is the starter; its push URL stays `disabled` |
 
 Do not replace either remote blindly. If the checkout has a different layout,
@@ -70,18 +137,19 @@ inspect it and choose the actual organization remote explicitly.
 For a **new** clone only:
 
 ```bash
-git -c credential.helper= \
-    -c 'credential.helper=!aws --profile org-infra-admin --region "$HOME_REGION" codecommit credential-helper $@' \
-    -c credential.UseHttpPath=true clone "$ORGANIZATION_URL" org-forge-organization
+git clone --origin codecommit "$ORGANIZATION_URL" org-forge-organization
 cd org-forge-organization
 ```
 
 For an existing checkout, open that directory instead. Set `ORG_REMOTE` to the
-organization remote from the table: use `origin` for the new CodeCommit clone,
-or `codecommit` for the original bootstrap checkout.
+organization remote from the table. The examples use `codecommit` for both the
+new clone and the original bootstrap checkout. If an existing organization clone
+uses `origin` for CodeCommit, use `ORG_REMOTE=origin` throughout; or, only after
+verifying it and that no `codecommit` remote exists, rename that remote with
+`git remote rename origin codecommit`. Never rename the starter's `origin`.
 
 ```bash
-ORG_REMOTE=origin
+ORG_REMOTE=codecommit
 git status --short --branch
 git remote -v
 git remote get-url --all "$ORG_REMOTE"
@@ -89,11 +157,24 @@ git remote get-url --push --all "$ORG_REMOTE"
 git config --show-origin --get-regexp 'url\..*\.(insteadof|pushinsteadof)'
 ```
 
-Change `ORG_REMOTE=origin` to `ORG_REMOTE=codecommit` **before running the block**
-when using the bootstrap checkout. Verify **every** effective fetch/push URL is
-the intended org-infra repository. Review URL rewrites too; the final lookup can
-exit 1 when none exist. Do not disable the organization clone's `origin` push
-URL just because the starter's `origin` pushes are disabled.
+After verifying the existing destination, convert it once (no clone is needed):
+
+```bash
+git remote set-url "$ORG_REMOTE" "$ORGANIZATION_URL"
+git remote get-url --all "$ORG_REMOTE"
+git remote get-url --push --all "$ORG_REMOTE"
+```
+
+For a `codecommit` remote in `us-west-2`, the URL-setting command is simply:
+
+```bash
+git remote set-url codecommit codecommit::us-west-2://org-infra-admin@organization
+```
+
+Use your actual region. Follow [existing remote checks](#existing-remote-checks)
+for any explicit push URL or rewrite; update a verified single push URL too if
+present. Do not disable the organization clone's `origin` push URL just because
+the starter's `origin` pushes are disabled.
 
 ### 3. Pull the organization's latest changes
 
@@ -103,9 +184,8 @@ that work before continuing. Do not reset or discard it.
 
 ```bash
 git config --local pull.rebase false
-git -c credential.helper= \
-    -c 'credential.helper=!aws --profile org-infra-admin --region "$HOME_REGION" codecommit credential-helper $@' \
-    -c credential.UseHttpPath=true pull --no-rebase "$ORG_REMOTE" main
+git fetch --no-tags "$ORG_REMOTE"
+git pull --no-rebase "$ORG_REMOTE" main
 ```
 
 If this conflicts, stop before editing or pushing. Resolve against the correct
@@ -148,13 +228,23 @@ Stop on a failed validation or unexpected staged file/destination. Review for
 secrets and unrelated changes, then push normally:
 
 ```bash
-git -c credential.helper= \
-    -c 'credential.helper=!aws --profile org-infra-admin --region "$HOME_REGION" codecommit credential-helper $@' \
-    -c credential.UseHttpPath=true push "$ORG_REMOTE" HEAD:refs/heads/main
+git push --set-upstream "$ORG_REMOTE" HEAD:refs/heads/main
 ```
 
+This first push sets the upstream for your local `main`. With the `codecommit`
+remote configured and while on `main`, subsequent commands are just:
+
+```bash
+git fetch codecommit
+git pull --no-rebase codecommit
+git push codecommit
+```
+
+If retaining `origin` as the organization remote, substitute `origin` here. These
+commands still require a valid upstream SSO session and Git write authorization.
+
 A rejected non-fast-forward push means someone or the pipeline advanced the
-remote. Fetch/pull with the same helper, merge without rebasing, revalidate and
+remote. Fetch/pull using that remote, merge without rebasing, revalidate and
 review before trying again. Never force-push. Never rebase published commits.
 
 After the final **successful push**, record the full commit ID you published:
@@ -281,10 +371,12 @@ approval and Reconcile. Do not push to the starter or recreate the pipeline.
 ### 1. Verify repository access and clone
 
 The project must have a repository configured; account-only projects do not.
-The examples use the beta/prod administrator's repository-only **Author** path.
+The examples use the generated repository-only **Author** profile; the optional
+beta/prod environment profiles reach the same source role through AuthorBridge.
 Configure it using [Account Access → Source access profiles](ACCOUNT_ACCESS.md#source-access-profiles).
 An assigned source `CodeCommitDeveloper` SSO profile is another repository path;
-substitute its actual profile name in every Git/helper command when using it.
+substitute its actual profile name when setting the remote URL and verifying the
+caller, not on every Git command.
 Named sandboxes do not provide the beta/prod AuthorBridge path.
 
 ```bash
@@ -298,49 +390,59 @@ and the expected assigned SSO role instead. Do not clone using a diagnostics or
 management profile. Author does not grant pipeline viewing, approval or deployment
 permissions; those require separate authorized access below.
 
-Find the actual repository name/HTTPS URL in **source → CodeCommit**, the
+Find the actual repository name in **source → CodeCommit**, the
 project's handoff, or an authorized lookup. The repository name need not equal
 the project key. For example:
 
 ```bash
 PROJECT_REPOSITORY='<actual-project-repository-name>'
-PROJECT_URL="$(aws codecommit get-repository \
+aws codecommit get-repository \
   --repository-name "$PROJECT_REPOSITORY" \
   --profile "$PROJECT_AUTHOR_PROFILE" --region "$HOME_REGION" \
-  --query 'repositoryMetadata.cloneUrlHttp' --output text --no-cli-pager)"
+  --query 'repositoryMetadata.repositoryName' --output text --no-cli-pager
+PROJECT_URL="codecommit::${HOME_REGION}://${PROJECT_AUTHOR_PROFILE}@${PROJECT_REPOSITORY}"
 ```
 
 Stop on a failed/empty/`None` lookup or wrong repository. Check the intended
 source account, region and URL, then clone into a new local directory:
 
 ```bash
-git -c credential.helper= \
-    -c 'credential.helper=!aws --profile "$PROJECT_AUTHOR_PROFILE" --region "$HOME_REGION" codecommit credential-helper $@' \
-    -c credential.UseHttpPath=true clone "$PROJECT_URL" app
+git clone --origin codecommit "$PROJECT_URL" app
 cd app
-git remote get-url --all origin
-git remote get-url --push --all origin
+git remote get-url --all codecommit
+git remote get-url --push --all codecommit
 git config --show-origin --get-regexp 'url\..*\.(insteadof|pushinsteadof)'
 ```
 
-For an existing checkout, open it instead of cloning again and verify all
-effective remote URLs and rewrites. Here `origin` must be **this project's
-source-account CodeCommit repository**, not the organization or starter repo.
-The rewrite lookup can exit 1 when none exist. Keep its intended push URL enabled.
+For an existing checkout, open it instead of cloning again. Inspect its remotes
+first. If `codecommit` already names this project repository, update it; if absent,
+add it without replacing an unrelated `origin`:
+
+```bash
+# Existing codecommit remote, after verifying its destination:
+git remote set-url codecommit "$PROJECT_URL"
+# OR, only if codecommit is absent:
+git remote add codecommit "$PROJECT_URL"
+```
+
+Choose **one**, then check all fetch/push URLs using the lookups above and follow
+[existing remote checks](#existing-remote-checks) for explicit push URLs/rewrites.
+The remote must be **this project's source-account CodeCommit repository**, not
+the organization or starter repo. If `origin` already targets the same CodeCommit
+repository, you may instead update that remote and substitute `origin` throughout;
+do not keep using a stale HTTPS `origin` accidentally.
 
 ### 2. Check out a branch, change and push
 
 Find the configured **`delivery.branch`** and the project's review rules; do not
-assume it is `main`. Start with a clean working tree. Fetch current history with
-the same helper, then create a new feature branch from the delivery branch:
+assume it is `main`. Start with a clean working tree. Fetch current history, then
+create a new feature branch from the delivery branch:
 
 ```bash
 DELIVERY_BRANCH='<configured-delivery-branch>'
-git -c credential.helper= \
-    -c 'credential.helper=!aws --profile "$PROJECT_AUTHOR_PROFILE" --region "$HOME_REGION" codecommit credential-helper $@' \
-    -c credential.UseHttpPath=true fetch --no-tags origin
+git fetch --no-tags codecommit
 git branch --all
-git switch -c feature/my-change --no-track "origin/$DELIVERY_BRANCH"
+git switch -c feature/my-change --no-track "codecommit/$DELIVERY_BRANCH"
 ```
 
 Choose an unused feature-branch name. To resume an existing local branch, use
@@ -360,15 +462,23 @@ git diff
 git add <reviewed-paths>
 git diff --cached
 git commit -m "Describe the project change"
-git remote get-url --all origin
-git remote get-url --push --all origin
-git -c credential.helper= \
-    -c 'credential.helper=!aws --profile "$PROJECT_AUTHOR_PROFILE" --region "$HOME_REGION" codecommit credential-helper $@' \
-    -c credential.UseHttpPath=true push --set-upstream origin HEAD:refs/heads/feature/my-change
+git remote get-url --all codecommit
+git remote get-url --push --all codecommit
+git push --set-upstream codecommit HEAD:refs/heads/feature/my-change
 ```
 
-Use your actual feature-branch name consistently. For an existing shared branch,
-pull with the same helper and `--no-rebase` before editing; on a rejection,
+Use your actual feature-branch name consistently. That first push tracks the
+feature branch, **not** the protected delivery branch. Subsequent operations while
+on that feature branch need no credential arguments:
+
+```bash
+git fetch codecommit
+git pull --no-rebase codecommit
+git push codecommit
+```
+
+For an existing shared branch, verify its upstream with `git branch -vv` and pull
+from its intended branch with `--no-rebase` before editing; on a rejection,
 fetch/merge/revalidate instead of force-pushing. Stop on conflicts or unexpected
 remote destinations and preserve unrelated work.
 

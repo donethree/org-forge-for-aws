@@ -2,6 +2,13 @@
 
 ## Interrupted bootstrap
 
+Routine operator Git uses [git-remote-codecommit](GIT_ACCESS.md#one-time-local-git-setup).
+The internal bootstrap seeding/authentication described here is unchanged and
+still expects its exact HTTPS remote. Convert that remote to GRC only after
+bootstrap, including its finish pass, has completed. A later necessary bootstrap
+retry needs the original verified HTTPS seed destination, not a change to AWS
+accounts, repository resources or IAM grants.
+
 Inspect native CloudFormation state, then re-run `pnpm org-forge:bootstrap -- --profile management` when ownership and status are healthy. CloudFormation is the durable ownership authority, including inactive resources; generated IDs/Git HEAD are not. The per-target pending/owned/deleting journal recovers completed native work, but missing owned stacks, conflicting fingerprints, unreadable resources and failed/nonterminal stacks require inspection rather than blind retry. There is no separate application-state backend to reset. Normal pipeline artifact S3/KMS use is unrelated to ownership state.
 
 Bootstrap needs a real Git checkout, configured commit author, Git and AWS CLI on PATH, and no unrelated staged files. It checks prerequisites before management mutation and checks staging again before committing only `config/organization.generated.ts`. Pipeline phase 2 never commits generated files. A feature-branch checkout seeds its current HEAD to remote `refs/heads/main`; a stale or missing local main is not used. Unexpected remote history or a changed HEAD/ref aborts without force-pushing. Resolve it explicitly before rerunning. Seeding uses a refreshing member-account credential-process chain and per-command AWS Git helpers, with unrelated ambient profile/role selectors disabled. No AWS seed push is part of local tests (tests use temporary local bare repositories).

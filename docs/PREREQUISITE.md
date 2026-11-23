@@ -140,6 +140,12 @@ git --version
 aws --version
 ```
 
+For routine repository work **after installation**, also install Python/pip and
+`git-remote-codecommit` using the [one-time Git setup](GIT_ACCESS.md#one-time-local-git-setup).
+This enables profile-qualified `codecommit://` URLs and ordinary Git push/pull;
+it is not an additional bootstrap runtime dependency. No static Git credentials
+or account/permission changes are needed.
+
 ### Connect the CLI to Identity Center
 
 On your computer, run:

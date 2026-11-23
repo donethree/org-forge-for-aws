@@ -15,6 +15,7 @@ approval separately from diagnostics.
 | --- | --- |
 | Initial installation | Non-root management administrator, normally `BootstrapAdministrator`. |
 | Foundation administration | `org-infra-admin`, `source-admin`, optional `dns-admin`. |
+| Organization Git | `org-infra-admin`, embedded in the org-infra repository's GRC remote URL. |
 | Foundation inspection | `management-debug`, `org-infra-debug`, `source-debug`, optional `dns-debug`. |
 | Project administration/inspection | `<key>-<env>-admin` / `<key>-<env>-debug`. |
 | Project Git | `<key>-source-author`, or the corresponding environment/bridge path. |
@@ -83,6 +84,11 @@ Use this generated profile only for authorized org-infra administration and
 caller is org-infra's `assumed-role/OrganizationAccountAccessRole/`, not management.
 Before diagnostics enrollment, use the authorized administrator console path for
 the first pipeline approval; diagnostics cannot approve its own installation.
+
+After bootstrap is fully finished, use
+`codecommit::<region>://org-infra-admin@organization` as the local Git remote.
+Install `git-remote-codecommit` once; subsequent Git commands resolve this profile
+automatically. See [one-time Git setup](GIT_ACCESS.md#one-time-local-git-setup).
 
 ### source-admin
 
@@ -175,6 +181,18 @@ Setup reads actual deployed source/bridge roles and verifies the
 `OrgForgeSourceDeploymentRoleArn` output. It never guesses the `OfD` token or
 chooses an arbitrary environment as a profile's upstream identity. Use Author for
 Git. The Author role cannot deploy or assume SourceDeploy.
+
+For project Git, put `<key>-source-author` (or the selected beta/prod
+`<key>-<env>-source-author` profile) in
+`codecommit::<region>://<profile>@<actual-repository-name>`. The repository is in
+**source**; its name need not equal the project key. An assigned source
+`CodeCommitDeveloper` direct SSO profile is also valid, subject to its protected
+branch denies. Do not use SourceDeploy, `source-admin` or diagnostics as a shortcut
+around a denied author push. See [project Git setup](GIT_ACCESS.md#project-repositories).
+
+Renew the upstream `management` SSO login for the generated operator role chains;
+a direct developer SSO profile renews its own login. GRC uses the existing named
+profile chain without changing IAM/trust, account setup or CodeCommit resources.
 
 SourceDeploy is intentionally administrative in the **shared source account**;
 it is not an enforced per-project isolation boundary. It cannot substitute for

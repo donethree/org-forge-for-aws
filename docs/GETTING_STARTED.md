@@ -179,6 +179,13 @@ is `organization` in **org-infra**, not source. Check URL rewrites too; bootstra
 does not fully enforce these destination checks for you. Never force-push to
 resolve an unexpected repository history.
 
+Keep bootstrap's HTTPS remote unchanged until installation and
+[Finish bootstrap](#finish-bootstrap) are complete. Routine GitOps can then use
+the [GRC remote setup](GIT_ACCESS.md#one-time-local-git-setup). If an exceptional
+bootstrap retry is later required, its seed check still expects the exact HTTPS
+URL printed by bootstrap; inspect and restore that intended local remote first,
+not its AWS repository or permissions.
+
 ### Run preflight and bootstrap
 
 From the original checkout:
@@ -442,6 +449,13 @@ Follow [Git Access → Organization repository](GIT_ACCESS.md#organization-repos
 to clone or open the correct checkout, verify its remote layout and credentials,
 and pull the organization's latest history. CLI profile setup stays in
 [Account Access](ACCOUNT_ACCESS.md#foundation-account-cli-setup).
+
+Install `git-remote-codecommit` once, then set the verified `codecommit` remote to
+`codecommit::<home-region>://org-infra-admin@organization`. The Git guide covers
+existing remotes and explicit push URLs. With upstream tracking set, routine work
+uses `git pull --no-rebase codecommit` and `git push codecommit`, without repeated
+credential-helper arguments. Project repositories use their own source Author or
+assigned developer profile as described in [project Git](GIT_ACCESS.md#project-repositories).
 
 ### Change, review and push
 
