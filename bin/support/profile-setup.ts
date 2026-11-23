@@ -19,56 +19,95 @@ export interface SetupReport { changed: boolean; profiles: string[]; dryRun: boo
 
 export async function setupProfiles(args: ProfileArgs, deps: ProfileSetupDeps): Promise<SetupReport> {
   const { files, config } = deps;
+  const debugOnly = args.access === 'debug';
+  const diagnostics = args.access !== 'admin' && config.identity.permissions.diagnostics.enabled;
+  if (debugOnly && !diagnostics) throw new Error('diagnostics is disabled; enable/deploy it before setup --org-debug');
+  const confirmLogin = async (name: string, session: string) => {
+    const isDebug = name === 'management-debug';
+    deps.write(`Profile: ${name} | SSO session: ${session}`);
+    deps.write(isDebug
+      ? 'Sign in as the separate diagnostics user, NOT the management administrator. That user must already have OrgForgeDiagnostics assigned in the management and selected member accounts.'
+      : 'Sign in as your management administrator. For initial configuration select the management account and its authorized administrator permission set (BootstrapAdministrator or your existing selection).');
+    deps.write('Open the printed device-code URL in a dedicated browser profile or a fresh private window with no existing portal/IdP login. The default browser will NOT open. Check the signed-in user before approving. Session names alone cannot prove different users; no global logout is performed.');
+    if (!await deps.confirm(isDebug ? 'Confirm you will sign in as the separate diagnostics user?' : 'Confirm you will sign in as the management administrator?')) throw new Error('SSO user confirmation cancelled');
+  };
+  const login = async (name: string, selected: AwsFiles) => {
+    const doc = parseAwsConfig(readConfigFile(selected.configFile));
+    const session = doc.section(`profile ${name}`)!.sso_session;
+    await confirmLogin(name, session);
+    const region = doc.section(`sso-session ${session}`)!.sso_region;
+    await deps.sso(['sso', 'login', '--profile', name, '--region', region, '--use-device-code', '--no-browser'], selected.configFile);
+  };
+  let configured = false;
   let original = readConfigFile(files.configFile);
-  if (!parseAwsConfig(original).section('profile management')) {
-    if (args.scope.project) throw new Error('run pnpm profiles setup --org first');
+  const existing = parseAwsConfig(original);
+  const administratorSession = existing.section('profile management')?.sso_session ?? 'management-sso';
+  if (existing.section('profile management-debug')?.sso_session === administratorSession ||
+      existing.blocks.some((block) => block.header?.startsWith('profile ') &&
+        block.values.sso_role_name === 'OrgForgeDiagnostics' && block.values.sso_session === administratorSession)) {
+    throw new Error('administrator and diagnostics profiles share the same SSO session; configure distinct sessions before logging in (no automatic migration)');
+  }
+  if (!existing.section('profile management')) {
+    if (args.scope.project || debugOnly) throw new Error('run pnpm profiles setup --org first');
     if (args.dryRun) throw new Error('management SSO is not configured; run pnpm profiles setup --org interactively first');
-    if (!await deps.confirm('Configure the management administrator SSO login using your actual portal and directory region?')) throw new Error('setup cancelled');
+    await confirmLogin('management', 'management-sso');
+    deps.write('The AWS CLI session-name prompt is prefilled with management-sso: press Enter to keep it. Supply your actual portal URL/directory region; do not use the diagnostics user.');
     await withConfigTransaction(files, async (tx) => {
-      const candidate = tx.candidate(tx.original);
-      await deps.sso(['configure', 'sso', '--profile', 'management'], candidate);
-      const configured = readFileSync(candidate, 'utf8'); validateProfileChain(parseAwsConfig(configured), 'management'); tx.commit(configured);
+      const candidate = tx.candidate(mergeProfiles(tx.original, [{ name: 'management', values: { sso_session: 'management-sso', region: config.homeRegion, output: 'json' } }], []));
+      await deps.sso(['configure', 'sso', '--profile', 'management', '--use-device-code', '--no-browser'], candidate);
+      const text = readFileSync(candidate, 'utf8'); const doc = parseAwsConfig(text);
+      validateProfileChain(doc, 'management');
+      if (doc.section('profile management')!.sso_session !== 'management-sso') throw new Error('keep the prefilled management-sso session; no automatic session migration is performed');
+      // The wizard may update its selected session, but not silently repoint an
+      // existing same-named session from another installation.
+      mergeProfiles(tx.original, [], [{ name: 'management-sso', values: doc.section('sso-session management-sso')! }]);
+      tx.commit(text);
     });
+    configured = true;
     original = readConfigFile(files.configFile);
   }
   const doc = parseAwsConfig(original); const management = doc.section('profile management')!;
   validateProfileChain(doc, 'management');
   if (!management.sso_session) throw new Error('management must be a direct SSO profile; no authentication migration is performed');
   const adminSession = doc.section(`sso-session ${management.sso_session}`)!;
-  const ensureLogin = async (name: string, selected: AwsFiles, expected: { accountId: string; role: string }) => {
+  const ensureLogin = async (name: string, selected: AwsFiles, expected: { accountId: string; role: string }, fresh = false) => {
+    if (fresh && !args.dryRun) await login(name, selected);
     try { await deps.verify(name, selected, expected); }
     catch (error) {
-      if (!(error instanceof ProfileAuthenticationError) || args.dryRun) throw error;
-      if (!await deps.confirm(`Renew ${name}'s SSO login as its intended user?`)) throw new Error('SSO login cancelled');
-      await deps.sso(['sso', 'login', '--profile', name, '--region', config.homeRegion], selected.configFile);
+      if (!(error instanceof ProfileAuthenticationError) || error.reason !== 'session' || args.dryRun || args.scope.org) throw error;
+      await login(name, selected);
       await deps.verify(name, selected, expected);
     }
   };
-  await ensureLogin('management', files, { accountId: management.sso_account_id, role: `sso:${management.sso_role_name}` });
-  const inventory = await deps.inventory('management', files); const managementId = inventory.manifest.installation.managementAccountId;
-  if (management.sso_account_id !== managementId) throw new Error('management SSO profile and native installation account disagree');
-  const diagnostics = config.identity.permissions.diagnostics.enabled;
+  const managementId = management.sso_account_id;
+  if (debugOnly) for (const name of ['org-infra-admin', 'source-admin']) {
+    if (!doc.section(`profile ${name}`)) throw new Error('run pnpm profiles setup --org before setup --org-debug');
+    validateProfileChain(doc, name); // Static validation only: never authenticate admin here.
+  }
   if (args.scope.project) {
     for (const name of ['source-admin', ...(diagnostics ? ['management-debug', 'org-infra-debug', 'source-debug'] : [])]) {
-      if (!doc.section(`profile ${name}`)) throw new Error('run pnpm profiles setup --org before project setup');
+      if (!doc.section(`profile ${name}`)) throw new Error(`run pnpm profiles setup ${name.endsWith('-debug') ? '--org-debug' : '--org'} before project setup`);
     }
   }
-  const diagnosticsSession: PlannedSession = { name: doc.section('profile management-debug')?.sso_session ?? 'org-forge-debug', values: {
+  const diagnosticsSession: PlannedSession = { name: doc.section('profile management-debug')?.sso_session ?? 'management-debug', values: {
     sso_start_url: adminSession.sso_start_url, sso_region: adminSession.sso_region, sso_registration_scopes: 'sso:account:access',
   } };
   if (diagnostics && diagnosticsSession.name === management.sso_session) throw new Error('diagnostics needs a distinct SSO session, not the administrator session');
-  if (diagnostics && !args.dryRun && !await deps.confirm('Use the separate diagnostics user for the diagnostics SSO session. Confirm you will sign in as that user (session names alone cannot prove different users).')) throw new Error('diagnostics user confirmation cancelled');
+  if (!debugOnly) await ensureLogin('management', files, { accountId: managementId, role: `sso:${management.sso_role_name}` }, Boolean(args.scope.org && !configured));
+  let inventory = !debugOnly ? await deps.inventory('management', files) : undefined;
   return withConfigTransaction(files, async (tx) => {
     if (tx.original !== original) throw new Error('AWS configuration changed while discovering profiles; rerun setup');
     let seed = tx.original;
     if (diagnostics) seed = mergeProfiles(seed, [{ name: 'management-debug', values: { sso_session: diagnosticsSession.name,
       sso_account_id: managementId, sso_role_name: 'OrgForgeDiagnostics', region: config.homeRegion, output: 'json' } }], [diagnosticsSession]);
     const candidate = tx.candidate(seed); const selected = { ...files, configFile: candidate };
-    if (diagnostics) await ensureLogin('management-debug', selected, { accountId: managementId, role: 'sso:OrgForgeDiagnostics' });
-    const plan = await planProfiles({ config, inventory, scope: args.scope, management: { name: 'management', values: management }, diagnosticsSession,
+    if (diagnostics) await ensureLogin('management-debug', selected, { accountId: managementId, role: 'sso:OrgForgeDiagnostics' }, debugOnly);
+    if (debugOnly) inventory = await deps.inventory('management-debug', selected);
+    if (!inventory || inventory.manifest.installation.managementAccountId !== managementId) throw new Error('management SSO profile and native installation account disagree');
+    const plan = await planProfiles({ config, inventory, scope: args.scope, access: args.access, management: { name: 'management', values: management }, diagnosticsSession,
       readRole: deps.readRole, readStack: deps.readStack });
     const merged = mergeProfiles(seed, plan.profiles, plan.sessions);
-    assertNoCredentialOverrides(files.credentialsFile ? readConfigFile(files.credentialsFile) : '', [...plan.profiles.map((p) => p.name), 'management']);
+    assertNoCredentialOverrides(files.credentialsFile ? readConfigFile(files.credentialsFile) : '', plan.profiles.map((p) => p.name));
     tx.candidate(merged);
     for (const expected of plan.expected) await deps.verify(expected.name, selected, expected);
     for (const note of plan.notes) deps.write(note);

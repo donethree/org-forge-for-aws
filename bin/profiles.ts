@@ -6,10 +6,14 @@ import { localAwsFiles } from './support/native-discovery.js';
 import { profileRuntime } from './support/profile-runtime.js';
 import { parseHelperConfig as validateOrganizationConfig } from './support/organization-model.js';
 
-export const PROFILE_HELP = `usage: pnpm profiles setup --org | --project <key> [--dry-run] [--yes]
-Configure conventional administrator/access and separate diagnostics SSO profiles.
+export const PROFILE_HELP = `usage: pnpm profiles setup --org | --org-debug | --project <key> [--dry-run] [--yes]
+--org: administrator profiles only, reusing the prerequisite management role/session.
+--org-debug: diagnostics profiles only; requires --org setup and deployed diagnostics access.
+New SSO session defaults: management-sso (administrator), management-debug (diagnostics).
+Login prints a device-code URL: open it in the intended user's separate browser profile/private window.
+No default browser is opened, no global logout is performed; existing valid sessions are preserved.
 No account IDs, role ARNs or profile-name arguments required. Does not deploy AWS resources.
-Use --org after installation, then --project after successful organization Reconcile.
+Use --org after installation; --org-debug is separate. Use --project after successful organization Reconcile.
 --dry-run discovers/verifies without installing config or prompting for login.
 --yes accepts normal config changes, never identity confirmation or collisions.`;
 

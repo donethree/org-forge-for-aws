@@ -55,11 +55,16 @@ password, token, account ID or HTTPS endpoint. The profile selects the account.
 
 Configure the profiles first using [Account Access](ACCOUNT_ACCESS.md). Operator
 role profiles use the upstream `management` SSO session: renew it with
-`aws sso login --profile management`, not `aws sso login` against the downstream
+`aws sso login --profile management --use-device-code --no-browser`, not `aws sso login` against the downstream
 Author/administrator role profile. A direct source developer SSO profile uses its
 own login instead. GRC resolves the existing profile/role chain and obtains
 temporary credentials; it does not grant permissions. Do not export access keys
 or create static Git passwords. Diagnostics profiles cannot push.
+
+Open the login URL in the browser profile for that intended user. Administrator
+setup (`pnpm profiles setup --org`) and diagnostics setup
+(`pnpm profiles setup --org-debug`) are separate; diagnostics login is not needed
+to configure administrator Git access. Project setup remains `--project <key>`.
 
 Once the URL is stored, Git needs no repeated profile, region or AWS credential
 helper arguments, and `HOME_REGION` is not needed for ordinary Git operations.
@@ -197,12 +202,9 @@ may contain additional ownership/checkpoint information. See
 
 ### 4. Change, validate, commit and push
 
-In a new organization clone, configure your Git author and install dependencies
-once, if needed:
+In a new organization clone, install dependencies once, if needed:
 
 ```bash
-git config user.name "Your Name"
-git config user.email "your-author-email@example.com"
 pnpm install --frozen-lockfile
 ```
 
@@ -274,7 +276,7 @@ org-infra administrator or the assigned **ReleaseApprover** permission set.
 The platform's ReleaseApprover covers **only the organization pipeline**, not
 application pipelines. Do not select a diagnostics role to approve.
 
-After diagnostics enrollment and `pnpm profiles setup --org`, inspect without
+After diagnostics enrollment and `pnpm profiles setup --org-debug`, inspect without
 choosing a profile, starting or approving an execution:
 
 ```bash

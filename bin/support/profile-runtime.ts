@@ -6,7 +6,7 @@ import { CloudFormationClient } from '@aws-sdk/client-cloudformation';
 import { fromTemporaryCredentials } from '@aws-sdk/credential-providers';
 import type { HelperConfig as OrganizationConfig } from './organization-model.js';
 import { createStackReader as createInventoryReader } from './stack-reader.js';
-import { namedCredentials, nativeClients, readLocalInventory, verifyCaller, type AwsCredentialIdentityProvider } from './native-discovery.js';
+import { namedCredentials, nativeClients, readLocalInventory, verifyCaller, safeCredentialProvider, type AwsCredentialIdentityProvider } from './native-discovery.js';
 import type { AwsFiles } from './config-files.js';
 import type { ProfileSetupDeps } from './profile-setup.js';
 
@@ -14,10 +14,13 @@ export function profileRuntime(config: OrganizationConfig, files: Required<AwsFi
   const providers = new Map<string, AwsCredentialIdentityProvider>();
   const member = (accountId: string) => {
     if (!/^\d{12}$/.test(accountId)) throw new Error('invalid native account ID');
-    if (!providers.has(accountId)) providers.set(accountId, fromTemporaryCredentials({ masterCredentials: namedCredentials('management', files),
+    if (!providers.has(accountId)) {
+      const provider = fromTemporaryCredentials({ masterCredentials: namedCredentials('management', files),
       // Organizations creates this documented role in new member accounts. This
       // is only a lookup candidate: STS and GetRole below prove the actual role.
-      params: { RoleArn: `arn:aws:iam::${accountId}:role/OrganizationAccountAccessRole`, RoleSessionName: 'org-forge-profile-discovery', DurationSeconds: 3600 }, clientConfig: { region: config.homeRegion, maxAttempts: 1 } }));
+        params: { RoleArn: `arn:aws:iam::${accountId}:role/OrganizationAccountAccessRole`, RoleSessionName: 'org-forge-profile-discovery', DurationSeconds: 3600 }, clientConfig: { region: config.homeRegion, maxAttempts: 1 } });
+      providers.set(accountId, safeCredentialProvider(`${accountId}/OrganizationAccountAccessRole`, provider));
+    }
     return providers.get(accountId)!;
   };
   return { config, files, write: (text) => console.log(text),

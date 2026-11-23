@@ -27,6 +27,20 @@ test('foundation setup uses conventional profiles, actual account IDs and distin
   expect(result.sessions[0].values.sso_region).toBe('us-east-1');
   expect(result.profiles.find((p: any) => p.name === 'management')?.values.sso_role_name).toBe('BootstrapAdministrator');
 });
+test('admin planning excludes diagnostics even when diagnostics is enabled', async () => {
+  const f = fixture(); const plan = await planProfiles({ ...f.input, access: 'admin' } as any);
+  expect(plan.profiles.map((p) => p.name)).toEqual(['management', 'org-infra-admin', 'source-admin']);
+  expect(plan.sessions).toEqual([]);
+  expect(plan.profiles[0].values).toEqual(management.values);
+});
+test('debug planning requires no administrator role reads and omits admin profiles', async () => {
+  const f = fixture(); const plan = await planProfiles({ ...f.input, access: 'debug',
+    async readRole() { throw new Error('debug must not read administrator roles'); } } as any);
+  expect(plan.profiles.map((p) => p.name)).toEqual(['management-debug', 'org-infra-debug', 'source-debug']);
+  expect(plan.expected.every((p) => !p.administrative)).toBe(true);
+  f.config.identity.permissions.diagnostics.enabled = false;
+  await expect(planProfiles({ ...f.input, access: 'debug' } as any)).rejects.toThrow(/diagnostics.*disabled/i);
+});
 test('project setup has stable environment names and no unrelated profile retargeting', async () => {
   const f = fixture(); const result = await planProfiles({ ...f.input, scope: { project: 'payments' } });
   expect(result.profiles.map((p: any) => p.name).sort()).toEqual(['payments-beta-admin', 'payments-beta-debug']);
@@ -65,7 +79,7 @@ async function setupFixture(run: (f: any) => Promise<void>) {
   writeFileSync(configFile, initial); writeFileSync(credentialsFile, ''); const f = fixture();
   const messages: string[] = [];
   const deps = { config: f.config, files: { configFile, credentialsFile }, write: (text: string) => messages.push(text),
-    async confirm() { return true; }, async sso() { throw new Error('unexpected interactive login'); },
+    async confirm() { return true; }, async sso() {},
     async inventory() { return f.context.inventory; },
     async verify(name: string, files: any, expected: any) {
       const p = parseAwsConfig(readFileSync(files.configFile, 'utf8')).section(`profile ${name}`);
@@ -86,11 +100,13 @@ test('setup dry-run verifies candidates but does not change real config; accepte
   expect(readFileSync(f.configFile, 'utf8')).toBe(installed);
 }));
 test('diagnostics denial and identity confirmation cannot be bypassed with --yes', async () => setupFixture(async (f) => {
+  await setupProfiles(parseProfileArgs(['setup', '--org', '--yes']), f.deps);
+  const before = readFileSync(f.configFile, 'utf8');
   f.deps.verify = async (name: string) => { if (name === 'source-debug') throw new Error('diagnostics access denied'); };
-  await expect(setupProfiles(parseProfileArgs(['setup', '--org', '--yes']), f.deps)).rejects.toThrow(/denied/);
-  expect(readFileSync(f.configFile, 'utf8')).toBe(initial);
+  await expect(setupProfiles(parseProfileArgs(['setup', '--org-debug', '--yes']), f.deps)).rejects.toThrow(/denied/);
+  expect(readFileSync(f.configFile, 'utf8')).toBe(before);
   f.deps.confirm = async () => false;
-  await expect(setupProfiles(parseProfileArgs(['setup', '--org', '--yes']), f.deps)).rejects.toThrow(/cancel|confirm/i);
+  await expect(setupProfiles(parseProfileArgs(['setup', '--org-debug', '--yes']), f.deps)).rejects.toThrow(/cancel|confirm/i);
 }));
 test('project setup requires foundation setup rather than silently inventing a new login', async () => setupFixture(async (f) => {
   await expect(setupProfiles(parseProfileArgs(['setup', '--project', 'payments']), f.deps)).rejects.toThrow(/setup --org/);
@@ -99,6 +115,7 @@ test('project setup requires foundation setup rather than silently inventing a n
 
 test('project refresh adds its profiles without changing foundation or unrelated profiles', async () => setupFixture(async (f) => {
   await setupProfiles(parseProfileArgs(['setup', '--org', '--yes']), f.deps);
+  await setupProfiles(parseProfileArgs(['setup', '--org-debug', '--yes']), f.deps);
   const before = parseAwsConfig(readFileSync(f.configFile, 'utf8'));
   await setupProfiles(parseProfileArgs(['setup', '--project', 'payments', '--yes']), f.deps);
   const after = parseAwsConfig(readFileSync(f.configFile, 'utf8'));
@@ -107,13 +124,13 @@ test('project refresh adds its profiles without changing foundation or unrelated
   expect(after.section('profile personal')).toEqual(before.section('profile personal'));
 }));
 
-test('expired management SSO renews only that selected session and then verifies it', async () => setupFixture(async (f) => {
+test('management setup freshly logs in only that selected session before verification', async () => setupFixture(async (f) => {
   const originalVerify = f.deps.verify; let expired = true; const logins: string[][] = [];
   f.deps.verify = async (...args: any[]) => {
-    if (args[0] === 'management' && expired) { expired = false; throw new ProfileAuthenticationError('expired'); }
+    if (args[0] === 'management' && expired) throw new ProfileAuthenticationError('expired');
     return originalVerify(...args);
   };
-  f.deps.sso = async (args: string[]) => { logins.push(args); };
+  f.deps.sso = async (args: string[]) => { logins.push(args); expired = false; };
   await setupProfiles(parseProfileArgs(['setup', '--org', '--yes']), f.deps);
-  expect(logins).toEqual([['sso', 'login', '--profile', 'management', '--region', 'us-west-2']]);
+  expect(logins).toEqual([['sso', 'login', '--profile', 'management', '--region', 'us-east-1', '--use-device-code', '--no-browser']]);
 }));

@@ -151,7 +151,8 @@ or account/permission changes are needed.
 On your computer, run:
 
 ```bash
-aws configure sso --profile management
+aws configure sso --profile management \
+  --use-device-code --no-browser
 ```
 
 Use these wizard settings:
@@ -167,17 +168,29 @@ Use these wizard settings:
 | Default client region | Your home region, such as `us-west-2` |
 | Output format | `json` |
 
-Sign in with your Identity Center user when the browser opens. The wizard saves
+Open the printed verification URL in your management administrator's browser
+profile or a fresh private window; sign in as that user and select
+**management → BootstrapAdministrator**. The default browser is not opened.
+The wizard saves
 the profile in `~/.aws/config`. Log in and check the selected account:
 
 ```bash
-aws sso login --profile management
+aws sso login --profile management --use-device-code --no-browser
 aws sts get-caller-identity --profile management --region us-west-2 --no-cli-pager
 ```
 
 The returned `Account` must be your intended management account ID. Renew an
-expired session with `aws sso login --profile management`; do not copy temporary
+expired session with `aws sso login --profile management --use-device-code --no-browser`; do not copy temporary
 credentials into files or create long-lived keys for this setup.
+
+Keep this prerequisite profile/session after bootstrap. Later,
+`pnpm profiles setup --org` reuses `management` and `management-sso`, preserving
+`BootstrapAdministrator`; it does not replace that permission set with
+`OrganizationAdmin` or create a conflicting administrator login. If you already
+deliberately use an authorized `OrganizationAdmin` selection, setup preserves it
+too. Diagnostics is a separate user/session configured only with
+`pnpm profiles setup --org-debug` after deployment/enrollment; it does not modify
+this bootstrap administrator. See [account setup](ACCOUNT_ACCESS.md#foundation-account-cli-setup).
 
 If you already have an authorized non-root administrator profile, you can reuse
 it instead. Substitute its name wherever the walkthrough uses `management`.

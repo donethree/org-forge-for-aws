@@ -1,5 +1,6 @@
 export type Scope = { org: true; project?: never } | { project: string; org?: never };
-export interface ProfileArgs { command: 'setup'; scope: Scope; dryRun: boolean; yes: boolean; help: boolean }
+export type ProfileAccess = 'admin' | 'debug' | 'all';
+export interface ProfileArgs { command: 'setup'; scope: Scope; access: ProfileAccess; dryRun: boolean; yes: boolean; help: boolean }
 export interface PipelineArgs { command: 'status' | 'logs'; scope: Scope; pipeline?: string; execution?: string; action?: string; limit: number; help: boolean }
 const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
@@ -9,7 +10,7 @@ function parse(raw: string[], family: 'profiles' | 'pipeline'): Record<string, s
   const command = args.shift();
   if (family === 'profiles' ? command !== 'setup' : !['status', 'logs'].includes(command ?? '')) throw new Error(`expected ${family === 'profiles' ? 'setup' : 'status or logs'}`);
   const result: Record<string, string | boolean> = { command: command! };
-  const boolean = family === 'profiles' ? ['--org', '--dry-run', '--yes'] : ['--org'];
+  const boolean = family === 'profiles' ? ['--org', '--org-debug', '--dry-run', '--yes'] : ['--org'];
   const valued = family === 'profiles' ? ['--project'] : ['--project', '--pipeline', '--execution', ...(command === 'logs' ? ['--limit', '--action'] : [])];
   for (let i = 0; i < args.length; i++) {
     const flag = args[i]; const key = flag.replace(/^--/, '');
@@ -21,13 +22,14 @@ function parse(raw: string[], family: 'profiles' | 'pipeline'): Record<string, s
       result[key] = value;
     } else throw new Error(`unsupported argument ${flag}`);
   }
-  if (Boolean(result.org) === Boolean(result.project)) throw new Error('choose exactly one of --org and --project <key>');
+  if ([result.org, result['org-debug'], result.project].filter(Boolean).length !== 1) throw new Error(`choose exactly one of --org${family === 'profiles' ? ', --org-debug' : ''} and --project <key>`);
   if (result.project && (!slug.test(String(result.project)) || String(result.project).length > 40)) throw new Error('invalid project key');
   return result;
 }
 export function parseProfileArgs(raw: string[]): ProfileArgs {
   const p = parse(raw, 'profiles');
-  return { command: 'setup', scope: p.org ? { org: true } : { project: String(p.project ?? '') }, dryRun: Boolean(p['dry-run']), yes: Boolean(p.yes), help: Boolean(p.help) };
+  return { command: 'setup', scope: p.org || p['org-debug'] ? { org: true } : { project: String(p.project ?? '') },
+    access: p['org-debug'] ? 'debug' : p.org ? 'admin' : 'all', dryRun: Boolean(p['dry-run']), yes: Boolean(p.yes), help: Boolean(p.help) };
 }
 export function parsePipelineArgs(raw: string[]): PipelineArgs {
   const p = parse(raw, 'pipeline');

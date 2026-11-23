@@ -35,8 +35,34 @@ export function validateProfileChain(doc: AwsConfigDocument, name: string, visit
   return [...visited];
 }
 
-export class ProfileAuthenticationError extends Error {}
+export type AuthenticationFailure = 'session' | 'access' | 'configuration' | 'provider';
+export class ProfileAuthenticationError extends Error {
+  constructor(message: string, readonly reason: AuthenticationFailure = 'session') { super(message); }
+}
+function authenticationFailure(error: unknown): AuthenticationFailure {
+  // Inspect for known categories, but never forward SDK messages/responses: they
+  // can contain service details or secrets from upstream providers.
+  const text = error instanceof Error ? `${error.name} ${error.message}` : '';
+  if (/forbidden|access.?denied|no access|not authorized|not authorised/i.test(text)) return 'access';
+  if (/expired|unauthorized|invalid.?grant|token.*(?:not found|invalid)|session.*(?:not found|invalid)/i.test(text)) return 'session';
+  if (/profile.*(?:not found|missing|invalid)|sso.session.*(?:missing|not found)|conflicting sso/i.test(text)) return 'configuration';
+  return 'provider';
+}
 export type AwsCredentialIdentityProvider = ReturnType<typeof fromSSO>;
+export function safeCredentialProvider(profile: string, provider: AwsCredentialIdentityProvider): AwsCredentialIdentityProvider {
+  return async () => {
+    try { return await provider(); }
+    catch (error) {
+      if (error instanceof ProfileAuthenticationError) throw error; // Preserve the actual upstream source.
+      const reason = authenticationFailure(error);
+      const action = { session: 'SSO session is missing, invalid or expired; renew the intended upstream session',
+        access: 'role access was denied; verify the intended browser user and assigned account/permission set',
+        configuration: 'SSO profile/session configuration could not be resolved; review the selected configuration',
+        provider: 'SDK credential resolution failed; check SDK/network/service availability rather than repeatedly switching users' }[reason];
+      throw new ProfileAuthenticationError(`cannot authenticate profile ${profile} [${reason}]: ${action}; no fallback credentials used`, reason);
+    }
+  };
+}
 export function namedCredentials(profile: string, files: AwsFiles): AwsCredentialIdentityProvider {
   const credentialsFile = files.credentialsFile ?? localAwsFiles().credentialsFile;
   const doc = parseAwsConfig(readConfigFile(files.configFile));
@@ -55,10 +81,7 @@ export function namedCredentials(profile: string, files: AwsFiles): AwsCredentia
         DurationSeconds: Number.parseInt(role.duration_seconds ?? '3600', 10), ExternalId: role.external_id, SerialNumber: role.mfa_serial },
     });
   }
-  return async () => {
-    try { return await provider(); }
-    catch { throw new ProfileAuthenticationError(`cannot authenticate profile ${profile}; renew its upstream SSO session (pnpm profiles setup --org); no fallback credentials used`); }
-  };
+  return safeCredentialProvider(profile, provider);
 }
 
 export async function verifyCaller(sts: Pick<STSClient, 'send'>, expected: { accountId: string; role: string }): Promise<void> {

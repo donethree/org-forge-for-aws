@@ -126,7 +126,7 @@ test('CLI setup is canonical in Account Access and separates foundation from pro
   const project = access.slice(projectStart, access.indexOf('## Troubleshooting', projectStart));
   for (const required of ['PREREQUISITE.md#5-create-the-management-profile',
     'pnpm profiles setup --org', 'management-debug', 'org-infra-debug', 'source-debug',
-    'org-forge-debug', 'sso:account:access',
+    'pnpm profiles setup --org-debug', 'management-sso', '--no-browser', 'sso:account:access',
     'AWSReservedSSO_OrgForgeDiagnostics_', 'org-infra-admin', 'source-admin',
     'OrgForgeOrganizationPipeline', 'dns-debug']) expect(foundation, required).toContain(required);
   expect(foundation).not.toContain('[profile app-beta-debug]');
@@ -140,7 +140,7 @@ test('CLI setup is canonical in Account Access and separates foundation from pro
 test('account setup preserves SSO, sandbox and credential-boundary safeguards', () => {
   const access = doc('docs/ACCOUNT_ACCESS.md').replace(/\s+/g, ' ');
   expect(access).toMatch(/do not overwrite[^.]*unrelated/i);
-  expect(access).toMatch(/reuse[^.]*org-forge-debug/i);
+  expect(access).toMatch(/reuse[^.]*management-debug/i);
   expect(access).toMatch(/Identity Center region[^.]*differ[^.]*workload region/i);
   expect(access).toMatch(/AuthorBridge roles[^.]*only[^.]*beta\/prod[^.]*not[^.]*sandbox/i);
   expect(access).toMatch(/sandbox[^.]*assigned permission set/i);

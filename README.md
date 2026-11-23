@@ -13,8 +13,10 @@ pipeline. Commit a configuration change, review it and approve the rollout.
   project-specific author access.
 - **IAM Identity Center** — configure directory groups, permission sets, account
   assignments and delegated administration.
-- **Local profile setup** — `pnpm profiles setup --org` and
-  `pnpm profiles setup --project <key>` discover and verify account/role profiles.
+- **Local profile setup** — `pnpm profiles setup --org` configures administrator
+  access; `pnpm profiles setup --org-debug` separately configures diagnostics.
+  Device-code login avoids the default browser; the prerequisite management role
+  is preserved. `pnpm profiles setup --project <key>` reuses foundation sessions.
 - **Simple CodeCommit Git** — install `git-remote-codecommit`, configure a
   profile-qualified `codecommit://` remote once, then use `git push codecommit`
   and `git pull --no-rebase codecommit`; see [Git access](docs/GIT_ACCESS.md).

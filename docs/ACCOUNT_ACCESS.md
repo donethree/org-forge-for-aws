@@ -35,25 +35,43 @@ After installation, from your organization's checkout:
 pnpm profiles setup --org
 ```
 
-The script reuses the `management` SSO login. If it is missing, it guides you
-through the initial AWS CLI v2 wizard using that profile name internally. You
-still supply the actual portal URL, directory region and management administrator
-selection once; the script cannot discover an organization before authentication.
-It then reads native CloudFormation account identities rather than stale generated
-IDs and configures/validates:
+This command configures **administrator profiles only**. It reuses the prerequisite
+`management` profile and `management-sso` session, preserving the selected account
+and permission set (`BootstrapAdministrator`, or an existing authorized
+`OrganizationAdmin`). It does not rerun the configure wizard for an existing valid
+profile or switch between those permission sets.
+
+Before login it asks you to confirm the **management administrator** identity.
+Open the printed device-code URL in that user's dedicated browser profile or a
+fresh private window with no existing portal/IdP login. CLI login uses
+`--use-device-code --no-browser`: setup does not open your default browser, run
+global logout or clear your other sessions. Verify the displayed browser user
+before approving. Existing browser/IdP authentication can still select a user
+automatically; the script cannot erase those browser sessions.
+
+If `management` is missing, setup guides you through the AWS CLI v2 wizard. Its
+session-name prompt is prefilled with `management-sso`; press Enter to keep it.
+Supply your actual portal URL, directory region and management account/administrator
+role. No session name needs to be invented. Setup reads native CloudFormation
+account identities rather than stale generated IDs and configures/validates:
 
 | Profiles | Credentials |
 | --- | --- |
 | `management` | Existing direct administrator SSO selection, preserved. |
 | `org-infra-admin`, `source-admin`, optional `dns-admin` | Verified `OrganizationAccountAccessRole` through management. |
-| `management-debug`, `org-infra-debug`, `source-debug`, optional `dns-debug` | Direct `OrgForgeDiagnostics` SSO, never an administrator role chain. |
+
+Diagnostics login/assignments are **not** required for `--org`; configure them
+separately with `--org-debug` below. Neither command creates AWS permissions,
+users or memberships. Existing valid custom session names are shown and preserved,
+not automatically renamed to the defaults.
 
 No account IDs, role ARNs or profile names are command arguments. The script
 shows each actual account/role/region, checks callers, previews the changes,
 backs up your local config and installs the verified profiles. It does not
 overwrite unrelated profiles or change either organization config file. Do not
 overwrite unrelated sections manually to bypass a collision. A rerun
-is safe and identical state is a no-op. Setup never writes shared credentials or
+is safe and identical configuration is a no-op; interactive organization reruns
+still request a fresh login for their selected access path. Setup never writes shared credentials or
 static keys; AWS CLI manages its normal private SSO token cache. Do not commit
 AWS config, backups, SSO caches or diagnostic snapshots.
 
@@ -109,9 +127,29 @@ the **entire execution**, including **Reconcile**, to show **Succeeded**, and ha
 an Identity Center administrator enroll the intended diagnostics user. Confirm
 `OrgForgeDiagnostics` is available in the portal for the intended accounts.
 
+After administrator profile setup and diagnostics enrollment, run separately:
+
+```bash
+pnpm profiles setup --org-debug
+```
+
+This command configures `management-debug`, `org-infra-debug`, `source-debug` and
+optional `dns-debug`. It authenticates/reads native inventory using diagnostics,
+never authenticates your management administrator or assumes an administrator
+role, and leaves the management profile/session unchanged.
+
 Setup asks you to use that **separate diagnostics user**, then reuse the
-`org-forge-debug` SSO session across its profiles (or preserve an existing separate
-diagnostics session name). Administrator and diagnostics sessions remain distinct.
+`management-debug` SSO session across its profiles (or preserve an existing separate
+diagnostics session name). This default session and the management-debug profile
+have the same name but are distinct AWS config sections. The diagnostics portal
+URL/directory region are reused from management; there is no second configure
+wizard or session-name prompt. Administrator and diagnostics sessions remain distinct.
+
+**Do not continue as the management user already signed into your normal browser.**
+Open the printed verification URL in a dedicated diagnostics browser profile or
+a fresh private window with no existing login, then sign in as the diagnostics
+user already assigned `OrgForgeDiagnostics`. Setup uses device-code/no-browser
+login and verifies the actual diagnostics role/account before saving profiles.
 Separate session names alone cannot prove different underlying users: select the
 correct user in the browser and confirm it when prompted. No user/membership
 enumeration is used to infer identity.
@@ -135,6 +173,15 @@ credentials. Expired SSO must be renewed as the intended diagnostics user, not
 worked around with temporary keys. Account sessions remain one hour; valid shared
 SSO sessions can refresh them. See [policy boundaries](DIAGNOSTICS_POLICY.md).
 
+For a fresh diagnostics login and revalidation, rerun `pnpm profiles setup --org-debug`.
+For a read-only preview without login or installation, add `--dry-run`; `--yes`
+cannot skip user confirmation. A role-access denial means check the browser user
+and assigned account/permission set; do not switch to administrator credentials.
+Credential-resolution errors distinguish session, access, configuration and other SDK/provider failures
+without dumping credential objects or raw SDK error bodies. Failed setup releases
+its lock and does not install the bulk candidate profiles. A first management
+wizard's separately saved seed can remain, as described above.
+
 ## Project account CLI setup
 
 After the organization pipeline has successfully provisioned the new project
@@ -144,7 +191,8 @@ through **Reconcile**, run:
 pnpm profiles setup --project <key>
 ```
 
-Run foundation setup first. The command reuses its administrator and diagnostics
+Run `--org` first and, when diagnostics is enabled, complete `--org-debug` as well.
+Project setup is unchanged: the command reuses its administrator and diagnostics
 sessions; no new project-specific SSO wizard or profile-name argument is needed.
 It reads the actual enabled, active, deployed project environments. A pending or
 missing enabled account/role stops setup rather than inventing IDs. Existing

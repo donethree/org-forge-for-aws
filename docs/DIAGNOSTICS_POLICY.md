@@ -6,6 +6,14 @@ account sessions and no managed-policy attachments, enabled with
 SSO profiles and disabling access, follow
 [Getting started](GETTING_STARTED.md#read-only-diagnostics).
 
+Local diagnostics profiles are configured separately with
+`pnpm profiles setup --org-debug` after administrator setup and diagnostics
+deployment/enrollment. Its default SSO session is `management-debug`, distinct
+from administrator `management-sso`. Sign in as the diagnostics user using the
+printed device-code URL in an isolated browser profile/private window; no global
+logout or IAM changes are performed. `pnpm profiles setup --org` configures only
+administrator profiles and preserves the prerequisite BootstrapAdministrator role.
+
 The deterministic [policy builder](../lib/access/diagnostics-policy.ts) defines
 policy version **2**. It deliberately does not use AWS `ReadOnlyAccess`. The
 exact action inventory below is the capability boundary, not a promise that an

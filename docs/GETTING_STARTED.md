@@ -19,8 +19,6 @@ git clone <your-repository-url> org-forge
 cd org-forge
 git remote set-url --push origin disabled
 git remote -v
-git config user.name "Your Name"
-git config user.email "your-author-email@example.com"
 pnpm install --frozen-lockfile
 cp config/organization.config.example.ts config/organization.config.ts
 ```
@@ -254,10 +252,20 @@ for management, org-infra and source. It covers administrator profiles, direct
 SSO, account/role checks and separate read-only diagnostics profiles. Project
 profiles are documented under [Project account CLI setup](ACCOUNT_ACCESS.md#project-account-cli-setup).
 
-Run `pnpm profiles setup --org` once; after provisioning a project, run
-`pnpm profiles setup --project <key>`. Setup discovers native IDs and verifies all
-generated profiles without manual account/role copying. Separate administrator
-and diagnostics users still require their own SSO logins.
+Run `pnpm profiles setup --org` for administrator profiles only. It reuses the
+prerequisite `management` profile/session and preserves `BootstrapAdministrator`
+or your existing authorized role; it does not configure diagnostics or replace
+that role. After diagnostics deployment/enrollment, run
+`pnpm profiles setup --org-debug` separately. New-session defaults are
+`management-sso` and `management-debug`; valid existing session names are preserved.
+Each command clearly identifies the intended user and prints a device-code URL:
+open it in that user's dedicated browser profile or a fresh private window, not
+an already signed-in administrator browser. Neither opens the default browser or
+runs global logout. Setup verifies the actual account/role before saving profiles.
+
+After provisioning a project, run `pnpm profiles setup --project <key>` using the
+established foundation sessions. Setup discovers native IDs and verifies generated
+profiles without manual account/role copying. Project setup is otherwise unchanged.
 
 #### org-infra-admin
 
@@ -277,6 +285,8 @@ After [enabling diagnostics](#read-only-diagnostics), the entire pipeline
 execution succeeds and group enrollment is complete, follow
 [Foundation diagnostics profiles](ACCOUNT_ACCESS.md#foundation-diagnostics-profiles-read-only)
 for the three foundation CLI profiles, shared SSO session and read-only checks.
+Run `pnpm profiles setup --org-debug` as the separate diagnostics user, not the
+management administrator. Its default SSO session is `management-debug`.
 Use [Project diagnostics profiles](ACCOUNT_ACCESS.md#project-diagnostics-profiles-read-only)
 for beta, prod and named sandboxes. Diagnostics cannot approve the first installation.
 

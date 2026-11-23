@@ -1,7 +1,7 @@
 import type { HelperConfig as OrganizationConfig } from './organization-model.js';
 import type { InventorySnapshot, OwnedStackSnapshot } from '../../lib/inventory/types.js';
 import { selectHelperAccounts as selectActiveAccounts } from './organization-model.js';
-import type { Scope } from './arguments.js';
+import type { Scope, ProfileAccess } from './arguments.js';
 import type { PlannedProfile, PlannedSession } from './aws-config.js';
 
 export interface ExpectedProfile { name: string; accountId: string; role: string; administrative: boolean }
@@ -11,13 +11,16 @@ export interface ProfileReaders {
   readStack(accountId: string, region: string, name: string): Promise<OwnedStackSnapshot | null>;
 }
 export async function planProfiles(input: ProfileReaders & { config: OrganizationConfig; inventory: InventorySnapshot;
-  scope: Scope; management: PlannedProfile; diagnosticsSession: PlannedSession }): Promise<ProfilePlan> {
+  scope: Scope; access?: ProfileAccess; management: PlannedProfile; diagnosticsSession: PlannedSession }): Promise<ProfilePlan> {
   const { config, inventory, scope } = input; const active = selectActiveAccounts(config, inventory);
   const managementId = inventory.manifest.installation.managementAccountId;
   const result: ProfilePlan = { profiles: [], sessions: [], expected: [], notes: [] };
-  const diagnostics = config.identity.permissions.diagnostics.enabled;
+  const admin = input.access !== 'debug';
+  if (input.access === 'debug' && !config.identity.permissions.diagnostics.enabled) throw new Error('diagnostics is disabled; enable and deploy it before --org-debug setup');
+  const diagnostics = input.access !== 'admin' && config.identity.permissions.diagnostics.enabled;
   if (diagnostics && input.diagnosticsSession.name === input.management.values.sso_session) throw new Error('administrator and diagnostics require distinct SSO session names');
-  if (diagnostics) result.sessions.push(input.diagnosticsSession); else result.notes.push('Diagnostics is disabled; only authorized administrator/access profiles are configured.');
+  if (diagnostics) result.sessions.push(input.diagnosticsSession);
+  else result.notes.push(input.access === 'admin' ? 'Administrator profiles only. Run setup --org-debug separately for diagnostics.' : 'Diagnostics is disabled; only authorized administrator/access profiles are configured.');
   const add = (name: string, values: Record<string, string>, accountId: string, role: string, administrative = false) => {
     result.profiles.push({ name, values }); result.expected.push({ name, accountId, role, administrative });
   };
@@ -39,11 +42,12 @@ export async function planProfiles(input: ProfileReaders & { config: Organizatio
   };
   if (scope.org) {
     if (input.management.values.sso_account_id !== managementId) throw new Error('management profile account differs from native installation');
-    add('management', { ...input.management.values }, managementId, `sso:${input.management.values.sso_role_name}`, true);
+    if (admin) add('management', { ...input.management.values }, managementId, `sso:${input.management.values.sso_role_name}`, true);
     addDebug('management-debug', managementId, config.homeRegion);
     for (const key of ['org-infra', 'source', ...(config.foundation.dns.enabled ? ['dns'] : [])]) {
       const account = requireAccount(`foundation/${key}`);
-      await addAdmin(`${key}-admin`, account.accountId, config.homeRegion); addDebug(`${key}-debug`, account.accountId, config.homeRegion);
+      if (admin) await addAdmin(`${key}-admin`, account.accountId, config.homeRegion);
+      addDebug(`${key}-debug`, account.accountId, config.homeRegion);
     }
     return result;
   }
