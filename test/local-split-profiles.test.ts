@@ -6,6 +6,7 @@ import { setupProfiles, type ProfileSetupDeps } from '../bin/support/profile-set
 import { parseProfileArgs } from '../bin/support/arguments.js';
 import { mergeProfiles, parseAwsConfig } from '../bin/support/aws-config.js';
 import { nativeContext } from './fixtures/native-context.js';
+import { ProfileAuthenticationError } from '../bin/support/native-discovery.js';
 
 const initial = '# keep original management configuration\n[profile management]\nsso_session = management-sso\nsso_account_id = 111111111111\nsso_role_name = BootstrapAdministrator\nregion = us-west-2\noutput = json\n[sso-session management-sso]\nsso_start_url = https://example.awsapps.com/start\nsso_region = us-east-1\nsso_registration_scopes = sso:account:access\n';
 async function fixture(run: (f: { deps: ProfileSetupDeps; file: string; events: string[]; logins: string[][]; config: ReturnType<typeof nativeContext>['config'] }) => Promise<void>, content = initial) {
@@ -37,6 +38,104 @@ async function fixture(run: (f: { deps: ProfileSetupDeps; file: string; events: 
 }
 const admin = () => parseProfileArgs(['setup', '--org', '--yes']);
 const debug = () => parseProfileArgs(['setup', '--org-debug', '--yes']);
+const projectAdmin = (extra: string[] = []) => parseProfileArgs(['setup', '--project', 'payments', ...extra]);
+const projectDebug = (extra: string[] = []) => parseProfileArgs(['setup', '--project-debug', 'payments', ...extra]);
+const diagnosticsSeed = () => mergeProfiles(initial, [{ name: 'management-debug', values: {
+  sso_session: 'custom-debug', sso_account_id: '111111111111', sso_role_name: 'OrgForgeDiagnostics', region: 'us-west-2', output: 'json',
+} }], [{ name: 'custom-debug', values: { sso_start_url: 'https://example.awsapps.com/start', sso_region: 'us-east-1', sso_registration_scopes: 'sso:account:access' } }]);
+
+test.each([true, false])('project management setup needs no diagnostics with diagnostics enabled=%s', async (enabled) => fixture(async (f) => {
+  await setupProfiles(admin(), f.deps);
+  f.config.identity.permissions.diagnostics.enabled = enabled;
+  f.events.length = 0; f.logins.length = 0;
+  const result = await setupProfiles(projectAdmin(['--yes']), f.deps);
+  expect(result.profiles).toEqual(['payments-beta-admin']);
+  expect(f.logins).toEqual([['sso', 'login', '--profile', 'management', '--region', 'us-east-1', '--use-device-code', '--no-browser']]);
+  expect(f.events).toContain('inventory:management');
+  expect(f.events.some((e) => /verify:.*debug|inventory:.*debug/.test(e))).toBe(false);
+  expect(parseAwsConfig(readFileSync(f.file, 'utf8')).section('profile management-debug')).toBeUndefined();
+}));
+
+test.each([true, false])('project diagnostics uses only its custom diagnostics session with delivery enabled=%s', async (delivery) => fixture(async (f) => {
+  f.config.projects[0].repository = 'payments'; f.config.projects[0].delivery.enabled = delivery;
+  const before = readFileSync(f.file, 'utf8');
+  f.deps.readRole = async () => { throw new Error('administrator role lookup forbidden'); };
+  f.deps.readStack = async () => { throw new Error('delivery administrator discovery forbidden'); };
+  const verify = f.deps.verify; f.deps.verify = async (name, files, expected) => {
+    if (!name.endsWith('-debug')) throw new Error('administrator authentication forbidden');
+    await verify(name, files, expected);
+  };
+  const inventory = f.deps.inventory; f.deps.inventory = async (name, files) => {
+    if (name !== 'management-debug') throw new Error('administrator inventory forbidden');
+    return inventory(name, files);
+  };
+  const result = await setupProfiles(projectDebug(['--yes']), f.deps);
+  expect(result.profiles).toEqual(['payments-beta-debug']);
+  expect(f.logins).toEqual([['sso', 'login', '--profile', 'management-debug', '--region', 'us-east-1', '--use-device-code', '--no-browser']]);
+  const installed = readFileSync(f.file, 'utf8'); expect(installed.startsWith(before)).toBe(true);
+  const doc = parseAwsConfig(installed);
+  expect(doc.section('profile payments-beta-debug')).toMatchObject({ sso_session: 'custom-debug', sso_account_id: '666666666666', sso_role_name: 'OrgForgeDiagnostics', region: 'eu-west-1' });
+  expect(doc.section('profile payments-beta-admin')).toBeUndefined();
+  expect(doc.section('profile payments-source-author')).toBeUndefined();
+  expect(f.events).toContain('inventory:management-debug');
+}, diagnosticsSeed()));
+
+test('project diagnostics prerequisite is its foundation diagnostics profile, with no fallback or login', async () => fixture(async (f) => {
+  await setupProfiles(admin(), f.deps); f.logins.length = 0;
+  await expect(setupProfiles(projectDebug(), f.deps)).rejects.toThrow(/setup --org-debug/);
+  expect(f.logins).toEqual([]);
+}));
+
+test('project debug rejects disabled diagnostics before login and preserves the config', async () => fixture(async (f) => {
+  f.config.identity.permissions.diagnostics.enabled = false; const before = readFileSync(f.file, 'utf8');
+  await expect(setupProfiles(projectDebug(), f.deps)).rejects.toThrow(/diagnostics.*disabled/i);
+  expect(f.logins).toEqual([]); expect(readFileSync(f.file, 'utf8')).toBe(before);
+}, diagnosticsSeed()));
+
+test.each(['--project', '--project-debug'])('%s dry-run does not log in or install config and --yes cannot bypass confirmation', async (flag) => fixture(async (f) => {
+  if (flag === '--project') await setupProfiles(admin(), f.deps);
+  const before = readFileSync(f.file, 'utf8'); f.logins.length = 0;
+  await setupProfiles(parseProfileArgs(['setup', flag, 'payments', '--dry-run']), f.deps);
+  expect(f.logins).toEqual([]); expect(readFileSync(f.file, 'utf8')).toBe(before);
+  f.deps.confirm = async () => false;
+  await expect(setupProfiles(parseProfileArgs(['setup', flag, 'payments', '--yes']), f.deps)).rejects.toThrow(/cancel|confirm/i);
+  expect(f.logins).toEqual([]); expect(readFileSync(f.file, 'utf8')).toBe(before);
+}, diagnosticsSeed()));
+
+test('wrong project diagnostics identity rolls back without administrator fallback', async () => fixture(async (f) => {
+  const before = readFileSync(f.file, 'utf8');
+  f.deps.verify = async () => { throw new Error('wrong diagnostics identity'); };
+  await expect(setupProfiles(projectDebug(['--yes']), f.deps)).rejects.toThrow(/wrong diagnostics identity/);
+  expect(f.logins).toHaveLength(1); expect(f.logins[0]).toContain('management-debug');
+  expect(readFileSync(f.file, 'utf8')).toBe(before);
+}, diagnosticsSeed()));
+
+test.each(['--project', '--project-debug'])('%s does not repeatedly log in after a fresh selected-identity session failure', async (flag) => fixture(async (f) => {
+  if (flag === '--project') await setupProfiles(admin(), f.deps);
+  f.logins.length = 0; const before = readFileSync(f.file, 'utf8');
+  f.deps.verify = async () => { throw new ProfileAuthenticationError('selected-session'); };
+  await expect(setupProfiles(parseProfileArgs(['setup', flag, 'payments', '--yes']), f.deps)).rejects.toBeInstanceOf(ProfileAuthenticationError);
+  expect(f.logins).toHaveLength(1);
+  expect(f.logins[0][f.logins[0].indexOf('--profile') + 1]).toBe(flag === '--project' ? 'management' : 'management-debug');
+  expect(readFileSync(f.file, 'utf8')).toBe(before);
+}, diagnosticsSeed()));
+
+test('project administrator refresh preserves existing diagnostics profiles without verifying their expired identity', async () => fixture(async (f) => {
+  await setupProfiles(admin(), f.deps); const before = readFileSync(f.file, 'utf8');
+  const verify = f.deps.verify; f.deps.verify = async (name, files, expected) => {
+    if (name.endsWith('-debug')) throw new Error('diagnostics session unavailable');
+    await verify(name, files, expected);
+  };
+  await setupProfiles(projectAdmin(['--yes']), f.deps);
+  expect(readFileSync(f.file, 'utf8').startsWith(before)).toBe(true);
+  expect(parseAwsConfig(readFileSync(f.file, 'utf8')).section('profile management-debug')?.sso_session).toBe('custom-debug');
+}, diagnosticsSeed()));
+
+test.each(['--project', '--project-debug'])('%s rejects shared sessions before either identity login', async (flag) => fixture(async (f) => {
+  const text = diagnosticsSeed().replace('sso_session = custom-debug', 'sso_session = management-sso'); writeFileSync(f.file, text);
+  await expect(setupProfiles(parseProfileArgs(['setup', flag, 'payments']), f.deps)).rejects.toThrow(/distinct|shared|same.*session/i);
+  expect(f.logins).toEqual([]); expect(readFileSync(f.file, 'utf8')).toBe(text);
+}));
 
 test.each(['BootstrapAdministrator', 'OrganizationAdmin'])('admin setup preserves prerequisite %s role/session and never authenticates diagnostics', async (role) => fixture(async (f) => {
   await setupProfiles(admin(), f.deps);

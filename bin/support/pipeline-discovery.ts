@@ -57,9 +57,16 @@ export async function discoverHelperPipeline(location: HelperPipelineLocation, r
     const requested = projects.slice(offset, offset + 100); const actual = await reader.getProjects(requested);
     if (actual.length !== requested.length || new Set(actual.map((p) => p.name)).size !== requested.length) throw new Error('incomplete pipeline build metadata');
     for (const project of actual) {
-      if (!project.name || !requested.includes(project.name) || project.arn !== `arn:aws:codebuild:${location.region}:${location.accountId}:project/${project.name}` || project.logsConfig?.cloudWatchLogs?.status !== 'ENABLED') throw new Error('build identity/log configuration is unproven');
-      const group = project.logsConfig.cloudWatchLogs.groupName ?? `/aws/codebuild/${project.name}`;
+      if (!project.name || !requested.includes(project.name) || project.arn !== `arn:aws:codebuild:${location.region}:${location.accountId}:project/${project.name}`) throw new Error('build identity/log configuration is unproven');
       const templateLogs = builds.get(project.name)?.LogsConfig as { CloudWatchLogs?: { GroupName?: unknown; Status?: unknown } } | undefined;
+      const cw = project.logsConfig?.cloudWatchLogs;
+      // Legacy organization projects can omit LogsConfig in both native sources.
+      // Match the deployment's default-group scope, never an arbitrary/project log
+      // group. Runtime still intersects installed grants and checks the real build.
+      const organizationDefaults = !location.projectKey && templateLogs === undefined &&
+        (project.logsConfig === undefined || Object.keys(project.logsConfig).length === 0);
+      if (cw?.status !== 'ENABLED' && !organizationDefaults) throw new Error('build identity/log configuration is unproven');
+      const group = cw?.groupName ?? `/aws/codebuild/${project.name}`;
       const ownedCustom = groups.has(group) || !location.projectKey && templateLogs?.CloudWatchLogs?.GroupName === group && templateLogs.CloudWatchLogs.Status === 'ENABLED';
       if (!validHelperLogGroup(group) || /^\/aws\/(lambda|ecs|apigateway)\//.test(group) || group !== `/aws/codebuild/${project.name}` && !ownedCustom) throw new Error('build log group is outside proven pipeline scope');
       logGroupNames.add(group);

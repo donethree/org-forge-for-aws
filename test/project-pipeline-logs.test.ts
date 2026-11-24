@@ -24,6 +24,44 @@ function fixture() {
   return { ...f, input, config, location, stack, stacks, pipeline, projects, reader };
 }
 
+function organizationFixture() {
+  const f = fixture();
+  const { projectKey: _projectKey, ...location } = f.location();
+  f.stack.tags['org-forge:installation'] = location.installationId;
+  return { ...f, location: () => location };
+}
+
+test.each(['absent', 'empty'])('organization helper accepts native default build logging with %s API logs configuration', async (shape) => {
+  const f = organizationFixture();
+  if (shape === 'absent') delete f.projects[0].logsConfig;
+  else f.projects[0].logsConfig = {};
+  expect(await discoverHelperPipeline(f.location(), f.reader)).toEqual({
+    accountId: '333333333333', region: 'us-west-2',
+    projects: ['PaymentsBuild'], logGroupNames: ['/aws/codebuild/PaymentsBuild'],
+  });
+});
+
+test.each(['disabled', 'unknown', 's3-only', 'empty-cloudwatch', 'template-disabled', 'template-custom', 'template-unresolved', 'wrong-arn', 'missing-owner'])('organization default logging exception rejects %s evidence', async (failure) => {
+  const f = organizationFixture(); delete f.projects[0].logsConfig;
+  if (failure === 'disabled') f.projects[0].logsConfig = { cloudWatchLogs: { status: 'DISABLED' } };
+  if (failure === 'unknown') f.projects[0].logsConfig = { cloudWatchLogs: { status: 'UNKNOWN' } };
+  if (failure === 's3-only') f.projects[0].logsConfig = { s3Logs: { status: 'ENABLED' } };
+  if (failure === 'empty-cloudwatch') f.projects[0].logsConfig = { cloudWatchLogs: {} };
+  if (failure === 'template-disabled') f.stack.template.Resources.Build.Properties = { LogsConfig: { CloudWatchLogs: { Status: 'DISABLED' } } };
+  if (failure === 'template-custom') f.stack.template.Resources.Build.Properties = { LogsConfig: { CloudWatchLogs: { Status: 'ENABLED', GroupName: '/custom/build' } } };
+  if (failure === 'template-unresolved') f.stack.template.Resources.Build.Properties = { LogsConfig: { 'Fn::If': ['UseCustomLogs', { Ref: 'CustomLogs' }, { Ref: 'AWS::NoValue' }] } };
+  if (failure === 'wrong-arn') f.projects[0].arn = f.projects[0].arn.replace('333333333333', '999999999999');
+  if (failure === 'missing-owner') delete f.stack.tags['org-forge:installation'];
+  await expect(discoverHelperPipeline(f.location(), f.reader)).rejects.toThrow(/unproven|ownership/i);
+});
+
+test.each(['absent', 'empty'])('project helpers reject %s logging rather than using the organization default exception', async (shape) => {
+  const f = fixture();
+  if (shape === 'absent') delete f.projects[0].logsConfig;
+  else f.projects[0].logsConfig = {};
+  await expect(discoverHelperPipeline(f.location(), f.reader)).rejects.toThrow(/unproven/i);
+});
+
 test('registration resolves actual source coordinates without generated identifiers', () => {
   const f = fixture();
   expect(f.location()).toMatchObject({ projectKey: 'payments', accountId: '333333333333', region: 'us-west-2', profile: 'source-debug', name: 'PaymentsDelivery' });

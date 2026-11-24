@@ -48,6 +48,14 @@ test('project setup has stable environment names and no unrelated profile retarg
   f.config.identity.permissions.diagnostics.enabled = false;
   expect((await planProfiles({ ...f.input, scope: { project: 'payments' } })).profiles.map((p: any) => p.name)).toEqual(['payments-beta-admin']);
 });
+test('project diagnostics planning skips every administrator and delivery role even with delivery enabled', async () => {
+  const f = fixture(); f.config.projects[0].repository = 'payments'; f.config.projects[0].delivery.enabled = true;
+  const result = await planProfiles({ ...f.input, scope: { project: 'payments' }, access: 'debug',
+    async readRole() { throw new Error('administrator role discovery forbidden'); },
+    async readStack() { throw new Error('delivery discovery forbidden'); } });
+  expect(result.profiles.map((p) => p.name)).toEqual(['payments-beta-debug']);
+  expect(result.expected).toEqual([{ name: 'payments-beta-debug', accountId: '666666666666', role: 'sso:OrgForgeDiagnostics', administrative: false }]);
+});
 test('missing enabled accounts, mismatched real roles and pending targets stop profile creation', async () => {
   const f = fixture(); delete f.input.inventory.accounts['project/payments/beta'].accountId;
   await expect(planProfiles({ ...f.input, scope: { project: 'payments' } })).rejects.toThrow(/ready|account/i);
@@ -68,7 +76,8 @@ test('delivery profiles use actual native source and bridge roles and label sour
     { key: 'member/666666666666/us-west-2/ActualBridge', kind: 'member', accountId: '666666666666', region: 'us-west-2', stackName: 'ActualBridge', action: 'deploy', purpose: 'author-bridge', projectKey: 'payments', updateOwner: 'foundation' },
   ];
   f.input.inventory.manifest.targetStates = Object.fromEntries(f.input.inventory.manifest.targets.map((t) => [t.key, { state: 'owned' as const }]));
-  const result = await planProfiles({ ...f.input, scope: { project: 'payments' }, async readStack(account: string, _region: string, name: string) { return name === foundation.stackName ? foundation : bridge; } });
+  const result = await planProfiles({ ...f.input, access: 'admin', scope: { project: 'payments' }, async readStack(account: string, _region: string, name: string) { return name === foundation.stackName ? foundation : bridge; } });
+  expect(result.profiles.map((p) => p.name).sort()).toEqual(['payments-beta-admin', 'payments-beta-bridge', 'payments-beta-source-author', 'payments-beta-source-deploy', 'payments-source-author', 'payments-source-deploy']);
   expect(result.profiles.find((p: any) => p.name === 'payments-source-author')?.values).toMatchObject({ source_profile: 'source-admin', role_arn: 'arn:aws:iam::333333333333:role/ActualAuthor' });
   expect(result.profiles.find((p: any) => p.name === 'payments-beta-source-deploy')?.values).toMatchObject({ source_profile: 'payments-beta-bridge', role_arn: 'arn:aws:iam::333333333333:role/ActualSourceDeploy' });
   expect(result.expected.find((p: any) => p.name === 'payments-source-deploy')?.administrative).toBe(true);
@@ -118,6 +127,8 @@ test('project refresh adds its profiles without changing foundation or unrelated
   await setupProfiles(parseProfileArgs(['setup', '--org-debug', '--yes']), f.deps);
   const before = parseAwsConfig(readFileSync(f.configFile, 'utf8'));
   await setupProfiles(parseProfileArgs(['setup', '--project', 'payments', '--yes']), f.deps);
+  expect(parseAwsConfig(readFileSync(f.configFile, 'utf8')).section('profile payments-beta-debug')).toBeUndefined();
+  await setupProfiles(parseProfileArgs(['setup', '--project-debug', 'payments', '--yes']), f.deps);
   const after = parseAwsConfig(readFileSync(f.configFile, 'utf8'));
   expect(after.section('profile payments-beta-debug')?.sso_account_id).toBe('666666666666');
   expect(after.section('profile source-admin')).toEqual(before.section('profile source-admin'));

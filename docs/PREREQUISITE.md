@@ -190,7 +190,7 @@ Keep this prerequisite profile/session after bootstrap. Later,
 deliberately use an authorized `OrganizationAdmin` selection, setup preserves it
 too. Diagnostics is a separate user/session configured only with
 `pnpm profiles setup --org-debug` after deployment/enrollment; it does not modify
-this bootstrap administrator. See [account setup](ACCOUNT_ACCESS.md#foundation-account-cli-setup).
+this bootstrap administrator. See [organization account setup](ORG_ACCOUNT_ACCESS.md#foundation-account-cli-setup).
 
 If you already have an authorized non-root administrator profile, you can reuse
 it instead. Substitute its name wherever the walkthrough uses `management`.

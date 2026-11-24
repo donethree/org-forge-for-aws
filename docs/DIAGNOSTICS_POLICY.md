@@ -130,7 +130,8 @@ Registration attests dedicated build output: metadata cannot prove what arbitrar
 build code writes. Builds may print application data or secrets, so restrict
 diagnostics membership and treat their output as sensitive.
 
-[Local helpers](ACCOUNT_ACCESS.md#pipeline-status-and-builddeployment-logs) choose
+[Organization helpers](ORG_ACCOUNT_ACCESS.md#pipeline-status-and-builddeployment-logs) and
+[project helpers](PROJECT_ACCOUNT_ACCESS.md#pipeline-status-and-builddeployment-logs) choose
 diagnostics profiles automatically, bind logs to the selected execution/build or
 batch-child IDs, and intersect current proven groups with the installed permission
 set's exact inline-policy resources. Inspection can use proven installed physical

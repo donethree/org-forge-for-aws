@@ -193,7 +193,8 @@ standard CDK qualifiers provide adversarial cross-project isolation in source.
 For human login, follow [account setup](GETTING_STARTED.md#open-org-infra-before-identity-center-access-is-available).
 Management-origin console switching and CLI role profiles work before member
 Identity Center assignments exist, including the first organization pipeline approval.
-The [account-access reference](ACCOUNT_ACCESS.md) explains the available paths.
+The [organization access guide](ORG_ACCOUNT_ACCESS.md) and
+[project access guide](PROJECT_ACCOUNT_ACCESS.md) explain profile setup and the tasks each profile supports.
 
 SDK/CLI authentication keeps refreshing providers. For environment-backed source
 profiles, original upstream credentials travel only in a child-only environment

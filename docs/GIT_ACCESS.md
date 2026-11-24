@@ -7,7 +7,8 @@ Use the workflow for the repository you intend to change:
 - [Project repositories](#project-repositories) — application source in **source**,
   deployed by each project's separately installed, project-owned pipeline.
 
-[Account Access](ACCOUNT_ACCESS.md) owns CLI/SSO profile setup. This guide assumes
+[Organization account access](ORG_ACCOUNT_ACCESS.md) and
+[Project account access](PROJECT_ACCOUNT_ACCESS.md) own CLI/SSO profile setup. This guide assumes
 AWS CLI v2 and Git are installed and the chosen profiles already work. CLI login
 does not switch your browser's account. Verify the account and role separately
 for CLI and console work. Diagnostics profiles grant neither Git access nor
@@ -53,7 +54,8 @@ password, token, account ID or HTTPS endpoint. The profile selects the account.
 | `organization` | org-infra | `org-infra-admin` (administrative) |
 | Actual project repository name | source | `<key>-source-author`, `<key>-<env>-source-author` for beta/prod, or an assigned source `CodeCommitDeveloper` SSO profile |
 
-Configure the profiles first using [Account Access](ACCOUNT_ACCESS.md). Operator
+Configure the profiles first using [organization setup](ORG_ACCOUNT_ACCESS.md#foundation-account-cli-setup)
+or [project setup](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup). Operator
 role profiles use the upstream `management` SSO session: renew it with
 `aws sso login --profile management --use-device-code --no-browser`, not `aws sso login` against the downstream
 Author/administrator role profile. A direct source developer SSO profile uses its
@@ -100,7 +102,7 @@ remote whose push URL is intentionally `disabled`.
 
 ### 1. Verify access and identify your checkout
 
-Use the authorized [org-infra-admin profile](ACCOUNT_ACCESS.md#org-infra-admin)
+Use the authorized [org-infra-admin profile](ORG_ACCOUNT_ACCESS.md#choose-the-access-path-for-your-task)
 or an appropriately authorized org-infra SSO profile, substituting its name in
 all commands. An organization approver can approve without having Git write
 access; these are separate permissions.
@@ -375,7 +377,7 @@ approval and Reconcile. Do not push to the starter or recreate the pipeline.
 The project must have a repository configured; account-only projects do not.
 The examples use the generated repository-only **Author** profile; the optional
 beta/prod environment profiles reach the same source role through AuthorBridge.
-Configure it using [Account Access → Source access profiles](ACCOUNT_ACCESS.md#source-access-profiles).
+Configure it using [Project account access → Source access profiles](PROJECT_ACCOUNT_ACCESS.md#source-access-profiles).
 An assigned source `CodeCommitDeveloper` SSO profile is another repository path;
 substitute its actual profile name when setting the remote URL and verifying the
 caller, not on every Git command.
@@ -537,7 +539,7 @@ elsewhere, use that actual account/region. Do not look for an assumed universal
 
 After the pipeline exists, register its actual name/owning stack in the project's
 `pipelineDiagnostics` config, approve the organization rollout and run project
-profile setup as described in [Account access](ACCOUNT_ACCESS.md#pipeline-status-and-builddeployment-logs).
+profile setup as described in [Project account access](PROJECT_ACCOUNT_ACCESS.md#pipeline-status-and-builddeployment-logs).
 The helpers select `source-debug`, or the registered hosting environment's debug
 profile, automatically. Repository-only Author is not a pipeline viewer.
 Run these helpers from your **organization checkout**, not the application

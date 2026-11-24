@@ -31,7 +31,7 @@ human in their own language.
     `retire-account.ts`, `phase2.ts`).
   - `docs/PREREQUISITE.md`, `docs/GETTING_STARTED.md` — management-account preparation
     and the canonical installation walkthrough.
-  - `docs/` — `ARCHITECTURE.md`, `RECOVERY.md`, `ACCOUNT_ACCESS.md`,
+  - `docs/` — `ARCHITECTURE.md`, `RECOVERY.md`, `ORG_ACCOUNT_ACCESS.md`, `PROJECT_ACCOUNT_ACCESS.md`,
     `PIPELINE_READINESS.md`.
 - **Naming:** every CloudFormation stack this tool creates is prefixed `OrgForge`
   (`OrgForgeBootstrapStack`, `OrgForgeFoundationStack`, `OrgForgeAccessStack`,

@@ -246,10 +246,10 @@ then use that account's ID with the same role name.
 
 ### Configure member CLI profiles
 
-Follow [Foundation account CLI setup](ACCOUNT_ACCESS.md#foundation-account-cli-setup)
+Follow [Foundation account CLI setup](ORG_ACCOUNT_ACCESS.md#foundation-account-cli-setup)
 for management, org-infra and source. It covers administrator profiles, direct
 SSO, account/role checks and separate read-only diagnostics profiles. Project
-profiles are documented under [Project account CLI setup](ACCOUNT_ACCESS.md#project-account-cli-setup).
+profiles are documented under [Project account CLI setup](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup).
 
 Run `pnpm profiles setup --org` for administrator profiles only. It reuses the
 prerequisite `management` profile/session and preserves `BootstrapAdministrator`
@@ -263,30 +263,34 @@ an already signed-in administrator browser. Neither opens the default browser or
 runs global logout. Setup verifies the actual account/role before saving profiles.
 
 After provisioning a project, run `pnpm profiles setup --project <key>` using the
-established foundation sessions. Setup discovers native IDs and verifies generated
-profiles without manual account/role copying. Project setup is otherwise unchanged.
+established management session for administrator/Author/deployment access only.
+After diagnostics deployment/enrollment and `--org-debug` setup, separately run
+`pnpm profiles setup --project-debug <key>` as the diagnostics user. Each command
+authenticates only its own identity and discovers/verifies native account IDs;
+administrator project setup does not require diagnostics, and diagnostics project
+setup does not require administrator project setup.
 
 #### org-infra-admin
 
-Configure and verify [org-infra-admin](ACCOUNT_ACCESS.md#org-infra-admin) for the
+Configure and verify [org-infra-admin](ORG_ACCOUNT_ACCESS.md#foundation-account-cli-setup) for the
 first approval lookup and later organization GitOps administration. This path
 does not depend on member SSO assignments already existing.
 
 #### source-admin
 
-Configure [source-admin](ACCOUNT_ACCESS.md#source-admin) when full source-account
+Configure [source-admin](ORG_ACCOUNT_ACCESS.md#foundation-account-cli-setup) when full source-account
 administration is needed. For project repository work, use the project-scoped
-[source access profiles](ACCOUNT_ACCESS.md#source-access-profiles) instead.
+[source access profiles](PROJECT_ACCOUNT_ACCESS.md#source-access-profiles) instead.
 
 #### Diagnostics profiles (read-only)
 
 After [enabling diagnostics](#read-only-diagnostics), the entire pipeline
 execution succeeds and group enrollment is complete, follow
-[Foundation diagnostics profiles](ACCOUNT_ACCESS.md#foundation-diagnostics-profiles-read-only)
+[Foundation diagnostics profiles](ORG_ACCOUNT_ACCESS.md#foundation-diagnostics-profiles-read-only)
 for the three foundation CLI profiles, shared SSO session and read-only checks.
 Run `pnpm profiles setup --org-debug` as the separate diagnostics user, not the
 management administrator. Its default SSO session is `management-debug`.
-Use [Project diagnostics profiles](ACCOUNT_ACCESS.md#project-diagnostics-profiles-read-only)
+Use [Project diagnostics profiles](PROJECT_ACCOUNT_ACCESS.md#project-diagnostics-profiles-read-only)
 for beta, prod and named sandboxes. Diagnostics cannot approve the first installation.
 
 ### Approve the named execution
@@ -352,8 +356,8 @@ For routine work, select the appropriate account and permission set instead of
 using the bootstrap management administrator. If identity is disabled, continue
 with your authorized non-root administrator/approver access path.
 
-Once an assignment exists, follow [direct SSO for routine foundation access](ACCOUNT_ACCESS.md#direct-sso-for-routine-foundation-access)
-or [project account CLI setup](ACCOUNT_ACCESS.md#project-account-cli-setup).
+Once an assignment exists, follow [direct SSO for routine foundation access](ORG_ACCOUNT_ACCESS.md#direct-sso-for-routine-foundation-access)
+or [project account CLI setup](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup).
 You may substitute an appropriately authorized direct SSO profile for ongoing
 work; it is separate from the management-backed `org-infra-admin` profile.
 
@@ -407,7 +411,8 @@ answer every API. Assignment reads are scoped to the selected account.
 Reconcile), plus exact build/deployment groups of explicitly registered project
 pipelines. Project `pipelineDiagnostics` entries identify actual names/stacks;
 the organization pipeline proves ownership and installs grants. Application runtime
-logs remain excluded, even if similarly named. See [registration and commands](ACCOUNT_ACCESS.md#pipeline-status-and-builddeployment-logs).
+logs remain excluded, even if similarly named. See [project registration and commands](PROJECT_ACCOUNT_ACCESS.md#pipeline-status-and-builddeployment-logs)
+and [organization commands](ORG_ACCOUNT_ACCESS.md#pipeline-status-and-builddeployment-logs).
 F[ORG]E discovers installed physical names rather than trusting name prefixes.
 Missing/foreign ownership, unresolved logging overrides or an oversized policy
 stop enablement rather than granting broader access. Replaced/historical log
@@ -421,9 +426,9 @@ deployment identity. See the [policy reference](DIAGNOSTICS_POLICY.md) for the
 precise actions and resource boundaries.
 
 After enablement and group enrollment, configure
-[foundation diagnostics profiles](ACCOUNT_ACCESS.md#foundation-diagnostics-profiles-read-only)
-or [project diagnostics profiles](ACCOUNT_ACCESS.md#project-diagnostics-profiles-read-only).
-CLI setup and read-only verification commands are documented once in Account Access.
+[foundation diagnostics profiles](ORG_ACCOUNT_ACCESS.md#foundation-diagnostics-profiles-read-only)
+or [project diagnostics profiles](PROJECT_ACCOUNT_ACCESS.md#project-diagnostics-profiles-read-only).
+CLI setup and read-only verification commands live in those access guides.
 
 #### Privacy and disabling access
 
@@ -457,7 +462,7 @@ instead of your organization's configuration.
 Follow [Git Access → Organization repository](GIT_ACCESS.md#organization-repository)
 to clone or open the correct checkout, verify its remote layout and credentials,
 and pull the organization's latest history. CLI profile setup stays in
-[Account Access](ACCOUNT_ACCESS.md#foundation-account-cli-setup).
+[Organization account access](ORG_ACCOUNT_ACCESS.md#foundation-account-cli-setup).
 
 Install `git-remote-codecommit` once, then set the verified `codecommit` remote to
 `codecommit::<home-region>://org-infra-admin@organization`. The Git guide covers
@@ -498,10 +503,13 @@ The platform provisions no project CDK toolkits.
 ### Source access profiles
 
 Run `pnpm profiles setup --project <key>` in the organization checkout to configure
-and verify the [project account profiles](ACCOUNT_ACCESS.md#project-account-cli-setup),
-including the [AuthorBridge → Author/SourceDeploy profiles](ACCOUNT_ACCESS.md#source-access-profiles).
+and verify the [project account profiles](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup),
+including the [AuthorBridge → Author/SourceDeploy profiles](PROJECT_ACCOUNT_ACCESS.md#source-access-profiles).
 Use Author for Git and SourceDeploy for initial source deployment; their exact
-setup and privilege boundaries live in Account Access.
+setup and privilege boundaries live in Project account access.
+Project diagnostics is separate: after `--org-debug`, run
+`pnpm profiles setup --project-debug <key>` as the diagnostics user. This does not
+configure or authenticate Author, SourceDeploy or administrator profiles.
 Never put management credentials into project code or pipeline configuration.
 
 ### Clone the project repository

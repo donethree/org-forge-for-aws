@@ -11,7 +11,7 @@ function parse(raw: string[], family: 'profiles' | 'pipeline'): Record<string, s
   if (family === 'profiles' ? command !== 'setup' : !['status', 'logs'].includes(command ?? '')) throw new Error(`expected ${family === 'profiles' ? 'setup' : 'status or logs'}`);
   const result: Record<string, string | boolean> = { command: command! };
   const boolean = family === 'profiles' ? ['--org', '--org-debug', '--dry-run', '--yes'] : ['--org'];
-  const valued = family === 'profiles' ? ['--project'] : ['--project', '--pipeline', '--execution', ...(command === 'logs' ? ['--limit', '--action'] : [])];
+  const valued = family === 'profiles' ? ['--project', '--project-debug'] : ['--project', '--pipeline', '--execution', ...(command === 'logs' ? ['--limit', '--action'] : [])];
   for (let i = 0; i < args.length; i++) {
     const flag = args[i]; const key = flag.replace(/^--/, '');
     if (key in result) throw new Error(`duplicate argument ${flag}`);
@@ -22,14 +22,15 @@ function parse(raw: string[], family: 'profiles' | 'pipeline'): Record<string, s
       result[key] = value;
     } else throw new Error(`unsupported argument ${flag}`);
   }
-  if ([result.org, result['org-debug'], result.project].filter(Boolean).length !== 1) throw new Error(`choose exactly one of --org${family === 'profiles' ? ', --org-debug' : ''} and --project <key>`);
-  if (result.project && (!slug.test(String(result.project)) || String(result.project).length > 40)) throw new Error('invalid project key');
+  if ([result.org, result['org-debug'], result.project, result['project-debug']].filter(Boolean).length !== 1) throw new Error(`choose exactly one of --org${family === 'profiles' ? ', --org-debug, --project <key> and --project-debug <key>' : ' and --project <key>'}`);
+  const project = result.project ?? result['project-debug'];
+  if (project && (!slug.test(String(project)) || String(project).length > 40)) throw new Error('invalid project key');
   return result;
 }
 export function parseProfileArgs(raw: string[]): ProfileArgs {
   const p = parse(raw, 'profiles');
-  return { command: 'setup', scope: p.org || p['org-debug'] ? { org: true } : { project: String(p.project ?? '') },
-    access: p['org-debug'] ? 'debug' : p.org ? 'admin' : 'all', dryRun: Boolean(p['dry-run']), yes: Boolean(p.yes), help: Boolean(p.help) };
+  return { command: 'setup', scope: p.org || p['org-debug'] ? { org: true } : { project: String(p.project ?? p['project-debug'] ?? '') },
+    access: p['org-debug'] || p['project-debug'] ? 'debug' : 'admin', dryRun: Boolean(p['dry-run']), yes: Boolean(p.yes), help: Boolean(p.help) };
 }
 export function parsePipelineArgs(raw: string[]): PipelineArgs {
   const p = parse(raw, 'pipeline');

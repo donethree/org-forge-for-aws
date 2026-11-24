@@ -21,7 +21,7 @@ export async function setupProfiles(args: ProfileArgs, deps: ProfileSetupDeps): 
   const { files, config } = deps;
   const debugOnly = args.access === 'debug';
   const diagnostics = args.access !== 'admin' && config.identity.permissions.diagnostics.enabled;
-  if (debugOnly && !diagnostics) throw new Error('diagnostics is disabled; enable/deploy it before setup --org-debug');
+  if (debugOnly && !diagnostics) throw new Error(`diagnostics is disabled; enable/deploy it before setup ${args.scope.org ? '--org-debug' : '--project-debug <key>'}`);
   const confirmLogin = async (name: string, session: string) => {
     const isDebug = name === 'management-debug';
     deps.write(`Profile: ${name} | SSO session: ${session}`);
@@ -74,26 +74,27 @@ export async function setupProfiles(args: ProfileArgs, deps: ProfileSetupDeps): 
     if (fresh && !args.dryRun) await login(name, selected);
     try { await deps.verify(name, selected, expected); }
     catch (error) {
-      if (!(error instanceof ProfileAuthenticationError) || error.reason !== 'session' || args.dryRun || args.scope.org) throw error;
+      if (!(error instanceof ProfileAuthenticationError) || error.reason !== 'session' || args.dryRun || fresh || args.scope.org) throw error;
       await login(name, selected);
       await deps.verify(name, selected, expected);
     }
   };
   const managementId = management.sso_account_id;
-  if (debugOnly) for (const name of ['org-infra-admin', 'source-admin']) {
+  if (debugOnly && args.scope.org) for (const name of ['org-infra-admin', 'source-admin']) {
     if (!doc.section(`profile ${name}`)) throw new Error('run pnpm profiles setup --org before setup --org-debug');
     validateProfileChain(doc, name); // Static validation only: never authenticate admin here.
   }
   if (args.scope.project) {
-    for (const name of ['source-admin', ...(diagnostics ? ['management-debug', 'org-infra-debug', 'source-debug'] : [])]) {
+    for (const name of debugOnly ? ['management-debug'] : ['source-admin', ...(diagnostics ? ['management-debug', 'org-infra-debug', 'source-debug'] : [])]) {
       if (!doc.section(`profile ${name}`)) throw new Error(`run pnpm profiles setup ${name.endsWith('-debug') ? '--org-debug' : '--org'} before project setup`);
+      validateProfileChain(doc, name);
     }
   }
   const diagnosticsSession: PlannedSession = { name: doc.section('profile management-debug')?.sso_session ?? 'management-debug', values: {
     sso_start_url: adminSession.sso_start_url, sso_region: adminSession.sso_region, sso_registration_scopes: 'sso:account:access',
   } };
   if (diagnostics && diagnosticsSession.name === management.sso_session) throw new Error('diagnostics needs a distinct SSO session, not the administrator session');
-  if (!debugOnly) await ensureLogin('management', files, { accountId: managementId, role: `sso:${management.sso_role_name}` }, Boolean(args.scope.org && !configured));
+  if (!debugOnly) await ensureLogin('management', files, { accountId: managementId, role: `sso:${management.sso_role_name}` }, !configured);
   let inventory = !debugOnly ? await deps.inventory('management', files) : undefined;
   return withConfigTransaction(files, async (tx) => {
     if (tx.original !== original) throw new Error('AWS configuration changed while discovering profiles; rerun setup');

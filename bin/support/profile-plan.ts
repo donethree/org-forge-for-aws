@@ -16,11 +16,11 @@ export async function planProfiles(input: ProfileReaders & { config: Organizatio
   const managementId = inventory.manifest.installation.managementAccountId;
   const result: ProfilePlan = { profiles: [], sessions: [], expected: [], notes: [] };
   const admin = input.access !== 'debug';
-  if (input.access === 'debug' && !config.identity.permissions.diagnostics.enabled) throw new Error('diagnostics is disabled; enable and deploy it before --org-debug setup');
+  if (input.access === 'debug' && !config.identity.permissions.diagnostics.enabled) throw new Error(`diagnostics is disabled; enable and deploy it before ${scope.org ? '--org-debug' : '--project-debug <key>'} setup`);
   const diagnostics = input.access !== 'admin' && config.identity.permissions.diagnostics.enabled;
   if (diagnostics && input.diagnosticsSession.name === input.management.values.sso_session) throw new Error('administrator and diagnostics require distinct SSO session names');
   if (diagnostics) result.sessions.push(input.diagnosticsSession);
-  else result.notes.push(input.access === 'admin' ? 'Administrator profiles only. Run setup --org-debug separately for diagnostics.' : 'Diagnostics is disabled; only authorized administrator/access profiles are configured.');
+  else result.notes.push(input.access === 'admin' ? `Management-backed access profiles only. Run setup ${scope.org ? '--org-debug' : `--project-debug ${scope.project}`} separately for diagnostics.` : 'Diagnostics is disabled; only authorized administrator/access profiles are configured.');
   const add = (name: string, values: Record<string, string>, accountId: string, role: string, administrative = false) => {
     result.profiles.push({ name, values }); result.expected.push({ name, accountId, role, administrative });
   };
@@ -60,9 +60,10 @@ export async function planProfiles(input: ProfileReaders & { config: Organizatio
   ];
   for (const env of envs) {
     const account = requireAccount(`project/${project.key}/${env.key}`); const region = env.config.deployRegions?.[0] ?? config.homeRegion;
-    await addAdmin(`${project.key}-${env.key}-admin`, account.accountId, region); addDebug(`${project.key}-${env.key}-debug`, account.accountId, region);
+    if (admin) await addAdmin(`${project.key}-${env.key}-admin`, account.accountId, region);
+    addDebug(`${project.key}-${env.key}-debug`, account.accountId, region);
   }
-  if (!project.delivery.enabled) return result;
+  if (!admin || !project.delivery.enabled) return result;
   const source = requireAccount('foundation/source'); const installationId = inventory.manifest.installation.installationId;
   async function ownedTarget(purpose: 'project-foundation' | 'author-bridge', account: string) {
     const matches = inventory.manifest.targets?.filter((t) => t.projectKey === project!.key && t.purpose === purpose && t.accountId === account && t.action === 'deploy') ?? [];

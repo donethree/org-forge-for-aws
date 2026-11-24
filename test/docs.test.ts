@@ -19,8 +19,8 @@ test('onboarding has two canonical guides and a feature-focused README', () => {
   expect(doc('docs/GETTING_STARTED.md')).toContain('[Prerequisites](PREREQUISITE.md)');
   expect(doc('docs/GETTING_STARTED.md')).toContain('## 1. Clone and install');
   for (const old of ['PREREQUISITE.md', 'GETTING_STARTED.md', 'docs/QUICKSTART.md', 'docs/LIVE_TEST.md']) expect(existsSync(old)).toBe(false);
-  expect(doc('docs/GETTING_STARTED.md')).toContain('ACCOUNT_ACCESS.md#foundation-account-cli-setup');
-  expect(doc('docs/GETTING_STARTED.md')).toContain('ACCOUNT_ACCESS.md#project-account-cli-setup');
+  expect(doc('docs/GETTING_STARTED.md')).toContain('ORG_ACCOUNT_ACCESS.md#foundation-account-cli-setup');
+  expect(doc('docs/GETTING_STARTED.md')).toContain('PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup');
 });
 
 test('prerequisites explain management-account preparation and temporary credentials', () => {
@@ -47,7 +47,7 @@ test('walkthrough retains setup, approval, verification and optional project del
   }
   expect(guide).toMatch(/entire[^\n]*execution[^\n]*Succeeded/i);
   expect(guide).toMatch(/unchanged source/i);
-  expect(doc('docs/ACCOUNT_ACCESS.md')).toMatch(/Author[^.]*cannot[^.]*SourceDeploy/);
+  expect(doc('docs/PROJECT_ACCOUNT_ACCESS.md')).toMatch(/Author[^.]*cannot[^.]*SourceDeploy/);
   expect(guide).toMatch(/management credentials/i);
   expect(guide).toMatch(/each target[^.]*own[^.]*administrator/i);
 });
@@ -66,12 +66,12 @@ test('Git Access owns organization and project Git workflows and pipeline approv
   for (const required of ['--profile org-infra-admin', 'codecommit::${HOME_REGION}://org-infra-admin@organization',
     'HEAD:refs/heads/main', '--no-rebase', 'OrgForgeOrganizationPipeline', 'ApproveFoundation',
     'Reconcile', 'pnpm pipeline status --org', 'pnpm pipeline logs --org',
-    'config/organization.generated.ts', 'ACCOUNT_ACCESS.md#org-infra-admin']) expect(org, required).toContain(required);
+    'config/organization.generated.ts', 'ORG_ACCOUNT_ACCESS.md#choose-the-access-path-for-your-task']) expect(org, required).toContain(required);
   for (const required of ['--profile "$PROJECT_AUTHOR_PROFILE"', 'git switch -c',
     'HEAD:refs/heads/', 'codecommit::${HOME_REGION}://${PROJECT_AUTHOR_PROFILE}@${PROJECT_REPOSITORY}', 'pull request', 'delivery.branch',
     'pnpm pipeline status --project', 'pnpm pipeline logs --project', 'pipelineDiagnostics',
-    'ACCOUNT_ACCESS.md#source-access-profiles']) expect(project, required).toContain(required);
-  for (const file of ['docs/ACCOUNT_ACCESS.md', 'docs/GETTING_STARTED.md']) expect(doc(file), file).toContain('GIT_ACCESS.md#');
+    'PROJECT_ACCOUNT_ACCESS.md#source-access-profiles']) expect(project, required).toContain(required);
+  for (const file of ['docs/ORG_ACCOUNT_ACCESS.md', 'docs/PROJECT_ACCOUNT_ACCESS.md', 'docs/GETTING_STARTED.md']) expect(doc(file), file).toContain('GIT_ACCESS.md#');
   expect(guide).not.toContain('credential.helper=');
   for (const anchor of ['approve-the-named-execution', 'change-review-and-push',
     'pull-updates-without-rewriting-history', 'clone-the-project-repository']) expect(headingAnchors(guide).has(anchor), anchor).toBe(true);
@@ -115,15 +115,12 @@ test('project PR console review hands off from Author to authorized repository-c
   expect(review).toMatch(/Author[^.]*does not[^.]*console review/i);
 });
 
-test('CLI setup is canonical in Account Access and separates foundation from project profiles', () => {
-  const access = doc('docs/ACCOUNT_ACCESS.md');
+test('CLI setup is canonical in separate organization and project access guides', () => {
+  const foundation = doc('docs/ORG_ACCOUNT_ACCESS.md');
+  const project = doc('docs/PROJECT_ACCOUNT_ACCESS.md');
   const guide = doc('docs/GETTING_STARTED.md');
-  const foundationStart = access.indexOf('## Foundation account CLI setup');
-  const projectStart = access.indexOf('## Project account CLI setup');
-  expect(foundationStart).toBeGreaterThan(-1);
-  expect(projectStart).toBeGreaterThan(foundationStart);
-  const foundation = access.slice(foundationStart, projectStart);
-  const project = access.slice(projectStart, access.indexOf('## Troubleshooting', projectStart));
+  expect(foundation).toContain('## Foundation account CLI setup');
+  expect(project).toContain('## Project account CLI setup');
   for (const required of ['PREREQUISITE.md#5-create-the-management-profile',
     'pnpm profiles setup --org', 'management-debug', 'org-infra-debug', 'source-debug',
     'pnpm profiles setup --org-debug', 'management-sso', '--no-browser', 'sso:account:access',
@@ -138,7 +135,7 @@ test('CLI setup is canonical in Account Access and separates foundation from pro
 });
 
 test('account setup preserves SSO, sandbox and credential-boundary safeguards', () => {
-  const access = doc('docs/ACCOUNT_ACCESS.md').replace(/\s+/g, ' ');
+  const access = `${doc('docs/ORG_ACCOUNT_ACCESS.md')} ${doc('docs/PROJECT_ACCOUNT_ACCESS.md')}`.replace(/\s+/g, ' ');
   expect(access).toMatch(/do not overwrite[^.]*unrelated/i);
   expect(access).toMatch(/reuse[^.]*management-debug/i);
   expect(access).toMatch(/Identity Center region[^.]*differ[^.]*workload region/i);
@@ -166,8 +163,8 @@ test('public docs preserve budget, artifact encryption and shared-source authori
   const architecture = doc('docs/ARCHITECTURE.md').replace(/\s+/g, ' ');
   const recovery = doc('docs/RECOVERY.md').replace(/\s+/g, ' ');
   expect(prerequisites).toMatch(/changing an existing budget's recipients.*replacement.*fail/i);
-  expect(doc('docs/ACCOUNT_ACCESS.md')).toMatch(/SourceDeploy is intentionally administrative in the \*\*shared source account\*\*/i);
-  expect(doc('docs/ACCOUNT_ACCESS.md')).toMatch(/not an enforced per-project isolation boundary/i);
+  expect(doc('docs/PROJECT_ACCOUNT_ACCESS.md')).toMatch(/SourceDeploy is intentionally administrative in the \*\*shared source account\*\*/i);
+  expect(doc('docs/PROJECT_ACCOUNT_ACCESS.md')).toMatch(/not an enforced per-project isolation boundary/i);
   expect(architecture).toContain('AWS-managed `aws/s3`');
   expect(architecture).toContain('No customer-managed key or alias is provisioned');
   expect(recovery).toContain('old objects are not automatically re-encrypted');

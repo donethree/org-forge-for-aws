@@ -16,7 +16,9 @@ pipeline. Commit a configuration change, review it and approve the rollout.
 - **Local profile setup** — `pnpm profiles setup --org` configures administrator
   access; `pnpm profiles setup --org-debug` separately configures diagnostics.
   Device-code login avoids the default browser; the prerequisite management role
-  is preserved. `pnpm profiles setup --project <key>` reuses foundation sessions.
+  is preserved. `pnpm profiles setup --project <key>` configures management-backed
+  project access; `pnpm profiles setup --project-debug <key>` separately configures
+  project diagnostics. Each uses only its own foundation SSO identity.
 - **Simple CodeCommit Git** — install `git-remote-codecommit`, configure a
   profile-qualified `codecommit://` remote once, then use `git push codecommit`
   and `git pull --no-rebase codecommit`; see [Git access](docs/GIT_ACCESS.md).
@@ -87,7 +89,8 @@ and direct email delivery to `billing.alertEmails`.
 
 ## Reference
 
-- [Account access](docs/ACCOUNT_ACCESS.md) — access paths, profile guidance and troubleshooting.
+- [Organization account access](docs/ORG_ACCOUNT_ACCESS.md) — foundation profile setup, concrete tasks and troubleshooting.
+- [Project account access](docs/PROJECT_ACCOUNT_ACCESS.md) — project profile setup, Git/deployment roles and pipeline diagnostics.
 - [Git access](docs/GIT_ACCESS.md) — organization/project clone, push, pipeline access and approvals.
 - [Diagnostics access](docs/GETTING_STARTED.md#read-only-diagnostics) — enable the dedicated read-only group and SSO profiles.
 - [Architecture](docs/ARCHITECTURE.md) — account layout, ownership, trust and deployment design.
