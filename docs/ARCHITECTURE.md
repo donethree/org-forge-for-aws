@@ -196,6 +196,12 @@ Identity Center assignments exist, including the first organization pipeline app
 The [organization access guide](ORG_ACCOUNT_ACCESS.md) and
 [project access guide](PROJECT_ACCOUNT_ACCESS.md) explain profile setup and the tasks each profile supports.
 
+Standalone [imported accounts](IMPORTED_ACCOUNT_ACCESS.md) are reconciled after
+core verification by the separate `ImportAccounts` action. Each uses a root-child
+OU and management import receipt, independent of legacy account inventory. A
+fixed service-managed StackSet deploys only the imported entry role using the
+recorded OU, exact account and home Region. No project targets are synthesized.
+
 SDK/CLI authentication keeps refreshing providers. For environment-backed source
 profiles, original upstream credentials travel only in a child-only environment
 bridge and are restored inside the credential-process helper. The outer CLI's

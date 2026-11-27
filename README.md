@@ -9,6 +9,7 @@ pipeline. Commit a configuration change, review it and approve the rollout.
 - **Organizational units (OUs)** — organize foundation and project accounts.
 - **Account provisioning** — create foundation accounts and project beta, prod
   and named sandbox accounts.
+- **Standalone imports** — manage an invited existing account without creating a project or adopting its workloads.
 - **Repositories** — create CodeCommit repositories with protected branches and
   project-specific author access.
 - **IAM Identity Center** — configure directory groups, permission sets, account
@@ -45,7 +46,7 @@ pipeline. Commit a configuration change, review it and approve the rollout.
 | Project accounts | Run beta, prod and sandbox workloads. |
 
 You can start with just org-infra and source, and add projects later. F[ORG]E
-creates new member accounts; it does not migrate existing accounts or workloads.
+creates new member accounts or can enroll existing invited accounts; it does not migrate workloads.
 
 ### Organization foundation, project-owned applications
 
@@ -91,6 +92,7 @@ and direct email delivery to `billing.alertEmails`.
 
 - [Organization account access](docs/ORG_ACCOUNT_ACCESS.md) — foundation profile setup, concrete tasks and troubleshooting.
 - [Project account access](docs/PROJECT_ACCOUNT_ACCESS.md) — project profile setup, Git/deployment roles and pipeline diagnostics.
+- [Imported account access](docs/IMPORTED_ACCOUNT_ACCESS.md) — invite and enroll standalone accounts, then configure admin or diagnostics access.
 - [Git access](docs/GIT_ACCESS.md) — organization/project clone, push, pipeline access and approvals.
 - [Diagnostics access](docs/GETTING_STARTED.md#read-only-diagnostics) — enable the dedicated read-only group and SSO profiles.
 - [Architecture](docs/ARCHITECTURE.md) — account layout, ownership, trust and deployment design.

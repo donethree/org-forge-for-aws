@@ -22,6 +22,17 @@ test('pipeline scope uses installed project physical IDs and explicit native Cod
     logGroupNames: ['/aws/codebuild/InstalledReconcile', '/aws/codebuild/InstalledSynth', '/custom/update'] });
 });
 
+test('the exact ImportAccounts action does not expand core log grants', () => {
+  const stack = pipelineFixture();
+  stack.template.Resources.Import = { Type: 'AWS::CodeBuild::Project', Properties: { Name: 'OrgForgeImportAccounts' } };
+  stack.physicalIds.Import = 'OrgForgeImportAccounts';
+  stack.template.Resources.Pipeline.Properties!.Stages = [{ Name: 'Foundation', Actions: [{ Name: 'ImportAccounts',
+    ActionTypeId: { Provider: 'CodeBuild', Category: 'Build' }, Configuration: { ProjectName: { Ref: 'Import' } } }] }];
+  expect(scope(stack)).toEqual(scope());
+  stack.template.Resources.Pipeline.Properties!.Stages = [];
+  expect(scope(stack).logGroupNames).toContain('/aws/codebuild/OrgForgeImportAccounts');
+});
+
 test.each(['missing', 'foreign', 'region', 'status', 'name', 'physical', 'intrinsic', 'disabled', 'unknown', 'no-projects'])('log scope fails closed for %s evidence', (failure) => {
   const stack = pipelineFixture();
   if (failure === 'foreign') stack.tags = {};

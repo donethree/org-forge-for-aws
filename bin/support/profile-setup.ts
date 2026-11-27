@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import type { HelperConfig as OrganizationConfig } from './organization-model.js';
 import type { InventorySnapshot } from '../../lib/inventory/types.js';
 import { mergeProfiles, parseAwsConfig, assertNoCredentialOverrides, type PlannedSession } from './aws-config.js';
@@ -6,6 +7,7 @@ import { readConfigFile, withConfigTransaction, type AwsFiles } from './config-f
 import { ProfileAuthenticationError, validateProfileChain } from './native-discovery.js';
 import { planProfiles, type ExpectedProfile, type ProfileReaders } from './profile-plan.js';
 import type { ProfileArgs } from './arguments.js';
+import type { ImportReceipt } from '../../lib/imports/inventory.js';
 
 export interface ProfileSetupDeps extends ProfileReaders {
   config: OrganizationConfig; files: AwsFiles;
@@ -13,15 +15,18 @@ export interface ProfileSetupDeps extends ProfileReaders {
   sso(args: string[], configFile: string): Promise<void>;
   write(message: string): void;
   inventory(profile: string, files: AwsFiles): Promise<InventorySnapshot>;
-  verify(profile: string, files: AwsFiles, expected: Pick<ExpectedProfile, 'accountId' | 'role'>): Promise<void>;
+  verify(profile: string, files: AwsFiles, expected: Pick<ExpectedProfile, 'accountId' | 'role' | 'roleId'>): Promise<void>;
+  readImport?(key: string, inventory: InventorySnapshot, profile: string, files: AwsFiles): Promise<ImportReceipt>;
 }
 export interface SetupReport { changed: boolean; profiles: string[]; dryRun: boolean }
 
 export async function setupProfiles(args: ProfileArgs, deps: ProfileSetupDeps): Promise<SetupReport> {
   const { files, config } = deps;
   const debugOnly = args.access === 'debug';
+  const imported = args.scope.imported;
+  if (imported && !config.importedAccounts?.some((a) => a.key === imported)) throw new Error(`unknown or removed import ${imported}`);
   const diagnostics = args.access !== 'admin' && config.identity.permissions.diagnostics.enabled;
-  if (debugOnly && !diagnostics) throw new Error(`diagnostics is disabled; enable/deploy it before setup ${args.scope.org ? '--org-debug' : '--project-debug <key>'}`);
+  if (debugOnly && !diagnostics) throw new Error(`diagnostics is disabled; enable/deploy it before setup ${args.scope.org ? '--org-debug' : imported ? '--import-debug <key>' : '--project-debug <key>'}`);
   const confirmLogin = async (name: string, session: string) => {
     const isDebug = name === 'management-debug';
     deps.write(`Profile: ${name} | SSO session: ${session}`);
@@ -48,7 +53,7 @@ export async function setupProfiles(args: ProfileArgs, deps: ProfileSetupDeps): 
     throw new Error('administrator and diagnostics profiles share the same SSO session; configure distinct sessions before logging in (no automatic migration)');
   }
   if (!existing.section('profile management')) {
-    if (args.scope.project || debugOnly) throw new Error('run pnpm profiles setup --org first');
+    if (args.scope.project || imported || debugOnly) throw new Error('run pnpm profiles setup --org first');
     if (args.dryRun) throw new Error('management SSO is not configured; run pnpm profiles setup --org interactively first');
     await confirmLogin('management', 'management-sso');
     deps.write('The AWS CLI session-name prompt is prefilled with management-sso: press Enter to keep it. Supply your actual portal URL/directory region; do not use the diagnostics user.');
@@ -80,6 +85,7 @@ export async function setupProfiles(args: ProfileArgs, deps: ProfileSetupDeps): 
     }
   };
   const managementId = management.sso_account_id;
+  if (imported && debugOnly) validateProfileChain(doc, 'management-debug');
   if (debugOnly && args.scope.org) for (const name of ['org-infra-admin', 'source-admin']) {
     if (!doc.section(`profile ${name}`)) throw new Error('run pnpm profiles setup --org before setup --org-debug');
     validateProfileChain(doc, name); // Static validation only: never authenticate admin here.
@@ -99,14 +105,21 @@ export async function setupProfiles(args: ProfileArgs, deps: ProfileSetupDeps): 
   return withConfigTransaction(files, async (tx) => {
     if (tx.original !== original) throw new Error('AWS configuration changed while discovering profiles; rerun setup');
     let seed = tx.original;
-    if (diagnostics) seed = mergeProfiles(seed, [{ name: 'management-debug', values: { sso_session: diagnosticsSession.name,
+    if (diagnostics && !imported) seed = mergeProfiles(seed, [{ name: 'management-debug', values: { sso_session: diagnosticsSession.name,
       sso_account_id: managementId, sso_role_name: 'OrgForgeDiagnostics', region: config.homeRegion, output: 'json' } }], [diagnosticsSession]);
     const candidate = tx.candidate(seed); const selected = { ...files, configFile: candidate };
     if (diagnostics) await ensureLogin('management-debug', selected, { accountId: managementId, role: 'sso:OrgForgeDiagnostics' }, debugOnly);
     if (debugOnly) inventory = await deps.inventory('management-debug', selected);
     if (!inventory || inventory.manifest.installation.managementAccountId !== managementId) throw new Error('management SSO profile and native installation account disagree');
     const plan = await planProfiles({ config, inventory, scope: args.scope, access: args.access, management: { name: 'management', values: management }, diagnosticsSession,
-      readRole: deps.readRole, readStack: deps.readStack });
+       readRole: deps.readRole, readStack: deps.readStack,
+       readImport: deps.readImport ? (key) => deps.readImport!(key, inventory!, debugOnly ? 'management-debug' : 'management', selected) : undefined });
+    if (imported) for (const profile of plan.profiles) {
+      const existingProfile = doc.section(`profile ${profile.name}`);
+      if (existingProfile && !isDeepStrictEqual(Object.entries(existingProfile).sort(), Object.entries(profile.values).sort())) {
+        throw new Error(`profile collision for ${profile.name}; refusing to modify an unrelated profile`);
+      }
+    }
     const merged = mergeProfiles(seed, plan.profiles, plan.sessions);
     assertNoCredentialOverrides(files.credentialsFile ? readConfigFile(files.credentialsFile) : '', plan.profiles.map((p) => p.name));
     tx.candidate(merged);

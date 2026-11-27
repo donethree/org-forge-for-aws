@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { importedAccountsSchema } from '../../lib/imports/contracts.js';
 import type { AccountIdentity, ActiveAccount, CfnTemplate, InventoryManifest, InventorySnapshot } from '../../lib/inventory/types.js';
 
 // Helper-side wire formats only. No bootstrap, CDK or deployment implementation
@@ -22,6 +23,7 @@ const helperConfig = z.object({
     delivery: z.object({ enabled: z.boolean(), branch: z.string().default('main') }).optional(),
     pipelineDiagnostics: z.object({ pipelines: z.array(z.object({ name: z.string().regex(/^[A-Za-z0-9.@_-]{1,100}$/), stackName: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,127}$/), region: region.optional(), account: z.union([z.literal('source'), z.object({ environment: slug })]).optional() })) }).optional(),
   }).transform((p) => ({ ...p, delivery: p.delivery ?? { enabled: p.repository !== false, branch: 'main' } }))),
+  importedAccounts: importedAccountsSchema.optional(),
 }).passthrough();
 export type HelperConfig = z.infer<typeof helperConfig>;
 export type HelperInventory = InventorySnapshot & { notices?: string[] };

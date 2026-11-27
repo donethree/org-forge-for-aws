@@ -36,6 +36,7 @@ const config = {
   // Add this inside that project's entry, with diagnostics enabled. Account IDs
   // and exact build log groups are discovered by the organization pipeline.
   projects: [],
+  importedAccounts: [],
 } satisfies OrganizationConfigInput;
 
 export default config;

@@ -3,7 +3,8 @@
 Set up profiles first, then use the [profile/task table](#choose-the-access-path-for-your-task)
 to choose one. This guide covers management, org-infra, source and optional DNS.
 For project environments and project repository/deployment roles, use
-[Project account access](PROJECT_ACCOUNT_ACCESS.md).
+[Project account access](PROJECT_ACCOUNT_ACCESS.md). For standalone invited
+accounts, see [Imported account access](IMPORTED_ACCOUNT_ACCESS.md).
 
 Initial management preparation belongs in [Prerequisites](PREREQUISITE.md#5-create-the-management-profile).
 [Getting started](GETTING_STARTED.md) covers installation and Identity Center

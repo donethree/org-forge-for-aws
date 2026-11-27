@@ -134,6 +134,17 @@ test('CLI setup is canonical in separate organization and project access guides'
     'diagnostics-profiles-read-only', 'source-access-profiles']) expect(headingAnchors(guide).has(anchor), anchor).toBe(true);
 });
 
+test('standalone import access is discoverable and profiles precede concrete tasks', () => {
+  expect(doc('README.md')).toContain('docs/IMPORTED_ACCOUNT_ACCESS.md');
+  expect(doc('docs/GETTING_STARTED.md')).toContain('IMPORTED_ACCOUNT_ACCESS.md');
+  const imported = doc('docs/IMPORTED_ACCOUNT_ACCESS.md');
+  const setup = imported.indexOf('## Set up imported account profiles');
+  const usage = imported.indexOf('## Use the profiles');
+  expect(setup).toBeGreaterThan(0);
+  expect(usage).toBeGreaterThan(setup);
+  for (const flag of ['--import <key>', '--import-debug <key>']) expect(imported.slice(setup, usage)).toContain(flag);
+});
+
 test('account setup preserves SSO, sandbox and credential-boundary safeguards', () => {
   const access = `${doc('docs/ORG_ACCOUNT_ACCESS.md')} ${doc('docs/PROJECT_ACCOUNT_ACCESS.md')}`.replace(/\s+/g, ' ');
   expect(access).toMatch(/do not overwrite[^.]*unrelated/i);

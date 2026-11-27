@@ -3,25 +3,30 @@ import { createInterface } from 'node:readline/promises';
 import { STSClient } from '@aws-sdk/client-sts';
 import { IAMClient, GetRoleCommand } from '@aws-sdk/client-iam';
 import { CloudFormationClient } from '@aws-sdk/client-cloudformation';
+import { DescribeAccountCommand, ListParentsCommand, OrganizationsClient } from '@aws-sdk/client-organizations';
 import { fromTemporaryCredentials } from '@aws-sdk/credential-providers';
 import type { HelperConfig as OrganizationConfig } from './organization-model.js';
 import { createStackReader as createInventoryReader } from './stack-reader.js';
 import { namedCredentials, nativeClients, readLocalInventory, verifyCaller, safeCredentialProvider, type AwsCredentialIdentityProvider } from './native-discovery.js';
 import type { AwsFiles } from './config-files.js';
 import type { ProfileSetupDeps } from './profile-setup.js';
+import { memberEntryRoleName } from '../../lib/imports/contracts.js';
+import { readReadyImport } from './import-profile-discovery.js';
 
 export function profileRuntime(config: OrganizationConfig, files: Required<AwsFiles>): ProfileSetupDeps {
   const providers = new Map<string, AwsCredentialIdentityProvider>();
-  const member = (accountId: string) => {
+  const member = (accountId: string, kind: 'foundation' | 'imported' = 'foundation') => {
     if (!/^\d{12}$/.test(accountId)) throw new Error('invalid native account ID');
-    if (!providers.has(accountId)) {
+    const role = memberEntryRoleName(kind);
+    const key = `${accountId}/${role}`;
+    if (!providers.has(key)) {
       const provider = fromTemporaryCredentials({ masterCredentials: namedCredentials('management', files),
       // Organizations creates this documented role in new member accounts. This
       // is only a lookup candidate: STS and GetRole below prove the actual role.
-        params: { RoleArn: `arn:aws:iam::${accountId}:role/OrganizationAccountAccessRole`, RoleSessionName: 'org-forge-profile-discovery', DurationSeconds: 3600 }, clientConfig: { region: config.homeRegion, maxAttempts: 1 } });
-      providers.set(accountId, safeCredentialProvider(`${accountId}/OrganizationAccountAccessRole`, provider));
+        params: { RoleArn: `arn:aws:iam::${accountId}:role/${role}`, RoleSessionName: 'org-forge-profile-discovery', DurationSeconds: 3600 }, clientConfig: { region: config.homeRegion, maxAttempts: 1 } });
+      providers.set(key, safeCredentialProvider(key, provider));
     }
-    return providers.get(accountId)!;
+    return providers.get(key)!;
   };
   return { config, files, write: (text) => console.log(text),
     async confirm(message) {
@@ -41,12 +46,26 @@ export function profileRuntime(config: OrganizationConfig, files: Required<AwsFi
     },
     async verify(profile, selected, expected) { await verifyCaller(new STSClient({ credentials: namedCredentials(profile, selected), region: config.homeRegion }), expected); },
     async inventory(profile, selected) { return readLocalInventory(config, nativeClients(namedCredentials(profile, selected), config.homeRegion), 'setup'); },
+    async readImport(key, inventory, profile, selected) {
+      const credentials = namedCredentials(profile, selected);
+      const orgs = new OrganizationsClient({ credentials, region: 'us-east-1' });
+      const { readStack } = createInventoryReader(new CloudFormationClient({ credentials, region: config.homeRegion }));
+      return readReadyImport({ key, inventory, config, clients: { readStack,
+        async readAccount(AccountId) { return (await orgs.send(new DescribeAccountCommand({ AccountId }))).Account; },
+        async readParent(ChildId) {
+          const result = await orgs.send(new ListParentsCommand({ ChildId }));
+          if (result.NextToken || result.Parents?.length !== 1 || !result.Parents[0].Id) throw new Error('cannot prove one live import parent');
+          return result.Parents[0].Id;
+        },
+      } });
+    },
     async readRole(accountId, name) {
-      const credentials = member(accountId);
-      await verifyCaller(new STSClient({ credentials, region: config.homeRegion }), { accountId, role: 'OrganizationAccountAccessRole' });
+      const kind = name === memberEntryRoleName('imported') ? 'imported' : 'foundation';
+      const credentials = member(accountId, kind);
+      await verifyCaller(new STSClient({ credentials, region: config.homeRegion }), { accountId, role: memberEntryRoleName(kind) });
       const role = (await new IAMClient({ credentials, region: config.homeRegion }).send(new GetRoleCommand({ RoleName: name }))).Role;
       if (!role?.Arn || !role.RoleName) throw new Error('actual IAM role was not returned');
-      return { arn: role.Arn, name: role.RoleName };
+      return { arn: role.Arn, name: role.RoleName, ...(kind === 'imported' ? { roleId: role.RoleId } : {}) };
     },
     async readStack(accountId, region, name) {
       const credentials = member(accountId);

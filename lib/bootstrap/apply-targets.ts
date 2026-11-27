@@ -12,7 +12,7 @@ import { synthesizeMemberTemplates } from '../pipeline/member-composition.js';
 export async function applyBootstrapTargets(deps: DeploymentApplyDeps & {
   seedSource(repository: { accountId: string; region: string; repositoryName: 'organization'; branch: 'main' }): Promise<void>;
 },
-  input: { config: OrganizationConfig; identityCenter: GeneratedConfig['identityCenter'] }): Promise<LiveContext> {
+  input: { config: OrganizationConfig; identityCenter: GeneratedConfig['identityCenter']; importControl?: 'automatic-v1' }): Promise<LiveContext> {
   const context = async (): Promise<LiveContext> => {
     const inventory = await deps.loadInventory();
     return { version: 1, inventory, active: selectActiveAccounts(input.config, inventory),
@@ -26,7 +26,7 @@ export async function applyBootstrapTargets(deps: DeploymentApplyDeps & {
     const scoped = { ...manifest, targets: manifest.targets.filter(select) };
     await applyDeploymentManifest(deps, { manifest: scoped,
       allowSelfMutationBootstrap: true,
-      freshTemplates: synthesizeMemberTemplates({ config: input.config, context: live, manifest: scoped }),
+       freshTemplates: synthesizeMemberTemplates({ config: input.config, context: live, manifest: scoped, importControl: input.importControl }),
       expectedRootFingerprint: templateFingerprint(live.inventory.stacks[ROOT_INVENTORY_STACK].template) });
   };
   await apply((t) => t.kind === 'bootstrap' && homeAccounts.has(t.accountId) && t.region === input.config.homeRegion || t.stackName === ROOT_INVENTORY_STACK);

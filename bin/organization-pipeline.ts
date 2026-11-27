@@ -9,5 +9,6 @@ const config = validateOrganizationConfig(input);
 const name = process.env.ORG_FORGE_ORGANIZATION_NAME;
 if (!name || config.organizationName !== name || config.homeRegion !== binding.homeRegion) throw new Error('pipeline config disagrees with immutable native organization name/home-region binding');
 const app = new App();
-new OrganizationPipelineStack(app, 'OrganizationPipelineStack', { binding, organizationName: name, artifactBucketName: organizationArtifactBucketName(name) });
+new OrganizationPipelineStack(app, 'OrganizationPipelineStack', { binding, organizationName: name,
+  artifactBucketName: organizationArtifactBucketName(name), importedAccounts: config.importedAccounts });
 app.synth();

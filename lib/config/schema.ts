@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { SUPPORTED_REGIONS } from './supported-regions.js';
 import { organizationArtifactBucketName } from './names.js';
 import { DIAGNOSTICS_GROUP, DIAGNOSTICS_PERMISSION_SET } from '../access/diagnostics-model.js';
+import { importedAccountsSchema } from '../imports/contracts.js';
 
 export function canonicalDomain(value: string): string {
   const domain = value.toLowerCase().replace(/\.$/, '');
@@ -145,6 +146,7 @@ export const OrganizationConfig = z
       })
       .strict(),
     projects: z.array(ProjectConfig),
+    importedAccounts: importedAccountsSchema.optional(),
   })
   .strict()
   .superRefine((cfg, ctx) => {

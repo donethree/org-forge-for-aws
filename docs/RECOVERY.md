@@ -199,3 +199,8 @@ delivery. Check actual source events, pipeline artifact access, project deployme
 and runtime ECR use in your environment. Application CDK owns its caller IAM,
 repositories and role creation. A repository policy or green local test suite
 alone does not prove that a caller can complete an operation.
+## Standalone import recovery
+
+For invited members, use the [import recovery procedure](IMPORTED_ACCOUNT_ACCESS.md#pause-management-or-recover-an-interrupted-import).
+The project retirement command cannot offboard imported accounts. Removing a
+declaration does not revoke its assignments or remove resources.

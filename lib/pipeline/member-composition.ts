@@ -27,7 +27,7 @@ import { requireDiagnosticsArn } from '../access/diagnostics-ownership.js';
 
 /** Used by the offline CLI and native executor; no application-state reads. */
 export function composeMemberStacks(app: App, input: { config: OrganizationConfig; generated: GeneratedConfig;
-  targets?: DeploymentTarget[]; bootstrapOnly?: boolean; active?: ActiveAccount[]; installationId?: string; context?: LiveContext }): Stack[] {
+  targets?: DeploymentTarget[]; bootstrapOnly?: boolean; active?: ActiveAccount[]; installationId?: string; context?: LiveContext; importControl?: 'automatic-v1' }): Stack[] {
   const { config, generated, targets } = input;
   if (![generated.managementAccountId, generated.accountIds.orgInfra, generated.accountIds.source].every((id) => /^\d{12}$/.test(id))) {
     throw new Error('member/pipeline synthesis requires complete discovered management, org-infra and source account IDs');
@@ -41,7 +41,8 @@ export function composeMemberStacks(app: App, input: { config: OrganizationConfi
   const stacks: Stack[] = [];
   if (selected('OrganizationSourceStack')) stacks.push(new OrganizationSourceStack(app, 'OrganizationSourceStack', { binding }));
   if (selected('OrganizationPipelineStack')) stacks.push(new OrganizationPipelineStack(app, 'OrganizationPipelineStack', {
-    binding, organizationName: config.organizationName, artifactBucketName: bucket,
+    binding: { ...binding, ...(input.importControl ? { importControl: input.importControl } : {}) },
+    organizationName: config.organizationName, artifactBucketName: bucket, importedAccounts: config.importedAccounts,
   }));
   if (input.bootstrapOnly) return stacks;
   const contracts = new Map<string, ProjectDeliveryContract>();
@@ -73,10 +74,10 @@ export function composeMemberStacks(app: App, input: { config: OrganizationConfi
   return stacks;
 }
 
-export function synthesizeMemberTemplates(input: { config: OrganizationConfig; context: LiveContext; manifest: DeploymentManifest }): Record<string, CfnTemplate> {
+export function synthesizeMemberTemplates(input: { config: OrganizationConfig; context: LiveContext; manifest: DeploymentManifest; importControl?: 'automatic-v1' }): Record<string, CfnTemplate> {
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
   const stacks = composeMemberStacks(app, { config: input.config, generated: input.context.generated, targets: input.manifest.targets,
-    active: input.context.active, installationId: input.context.inventory.manifest.installation.installationId, context: input.context });
+    active: input.context.active, installationId: input.context.inventory.manifest.installation.installationId, context: input.context, importControl: input.importControl });
   const assembly = app.synth();
   const result: Record<string, CfnTemplate> = {};
   for (const target of input.manifest.targets.filter((t) => t.kind === 'bootstrap' && t.action === 'deploy')) {

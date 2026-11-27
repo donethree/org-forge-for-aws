@@ -8,12 +8,15 @@ import * as pipelines from 'aws-cdk-lib/pipelines';
 import type { Construct } from 'constructs';
 import { organizationArtifactBucketName } from '../config/names.js';
 import { parsePipelineBinding, pipelineEnvironment, type OrganizationPipelineBinding } from './pipeline-binding.js';
+import { IMPORT_BUILD_ROLE, IMPORT_DEPLOYMENT_ROLE, type ImportedAccountDeclaration } from '../imports/contracts.js';
+import { IMPORT_ACTION, IMPORT_BUILD_PROJECT, importPipelineMode } from '../imports/pipeline-gate.js';
 export { organizationArtifactBucketName } from '../config/names.js';
 
 export interface OrganizationPipelineStackProps extends StackProps {
   binding: OrganizationPipelineBinding;
   organizationName: string;
   artifactBucketName: string;
+  importedAccounts?: readonly ImportedAccountDeclaration[];
 }
 
 /** Self-updating org-infra pipeline; management reconciliation remains asset-free native SDK work. */
@@ -31,6 +34,16 @@ export class OrganizationPipelineStack extends Stack {
     const synthRole = buildRole('OrgForgePipelineSynthRole');
     const deployRole = buildRole('OrgForgeDeployBuildRole');
     deployRole.addToPolicy(new iam.PolicyStatement({ actions: ['sts:AssumeRole'], resources: [`arn:aws:iam::${binding.managementAccountId}:role/OrgForgeDeploymentRole`] }));
+    const importMode = importPipelineMode(binding, props.importedAccounts);
+    const importRole = binding.importControl || importMode !== 'skip' ? new iam.Role(this, IMPORT_BUILD_ROLE, { roleName: IMPORT_BUILD_ROLE,
+      assumedBy: new iam.ServicePrincipal('codebuild.amazonaws.com').withConditions({ StringEquals: { 'aws:SourceAccount': binding.orgInfraAccountId },
+        ArnEquals: { 'aws:SourceArn': `arn:aws:codebuild:${binding.homeRegion}:${binding.orgInfraAccountId}:project/${IMPORT_BUILD_PROJECT}` } }) }) : undefined;
+    // With a legacy binding this grants no usable access until management
+    // manually installs a destination role that trusts this build identity.
+    importRole?.addToPolicy(new iam.PolicyStatement({ actions: ['sts:AssumeRole'],
+      resources: [`arn:aws:iam::${binding.managementAccountId}:role/${IMPORT_DEPLOYMENT_ROLE}`] }));
+    importRole?.addToPolicy(new iam.PolicyStatement({ actions: ['cloudformation:DescribeStacks', 'cloudformation:GetTemplate', 'cloudformation:ListStackResources'],
+      resources: [`arn:aws:cloudformation:${binding.homeRegion}:${binding.orgInfraAccountId}:stack/OrgForgeAccessStack/*`] }));
     const role = new iam.Role(this, 'OrgForgePipelineRole', { roleName: 'OrgForgePipelineRole', assumedBy: new iam.ServicePrincipal('codepipeline.amazonaws.com') });
     const underlying = new codepipeline.Pipeline(this, 'OrganizationPipeline', { pipelineName: 'OrgForgeOrganizationPipeline', role,
       artifactBucket: artifacts, crossAccountKeys: false, pipelineType: codepipeline.PipelineType.V2, executionMode: codepipeline.ExecutionMode.QUEUED, usePipelineRoleForActions: true });
@@ -51,7 +64,15 @@ export class OrganizationPipelineStack extends Stack {
       input: source, role: deployRole, installCommands, commands: ['pnpm exec tsx bin/phase2.ts'], env: { ORG_FORGE_MANAGEMENT_ACCOUNT_ID: binding.managementAccountId },
     });
     reconcile.addStepDependency(approval);
-    pipeline.addWave('Foundation', { pre: [approval], post: [reconcile] });
+    const post = [reconcile];
+    if (importRole && importMode !== 'skip') {
+      const importAccounts = new pipelines.CodeBuildStep(IMPORT_ACTION, { input: source, role: importRole, projectName: IMPORT_BUILD_PROJECT,
+        installCommands, commands: ['pnpm exec tsx bin/reconcile-imports.ts'], env: { ORG_FORGE_PIPELINE_BINDING: JSON.stringify(binding),
+          ORG_FORGE_ORGANIZATION_NAME: props.organizationName, ORG_FORGE_IMPORT_REVISION: source.sourceAttribute('CommitId') } });
+      importAccounts.addStepDependency(reconcile);
+      post.push(importAccounts);
+    }
+    pipeline.addWave('Foundation', { pre: [approval], post });
     pipeline.buildPipeline();
     const mutationRole = pipeline.selfMutationProject.role?.node.defaultChild;
     if (!(mutationRole instanceof iam.CfnRole)) throw new Error('self-mutation requires an owned concrete CodeBuild role');

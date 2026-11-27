@@ -250,6 +250,8 @@ Follow [Foundation account CLI setup](ORG_ACCOUNT_ACCESS.md#foundation-account-c
 for management, org-infra and source. It covers administrator profiles, direct
 SSO, account/role checks and separate read-only diagnostics profiles. Project
 profiles are documented under [Project account CLI setup](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup).
+For invited existing accounts that do not need projects, see
+[Imported account access](IMPORTED_ACCOUNT_ACCESS.md).
 
 Run `pnpm profiles setup --org` for administrator profiles only. It reuses the
 prerequisite `management` profile/session and preserves `BootstrapAdministrator`

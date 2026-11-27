@@ -1,4 +1,5 @@
 import type { OwnedStackSnapshot } from '../inventory/types.js';
+import { IMPORT_ACTION, IMPORT_BUILD_PROJECT } from '../imports/pipeline-gate.js';
 
 export interface DiagnosticsLogScope { accountId: string; region: string; logGroupNames: string[] }
 
@@ -20,8 +21,16 @@ export function deriveOrganizationPipelineLogGroups(input: { stack: OwnedStackSn
   if (pipelines.length !== 1 || pipelines[0][1].Properties?.Name !== 'OrgForgeOrganizationPipeline' ||
       stack.physicalIds[pipelines[0][0]] !== 'OrgForgeOrganizationPipeline') throw new Error('diagnostics pipeline identity is unproven');
   const projects = resources.filter(([, r]) => r.Type === 'AWS::CodeBuild::Project');
+  const stages = pipelines[0][1].Properties?.Stages as { Actions?: { Name?: string; ActionTypeId?: { Provider?: string; Category?: string };
+    Configuration?: { ProjectName?: string | { Ref?: string } } }[] }[] | undefined;
+  const actions = Array.isArray(stages) ? stages.flatMap((stage) => stage.Actions ?? []) : [];
+  const imports = actions.filter((action) => action.Name === IMPORT_ACTION && action.ActionTypeId?.Provider === 'CodeBuild' && action.ActionTypeId.Category === 'Build');
+  const reference = imports[0]?.Configuration?.ProjectName;
+  const excluded = projects.find(([id]) => (typeof reference === 'string' ? reference === stack.physicalIds[id] : reference?.Ref === id) &&
+    stack.physicalIds[id] === IMPORT_BUILD_PROJECT)?.[0];
+  if (imports.length && (imports.length !== 1 || !excluded)) throw new Error('import build log ownership is ambiguous');
   if (!projects.length) throw new Error('diagnostics pipeline has no owned build projects');
-  const names = projects.map(([id, resource]) => {
+  const names = projects.filter(([id]) => id !== excluded).map(([id, resource]) => {
     const physical = stack.physicalIds[id];
     if (!physical || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,254}$/.test(physical)) throw new Error('diagnostics pipeline project physical ID is missing or invalid');
     const logs = resource.Properties?.LogsConfig;

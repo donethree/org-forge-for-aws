@@ -84,12 +84,13 @@ export function namedCredentials(profile: string, files: AwsFiles): AwsCredentia
   return safeCredentialProvider(profile, provider);
 }
 
-export async function verifyCaller(sts: Pick<STSClient, 'send'>, expected: { accountId: string; role: string }): Promise<void> {
+export async function verifyCaller(sts: Pick<STSClient, 'send'>, expected: { accountId: string; role: string; roleId?: string }): Promise<void> {
   const identity = await sts.send(new GetCallerIdentityCommand({}));
   const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const role = expected.role.startsWith('sso:') ? `AWSReservedSSO_${escape(expected.role.slice(4))}_[a-f0-9]{16}` : escape(expected.role);
   const pattern = new RegExp(`^arn:aws:sts::${escape(expected.accountId)}:assumed-role/${role}/[^/]+$`);
   if (identity.Account !== expected.accountId || !identity.Arn || !pattern.test(identity.Arn)) throw new Error(`caller account/role mismatch: expected ${expected.accountId}/${expected.role}; stopped without credential fallback`);
+  if (expected.roleId && identity.UserId !== `${expected.roleId}:${identity.Arn.split('/').at(-1)}`) throw new Error('imported caller role ID differs from the native receipt');
 }
 
 export interface NativeClients extends StackReader {

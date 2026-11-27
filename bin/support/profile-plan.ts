@@ -1,18 +1,21 @@
 import type { HelperConfig as OrganizationConfig } from './organization-model.js';
 import type { InventorySnapshot, OwnedStackSnapshot } from '../../lib/inventory/types.js';
 import { selectHelperAccounts as selectActiveAccounts } from './organization-model.js';
-import type { Scope, ProfileAccess } from './arguments.js';
+import type { ProfileScope, ProfileAccess } from './arguments.js';
 import type { PlannedProfile, PlannedSession } from './aws-config.js';
+import { memberEntryRoleName } from '../../lib/imports/contracts.js';
+import type { ImportReceipt } from '../../lib/imports/inventory.js';
 
-export interface ExpectedProfile { name: string; accountId: string; role: string; administrative: boolean }
+export interface ExpectedProfile { name: string; accountId: string; role: string; roleId?: string; administrative: boolean }
 export interface ProfilePlan { profiles: PlannedProfile[]; sessions: PlannedSession[]; expected: ExpectedProfile[]; notes: string[] }
 export interface ProfileReaders {
-  readRole(accountId: string, name: string): Promise<{ name: string; arn: string }>;
+  readRole(accountId: string, name: string): Promise<{ name: string; arn: string; roleId?: string }>;
   readStack(accountId: string, region: string, name: string): Promise<OwnedStackSnapshot | null>;
 }
 export async function planProfiles(input: ProfileReaders & { config: OrganizationConfig; inventory: InventorySnapshot;
-  scope: Scope; access?: ProfileAccess; management: PlannedProfile; diagnosticsSession: PlannedSession }): Promise<ProfilePlan> {
-  const { config, inventory, scope } = input; const active = selectActiveAccounts(config, inventory);
+  scope: ProfileScope; access?: ProfileAccess; management: PlannedProfile; diagnosticsSession: PlannedSession;
+  readImport?(key: string): Promise<ImportReceipt> }): Promise<ProfilePlan> {
+  const { config, inventory, scope } = input;
   const managementId = inventory.manifest.installation.managementAccountId;
   const result: ProfilePlan = { profiles: [], sessions: [], expected: [], notes: [] };
   const admin = input.access !== 'debug';
@@ -24,9 +27,10 @@ export async function planProfiles(input: ProfileReaders & { config: Organizatio
   const add = (name: string, values: Record<string, string>, accountId: string, role: string, administrative = false) => {
     result.profiles.push({ name, values }); result.expected.push({ name, accountId, role, administrative });
   };
-  const roleArn = async (account: string, name: string) => {
+  const roleArn = async (account: string, name: string, roleId?: string) => {
     const actual = await input.readRole(account, name);
     if (actual.name !== name || actual.arn !== `arn:aws:iam::${account}:role/${name}`) throw new Error(`actual role/account mismatch for ${account}/${name}`);
+    if (roleId && actual.roleId !== roleId) throw new Error('imported role ID differs from the native receipt');
     return actual.arn;
   };
   const addAdmin = async (name: string, account: string, region: string) => add(name,
@@ -35,6 +39,20 @@ export async function planProfiles(input: ProfileReaders & { config: Organizatio
     if (diagnostics) add(name, { sso_session: input.diagnosticsSession.name, sso_account_id: account,
       sso_role_name: 'OrgForgeDiagnostics', region, output: 'json' }, account, 'sso:OrgForgeDiagnostics');
   };
+  if (scope.imported) {
+    if (!input.readImport || input.access !== 'admin' && input.access !== 'debug') throw new Error('one explicit import access mode is required');
+    const r = await input.readImport(scope.imported);
+    if (admin) {
+      const role = memberEntryRoleName('imported');
+      const roleId = r.instance?.roleId;
+      if (!roleId) throw new Error('missing native imported role ID');
+      add(`import-${scope.imported}-admin`, { source_profile: 'management', role_arn: await roleArn(r.accountId, role, roleId), region: config.homeRegion, output: 'json' }, r.accountId, role, true);
+      result.expected[0].roleId = roleId;
+      result.notes = [`Management-backed access only. Use --import-debug ${scope.imported} for diagnostics.`];
+    } else addDebug(`import-${scope.imported}-debug`, r.accountId, config.homeRegion);
+    return result;
+  }
+  const active = selectActiveAccounts(config, inventory);
   const requireAccount = (key: string) => {
     const account = active.find((a) => a.key === key);
     if (!account) throw new Error(`enabled account ${key} is not ready; wait for the complete organization pipeline including Reconcile`);

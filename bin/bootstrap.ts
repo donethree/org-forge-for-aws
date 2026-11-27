@@ -16,6 +16,7 @@ import { ensureDelegatedAdmin } from '../lib/bootstrap/delegated-admin.js';
 import { ensureDeploymentTrust, ensureManagementStack } from '../lib/bootstrap/ensure-management-stack.js';
 import { createNativeCfnClient } from '../lib/bootstrap/native-cfn-client.js';
 import { applyBootstrapTargets } from '../lib/bootstrap/apply-targets.js';
+import { prepareImportControl } from '../lib/bootstrap/import-control.js';
 import { createDeploymentAdapter } from '../lib/pipeline/deployment-adapter.js';
 import { deployTemplate } from '../lib/pipeline/deploy-topology.js';
 import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';
@@ -215,6 +216,15 @@ async function main(): Promise<BootstrapOutcome> {
     },
   });
   let lastInventory = nativeInventory;
+  const importControl = await prepareImportControl({ management: cfnClient,
+    pipeline: await createInventoryReader(new CloudFormationClient({ region, credentials: memberProvider(ids.accountIds.orgInfra, region) })).readStack('OrganizationPipelineStack'),
+    pipelineHistoricallyOwned: Object.entries(nativeInventory.manifest.targetStates ?? {}).some(([key, value]) =>
+      key.endsWith('/OrganizationPipelineStack') && value.state === 'owned'),
+    binding: {
+      installationId: nativeInventory.manifest.installation.installationId, managementAccountId: callerAccountId,
+      organizationId: nativeInventory.manifest.installation.organizationId, homeRegion: region, orgInfraAccountId: ids.accountIds.orgInfra,
+    },
+  });
   const repoUrl = `https://git-codecommit.${region}.amazonaws.com/v1/repos/organization`;
   let seededRevision = '';
   await applyBootstrapTargets({ ...deployment,
@@ -237,7 +247,7 @@ async function main(): Promise<BootstrapOutcome> {
       trackingBranch: repository.branch, sourceChain: memberChain(repository.accountId, repository.region), expectedSourceFingerprint });
       seededRevision = seeded.revisionId;
     },
-  }, { config, identityCenter: discovered.identityCenter });
+  }, { config, identityCenter: discovered.identityCenter, importControl });
 
   const deployRoleArn = `arn:aws:iam::${ids.accountIds.orgInfra}:role/OrgForgeDeployBuildRole`;
   const trustState = await ensureDeploymentTrust(cfn, 'OrgForgeBootstrapStack', deployRoleArn);
