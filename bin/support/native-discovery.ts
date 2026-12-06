@@ -85,7 +85,10 @@ export function namedCredentials(profile: string, files: AwsFiles): AwsCredentia
 }
 
 export async function verifyCaller(sts: Pick<STSClient, 'send'>, expected: { accountId: string; role: string; roleId?: string }): Promise<void> {
-  const identity = await sts.send(new GetCallerIdentityCommand({}));
+  assertCallerIdentity(await sts.send(new GetCallerIdentityCommand({})), expected);
+}
+
+export function assertCallerIdentity(identity: { Account?: string; Arn?: string; UserId?: string }, expected: { accountId: string; role: string; roleId?: string }): void {
   const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const role = expected.role.startsWith('sso:') ? `AWSReservedSSO_${escape(expected.role.slice(4))}_[a-f0-9]{16}` : escape(expected.role);
   const pattern = new RegExp(`^arn:aws:sts::${escape(expected.accountId)}:assumed-role/${role}/[^/]+$`);

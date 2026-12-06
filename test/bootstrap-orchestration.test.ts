@@ -4,13 +4,14 @@ import type { CodePipelineClient } from '@aws-sdk/client-codepipeline';
 import { toStableProjects, validateOrganizationConfig } from '../lib/config/schema.js';
 import example from './fixtures/config.js';
 const revisionId = 'a'.repeat(40);
+const current = { pipelineVersion: 1, currentPipelineVersion: 1 };
 
 test('handoff polls to success', async () => {
   const getExecution = vi
     .fn()
-    .mockResolvedValueOnce({ status: 'InProgress', revisionId })
-    .mockResolvedValueOnce({ status: 'InProgress', revisionId })
-    .mockResolvedValueOnce({ status: 'Succeeded', revisionId });
+    .mockResolvedValueOnce({ ...current, status: 'InProgress', revisionId })
+    .mockResolvedValueOnce({ ...current, status: 'InProgress', revisionId })
+    .mockResolvedValueOnce({ ...current, status: 'Succeeded', revisionId });
   const codepipeline = { findExecution: vi.fn().mockResolvedValue('exec-1'), getExecution };
   expect(await verifyPipelineHandoff({ codepipeline }, { pipelineName: 'OrgPipe', revisionId, timeoutMs: 5000, pollMs: 1 })).toEqual({ status: 'control-plane-installed', pending: [] });
   expect(getExecution).toHaveBeenCalledTimes(3);
@@ -19,7 +20,7 @@ test('handoff polls to success', async () => {
 test('handoff names pipeline on failure', async () => {
   const codepipeline = {
     findExecution: vi.fn().mockResolvedValue('exec-9'),
-    getExecution: vi.fn().mockResolvedValue({ status: 'Failed', revisionId }),
+    getExecution: vi.fn().mockResolvedValue({ ...current, status: 'Failed', revisionId }),
   };
   await expect(verifyPipelineHandoff({ codepipeline }, { pipelineName: 'OrgPipe', revisionId, pollMs: 1 })).rejects.toThrow(/OrgPipe.*exec-9|exec-9.*OrgPipe/i);
 });
@@ -27,7 +28,7 @@ test('handoff names pipeline on failure', async () => {
 test('handoff times out bounded', async () => {
   const codepipeline = {
     findExecution: vi.fn().mockResolvedValue('exec-2'),
-    getExecution: vi.fn().mockResolvedValue({ status: 'InProgress', revisionId }),
+    getExecution: vi.fn().mockResolvedValue({ ...current, status: 'InProgress', revisionId }),
   };
   await expect(verifyPipelineHandoff({ codepipeline }, { pipelineName: 'OrgPipe', revisionId, timeoutMs: 5, pollMs: 1 })).rejects.toThrow(/timed out/i);
 });
@@ -38,13 +39,13 @@ test('current config maps to stable keys', () => {
 
 test('a rerun reports an existing approval pause without queuing another execution behind it', async () => {
   const codepipeline = { async findExecution() { return 'exec-paused'; },
-    async getExecution() { return { status: 'InProgress', revisionId, approvalPending: true }; } };
+    async getExecution() { return { ...current, status: 'InProgress', revisionId, approvalPending: true }; } };
   const result = await verifyPipelineHandoff({ codepipeline }, { pipelineName: 'OrgPipe', revisionId });
   expect(result.status).toBe('awaiting-approval'); expect(result.pending.join(' ')).toContain('exec-paused');
 });
 
 test('a real pending human approval returns an incomplete bootstrap outcome instead of timing out or claiming success', async () => {
-  const codepipeline = { async findExecution() { return 'exec-approval'; }, async getExecution() { return { status: 'InProgress', revisionId, approvalPending: true }; } };
+  const codepipeline = { async findExecution() { return 'exec-approval'; }, async getExecution() { return { ...current, status: 'InProgress', revisionId, approvalPending: true }; } };
   const result = await verifyPipelineHandoff({ codepipeline }, { pipelineName: 'OrgPipe', revisionId, timeoutMs: 10, pollMs: 1 });
   expect(result.status).toBe('awaiting-approval');
   expect(result.pending.join(' ')).toMatch(/OrgPipe.*exec-approval/);

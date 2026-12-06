@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { deploymentTargetSchema, type DeploymentTarget } from '../pipeline/deployment-target.js';
 import { MGMT_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
+import { projectStackName } from '../config/names.js';
 
 export const ROOT_INVENTORY_STACK = 'OrgForgeBootstrapStack';
 
@@ -45,6 +46,7 @@ export interface InventoryManifest {
     /** Required for pending creation; owned templates are read from CloudFormation. */
     template?: CfnTemplate;
     accountKeys: string[];
+    templateVersion?: '1.0';
   }>;
   accounts: Record<string, AccountIdentity>;
   /** Durable target/transition records, updated through the real root OU revision. */
@@ -122,6 +124,7 @@ const manifestSchema = z.object({
   installation: installationSchema,
   stacks: z.record(z.string(), z.object({
     state: z.enum(['pending', 'owned', 'deleting']), template: templateSchema.optional(), accountKeys: z.array(nonempty),
+    templateVersion: z.literal('1.0').optional(),
   }).strict()),
   accounts: z.record(z.string(), identitySchema),
   targets: z.array(deploymentTargetSchema).optional(),
@@ -192,6 +195,10 @@ const manifestSchema = z.object({
     }
   }
   for (const [name, stack] of Object.entries(manifest.stacks)) {
+    if (stack.templateVersion && (!/^OrgForgeProject[A-Za-z0-9]+Stack[a-f0-9]{12}$/.test(name) || stack.accountKeys.some((key) => {
+      const account = manifest.accounts[key];
+      return !account?.projectKey || projectStackName(account.projectKey) !== name;
+    }))) issue(`invalid fresh project creation provenance: ${name}`);
     if (stack.state === 'deleting' && (name !== MGMT_ASSIGNMENTS_STACK || stack.accountKeys.length ||
         !manifest.targets?.some((t) => t.stackName === name && t.kind === 'management' && t.purpose === 'assignments' && t.action === 'delete' && manifest.targetStates?.[t.key]?.state === 'deleting'))) {
       issue(`only the management assignment-only stack can have deletion intent: ${name}`);

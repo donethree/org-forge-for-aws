@@ -5,7 +5,6 @@ import { ProjectFoundationStack } from '../lib/project-delivery/foundation-stack
 import { deliveryFixture } from './fixtures/delivery.js';
 import { deliveryContractDigest } from '../lib/project-delivery/contract.js';
 import { deliveryNames } from '../lib/project-delivery/names.js';
-import { buildDeploymentManifest } from '../lib/pipeline/deployment-manifest.js';
 import type { CfnTemplate } from '../lib/inventory/types.js';
 import { reconcileTargets } from '../lib/pipeline/reconcile-targets.js';
 import { trustAllows } from './fixtures/authorization.js';
@@ -47,13 +46,6 @@ test('protected source author trusts only intended bridge/platform administrator
   expect(trustAllows(inactive.resolve(inactiveAuthor.assumeRolePolicyDocument), c.members.beta.authorBridgeRoleArn!)).toBe(false);
 });
 
-test('platform desired targets register only source foundations, not external pipeline/support stacks', () => {
-  const f = deliveryFixture();
-  const manifest = buildDeploymentManifest({ config: f.config, context: f.context, previous: [] });
-  expect(manifest.targets).toContainEqual(expect.objectContaining({ stackName: f.contract.source.foundationStackName, accountId: '333333333333', purpose: 'project-foundation', projectKey: 'payments', updateOwner: 'foundation' }));
-  expect(manifest.targets.some((t) => t.stackName.endsWith('-Pipeline'))).toBe(false);
-});
-
 test.each(['RoleName', 'ManagedPolicyName'])('native retention refuses a protected IAM %s replacement rather than orphaning it', (property) => {  const { c, template } = fixture('active');
   const changed = structuredClone(template);
   const resource: any = Object.values(changed.Resources).find((r: any) => r.Properties?.[property]);
@@ -64,31 +56,18 @@ test.each(['RoleName', 'ManagedPolicyName'])('native retention refuses a protect
     previousTemplates: { [target.key]: template as CfnTemplate }, freshTemplates: { [target.key]: changed as CfnTemplate } })).toThrow(/identity|migration|retained/i);
 });
 
-test('disabling delivery deactivates the retained foundation instead of preserving active author access', () => {
-  const f = deliveryFixture();
-  const activeManifest = buildDeploymentManifest({ config: f.config, context: f.context, previous: [] });
-  const activeTarget = activeManifest.targets.find((t) => t.purpose === 'project-foundation')!;
-  const active = fixture('active').template;
-  const disabled = structuredClone(f.config) as typeof f.config;
-  disabled.projects[0].delivery.enabled = false;
-  const next = buildDeploymentManifest({ config: disabled, context: f.context, previous: activeManifest.targets });
-  const target = next.targets.find((t) => t.key === activeTarget.key)!;
-  expect(target.action).toBe('deactivate');
-  const bridgeTargets = next.targets.filter((t) => t.purpose === 'author-bridge');
-  expect(bridgeTargets.length).toBeGreaterThan(0);
-  for (const bridge of bridgeTargets) expect(bridge.action).toBe('deactivate');
-  const [plan] = reconcileTargets({ manifest: { ...next, targets: [target] }, previousTemplates: { [target.key]: active as CfnTemplate }, freshTemplates: {} });
+test('the explicit dormant foundation template removes trust without changing retained role identity', () => {
+  const { c, template } = fixture('active');
+  const { foundationStackName: stackName, accountId, homeRegion: region } = c.source;
+  const target = { key: `member/${accountId}/${region}/${stackName}`, kind: 'member' as const, accountId, region, stackName,
+    action: 'deactivate' as const, purpose: 'project-foundation' as const, projectKey: c.projectKey, updateOwner: 'foundation' as const };
+  const [plan] = reconcileTargets({ manifest: { installationId: c.installationId, identityWork: 'none', targets: [target] },
+    previousTemplates: { [target.key]: template }, freshTemplates: {} });
   const dormantTemplate = plan.template!;
-  const n = deliveryNames(f.contract.installationId, f.contract.projectKey);
+  const n = deliveryNames(c.installationId, c.projectKey);
   const author: any = Object.values(dormantTemplate.Resources).find((r: any) => r.Properties?.RoleName === n.authorRoleName);
-  expect(trustAllows(author.Properties.AssumeRolePolicyDocument, f.contract.members.beta.authorBridgeRoleArn!)).toBe(false);
+  expect(author.DeletionPolicy).toBe('Retain');
+  expect(trustAllows(author.Properties.AssumeRolePolicyDocument, c.members.beta.authorBridgeRoleArn!)).toBe(false);
   const policy: any = Object.values(dormantTemplate.Resources).find((r: any) => r.Type === 'AWS::IAM::ManagedPolicy');
   expect(JSON.stringify(policy.Properties.PolicyDocument)).toContain('"Effect":"Deny"');
-  const reenabled = buildDeploymentManifest({ config: f.config, context: f.context, previous: next.targets });
-  const revivedTarget = reenabled.targets.find((t) => t.key === activeTarget.key)!;
-  expect(revivedTarget.action).toBe('deploy');
-  const [revived] = reconcileTargets({ manifest: { ...reenabled, targets: [revivedTarget] },
-    previousTemplates: { [activeTarget.key]: dormantTemplate as CfnTemplate }, freshTemplates: { [activeTarget.key]: active as CfnTemplate } });
-  const revivedAuthor: any = Object.values(revived.template!.Resources).find((r: any) => r.Properties?.RoleName === n.authorRoleName);
-  expect(trustAllows(revivedAuthor.Properties.AssumeRolePolicyDocument, f.contract.members.beta.authorBridgeRoleArn!)).toBe(true);
 });

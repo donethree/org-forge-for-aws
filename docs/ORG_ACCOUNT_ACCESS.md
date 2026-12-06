@@ -141,6 +141,28 @@ refresh them. Credential errors distinguish session, access, configuration and
 other provider failures without dumping credentials or raw SDK error bodies.
 Failed bulk setup releases its lock and leaves the prior config installed.
 
+### Operator diagnostics for an environment-hosted pipeline
+
+Use this only for an explicitly registered pipeline hosted in a project
+environment. After a successful Reconcile and `--org-debug` setup, confirm the
+diagnostics user has `OrgForgeDiagnostics` in the registered hosting account.
+Add a new section to your local AWS config for that account (do not replace an
+unrelated profile):
+
+```ini
+[profile <key>-<env>-debug]
+sso_session = <the session named in management-debug>
+sso_account_id = <verified hosting account ID>
+sso_role_name = OrgForgeDiagnostics
+region = <registered pipeline Region>
+```
+
+Use the project's **key**, not its access alias. Run
+`pnpm pipeline status --project <key> --pipeline <actual-name>` to verify it.
+The helper checks the account and role before reading the pipeline. If the
+assigned role is missing, stop and have an administrator check the diagnostics
+assignment. Do not substitute an admin profile or an `of-…-debug` profile.
+
 ## Choose the access path for your task
 
 ### Organization profiles
@@ -149,7 +171,7 @@ Failed bulk setup releases its lock and leaves the prior config installed.
 | --- | --- |
 | `management` | Run the initial organization preflight/bootstrap and discover member accounts for administrator profile setup. Use the organization pipeline for later configuration changes, not manual foundation deployments. |
 | `org-infra-admin` | Pull and push changes in the `organization` repository, or look up its pipeline execution before diagnostics is available. Use this profile in the repository's GRC remote URL after bootstrap finishes. |
-| `source-admin` | Check source-account stacks and troubleshoot the IAM roles used by project repositories and first deployments when full account access is authorized. Use project Author profiles for project Git, not this broad profile. |
+| `source-admin` | Check source-account stacks and troubleshoot platform IAM roles when full account access is authorized. Use the assigned `of-<alias>-git` profile for project Git, not this broad profile. |
 | `dns-admin` | Update parent-zone DNS records in the optional DNS account when authorized. |
 | `management-debug` | Check which organization accounts exist and read management stack status/templates and permitted Identity Center assignment metadata. |
 | `org-infra-debug` | Check whether `OrgForgeOrganizationPipeline` succeeded and read its Synth, self-mutation and Reconcile build/deployment logs. |

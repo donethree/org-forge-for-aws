@@ -24,6 +24,7 @@ const requirements = {
   'billing-view-read': ['billing:GetBillingViewData'],
   'preflight': ['organizations:DescribeOrganization', 'organizations:ListRoots', 'organizations:ListAccounts', 'organizations:DescribeAccount', 'organizations:ListDelegatedAdministrators'],
   'identity-discovery': ['sso:ListInstances'],
+  'permission-set-list': ['sso:ListPermissionSets'],
   'identitystore-read': ['identitystore:DescribeGroup', 'identitystore:GetGroupId', 'identitystore:ListGroups'],
   'organization-topology': ['organizations:CreateOrganizationalUnit', 'organizations:DescribeOrganizationalUnit', 'organizations:UpdateOrganizationalUnit', 'organizations:DeleteOrganizationalUnit', 'organizations:ListParents', 'organizations:ListChildren', 'organizations:ListOrganizationalUnitsForParent', 'organizations:ListAccountsForParent', 'organizations:ListTagsForResource', 'organizations:TagResource', 'organizations:UntagResource', 'organizations:CreateAccount', 'organizations:DescribeCreateAccountStatus', 'organizations:MoveAccount', 'organizations:ListPolicies', 'organizations:DescribePolicy', 'organizations:CreatePolicy', 'organizations:UpdatePolicy', 'organizations:DeletePolicy', 'organizations:AttachPolicy', 'organizations:DetachPolicy', 'organizations:ListTargetsForPolicy', 'organizations:EnablePolicyType'],
   'member-assumption': ['sts:AssumeRole'],
@@ -52,6 +53,7 @@ export function managementPermissionStatements(input: { partition: string; accou
     grant(['inventory-list'], ['*']),
     grant(['assignment-stack-delete'], [`${stack}/${MGMT_ASSIGNMENTS_STACK}/*`]),
     grant(['identity-discovery'], ['*']),
+    grant(['permission-set-list'], [`arn:${partition}:sso:::instance/*`]),
     grant(['permission-set-create', 'permission-set-read', 'permission-set-update', 'permission-set-delete'], instanceAndSets),
     // Sets provisioned in management require management execution for ALL
     // assignments, including member targets. This broadens only SSO account

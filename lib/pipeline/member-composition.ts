@@ -24,6 +24,7 @@ import { ProjectAuthorBridgeStack } from '../project-delivery/author-bridge-stac
 import { buildDeliveryContract } from '../project-delivery/contract.js';
 import type { ProjectDeliveryContract } from '../project-delivery/types.js';
 import { requireDiagnosticsArn } from '../access/diagnostics-ownership.js';
+import { selectNewProjectAccessKeys } from '../project-access/plan.js';
 
 /** Used by the offline CLI and native executor; no application-state reads. */
 export function composeMemberStacks(app: App, input: { config: OrganizationConfig; generated: GeneratedConfig;
@@ -63,7 +64,8 @@ export function composeMemberStacks(app: App, input: { config: OrganizationConfi
     }
   }
   if (selected(DELEGATED_ACCESS_STACK) && !input.bootstrapOnly) {
-    const access = composeDelegatedAccess(app, { config, generated });
+    const eligibleProjectKeys = input.context ? selectNewProjectAccessKeys(input.context.inventory, config.projects.map(({ key }) => key)) : new Set<string>();
+    const access = composeDelegatedAccess(app, { config, generated, eligibleProjectKeys });
     if (access) stacks.push(access.resources, access.assignments);
   }
   if (selected(CENTRAL_STACK)) stacks.push(new CentralDomainStack(app, CENTRAL_STACK, { parentDomains: config.dns.parentDomains }));

@@ -1,8 +1,8 @@
 # F[ORG]E — Architecture
 
 F[ORG]E manages the organization foundation; projects own application delivery.
-The first project pipeline install is admin-run, and the platform provisions no
-project CDK toolkits. For installation, follow [Prerequisites](PREREQUISITE.md)
+A project does not need a pipeline, and the platform provisions no project CDK
+toolkits. For installation, follow [Prerequisites](PREREQUISITE.md)
 and [Getting started](GETTING_STARTED.md). [Operational constraints](#operational-constraints)
 cover Git destinations, regions, budget contacts and runtime requirements.
 
@@ -12,10 +12,8 @@ cover Git destinations, regions, budget contacts and runtime requirements.
   management-owned permission set resources; no workload stores or pipelines.
 - **org-infra**: organization repository, self-updating GitOps pipeline and artifacts, delegated Identity
   Center resources and foundation reconciliation.
-- **source**: application repositories; each external project owns its
-  delivery pipeline, local source triggers, jobs and artifacts alongside them
-  when installed by that project's administrator.
-  Repositories no longer create cross-account application read/forwarding roles.
+- **source**: application repositories. The platform does not place project
+  pipelines, jobs or artifacts there or create application forwarding roles.
 - **dns**: optional retained bare parent zones (`createHostedZone`). Project CDK
   owns application zones; registrar changes remain manual.
 - **Project accounts**: newly provisioned beta/prod/named sandbox accounts. The
@@ -43,18 +41,13 @@ existing organization also requires reviewing the effect of root-level policies.
    ownership and applies account topology and platform targets through native
    CloudFormation change sets with per-stack checkpoints. The queue serializes
    pipeline runs, not independent management operators.
-4. Once accounts/repository/access exist, a beta/prod administrator uses the
-   project bridge and SourceDeploy role for the source account's standard CDK
-   bootstrap and initial external pipeline deployment. Each destination account
-   is bootstrapped using its own authorized administrator credentials and the
-   intended source-account trust.
-5. Project repositories, triggers, approvals, builds and workload deployments are
-   then owned by external project CDK. An application-only release does not need
-   organization reconciliation unless the project explicitly designs it that way.
-   Organization configuration changes still pass through the organization pipeline.
+4. Projects choose their own build, test, deployment and promotion process.
+   The organization pipeline does not deploy project code or manage project
+   approvals. Organization configuration changes still pass through it.
 
-Bootstrap handoff observes automatic creation/source-triggered work for the exact
-seeded commit, rather than starting another execution. Native source action and
+Bootstrap handoff observes automatic creation, source-triggered work and native
+restarts after pipeline-definition changes for the exact seeded commit, rather
+than starting another execution. Native source action and
 artifact revision bindings distinguish a matching successful/paused execution
 from unrelated history. Missing execution visibility is polled to a bounded
 timeout; failed or mismatched work requires inspection, never assumed success.
@@ -70,6 +63,20 @@ deploy a management CDK stage or use a management toolkit. Bootstrap creates the
 pipeline once; steady foundation reconciliation inspects/preserves its native
 template rather than competing with self-mutation as an update owner.
 No centralized images account, AMI journal or application ECR-sharing layer remains.
+
+After normal Reconcile readiness passes, the same build can publish access for
+newly enrolled projects. It derives the batch from the private final context for
+that commit, creates or verifies one installation binding in Parameter Store,
+then synchronously invokes the exact Lambda version published by self-mutation.
+That version independently reads the binding before touching Identity Center.
+There is no grant registry, automatic revocation or membership update. Profile
+coordinates are emitted only after the qualified function confirms success.
+
+Protect the writer's execution role and permission to pass it to a function.
+The writer checks ownership before reusing a permission set and supplies
+ownership tags only when creating sets.
+IAM Identity Center also requires tag permission for that creation request, so
+tags alone do not protect against a compromised writer or execution role.
 
 ### Artifact encryption
 
@@ -123,10 +130,9 @@ operator acknowledgement, not an automated platform guarantee.
 ## Identity Center and GitOps
 
 Organization CI reconciles config with native ownership and dependency-ordered,
-per-stack checkpoints. The platform toolkit covers org-infra only; project
-accounts bootstrap their own CDK toolkits during the admin-run first install.
-Asset-free native platform stacks (member access, repositories, DNS and project
-handoff roles) default to bootstrapless synthesis and require no target toolkit
+per-stack checkpoints. The platform toolkit covers org-infra only. Asset-free
+native platform stacks (member access, repositories and DNS) default to
+bootstrapless synthesis and require no target toolkit
 SSM version parameter or asset publishing. These defaults reject file/Docker
 assets; asset-bearing changes need an explicit deployment design. The organization
 pipeline keeps normal CDK synthesis and its org-infra toolkit.
@@ -161,34 +167,28 @@ the intended read access using a diagnostics-only user after the execution succe
 
 Repository creation does not depend on an enabled/discovered account. A
 `repository:false` declaration is account-only. Org-forge must not adopt external
-application pipeline/support stacks as update/delete targets. Platform-side
-delivery fencing dissolved with the controller: project pipelines are built and
-authorized entirely by project CDK under the deploying admin's authority;
-application decommissioning remains project-owned. Project pipeline approvals
-are likewise project-owned — the platform `ReleaseApprover` permission set
-approves only the organization pipeline. Projects share the source account;
-cross-project isolation there is an administrative responsibility, not a
-platform-enforced guarantee.
+application pipeline/support stacks as update/delete targets. Project pipeline
+approvals are project-owned — the platform `ReleaseApprover` permission set
+approves only the organization pipeline. Project Git and merge grants are scoped
+to an exact repository in the shared source account; project admins do not get a
+source admin grant from their project account role.
 
 ## Trust and verification boundaries
 
 Bootstrap's final management trust is the native org-infra account principal plus
 exact OrgForgeDeployBuildRole PrincipalArn. Reruns preserve narrowed trust. Member
 platform access does not admit obsolete application build roles. Human access and
-machine trust are separate. Beta/prod admin sessions use an exact project bridge
-to reach either the repository-only Author role or the separate administrative
-SourceDeploy role. SourceDeploy supports standard source bootstrap/initial deploy;
-its ARN is a native foundation output. It intentionally grants broad authority
-inside the shared source account, not a permissions-boundary isolation model.
-Cross-account access still requires the destination's trust. Inactive foundation
-trust/policies fence this platform-provided path, not administrator-created
-alternatives or externally owned pipeline permissions.
+machine trust are separate. Direct project setup uses the caller's SSO portal,
+not a management role chain. Before enabling full-admin project access, the
+operator verifies that the platform controls enforce isolation for the supported
+new-account layout. An attachment or template readback alone does not prove
+enforcement. Reconcile, the access writer, and the CLI do not repeat that review
+for individual accounts or grants.
 
-The human credential path is `beta/prod administrator → exact project
-AuthorBridge → source Author OR SourceDeploy`. Author grants repository work,
-not deployment; SourceDeploy intentionally grants shared-source administration.
-The foundation publishes `OrgForgeSourceDeploymentRoleArn`. Neither that role nor
-standard CDK qualifiers provide adversarial cross-project isolation in source.
+Existing `AuthorBridge` paths are not a supported project access workflow.
+Ordinary Reconcile preserves them without creating or restoring trust. A separately
+approved cutover verifies continuity and removal of source trust from both `Author`
+and `SourceDeploy` before deactivating the selected member bridge.
 
 For human login, follow [account setup](GETTING_STARTED.md#open-org-infra-before-identity-center-access-is-available).
 Management-origin console switching and CLI role profiles work before member

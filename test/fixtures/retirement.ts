@@ -20,6 +20,7 @@ export function retirementFixture() {
   root().template.Metadata!.OrgForgeInventory = structuredClone(live.manifest);
   const events: string[] = [];
   const journal = {
+    async verifySettledAccess() {},
     async loadInventory() { return structuredClone(live); },
     async persistInventory(next: InventoryManifest, expected: string) {
       if (templateFingerprint(root().template) !== expected) throw new Error('stale root fingerprint');

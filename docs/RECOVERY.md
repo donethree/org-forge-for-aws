@@ -96,6 +96,9 @@ user enrollment, registrar changes and application installation remain separate.
 Bootstrap observes the native pipeline execution for the exact committed revision
 it seeded. It reuses a matching in-progress, paused or successful run, including
 the automatic creation-triggered run; it does not call StartPipelineExecution.
+If a pipeline definition update cancels that run, bootstrap can follow the
+automatic replacement for the same commit on the current pipeline version. A
+manual stop or ordinary failure is not a replacement case.
 After approving that execution, **wait for its overall status to show Succeeded**,
 including the post-approval **Reconcile** action, before rerunning unchanged
 bootstrap source to finish the handoff. Accepted approval alone is not completion;
@@ -109,6 +112,14 @@ and legitimately needs its own execution/approval. If no matching revision becom
 visible within the timeout, inspect source-trigger wiring, effective Git push
 destinations and native history; bootstrap does not hide a missing trigger by
 queuing replacement work. Failed/stopped/superseded work requires inspection.
+
+If **Reconcile** fails while publishing project access, inspect that build and
+the `OrgForgeProjectAccess` function logs for the intended revision. The failure
+blocks the downstream import action; it does not roll back completed foundation
+work or grants. Do not delete or overwrite the installation binding, invoke the
+function directly, or rerun bootstrap. Fix the reported issue and use the normal
+approved organization pipeline path. Only distribute project bindings from a
+successful Reconcile action for the intended commit.
 
 ## Changing organization artifact encryption
 
@@ -161,7 +172,21 @@ Identity disable deletes/waits only assignment-only stacks and preserves reusabl
 
 Retirement reads live CloudFormation account inventory, checks the management caller and organization, and requires a known, inactive project account in the organization's paginated membership list for a new closure request. Historical foundation accounts remain protected even if their DNS feature is disabled or removed. Decommissioning is operator work: the required `--decommissioned` flag acknowledges it, not proof that workloads are gone.
 
-Removing config never closes anything. To retire: disable the environment, complete normal foundation reconciliation so its platform baseline/author bridge are deactivated and its Identity Center assignments removed, decommission external workloads/DNS/pipelines, then run `pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --decommissioned --profile management`. The command verifies completed native deactivation and recorded assignment cleanup before closure. An accepted API request reports `closure-requested`, not immediate closure; with a recorded retirement intent, PENDING_CLOSURE reports `already-requested` and CLOSED reports `already-closed`. SUSPENDED/unknown states do not authorize a new closure. Closed accounts remain in the 90-day post-closure window (reopenable via AWS Support, residual bills possible) before permanent removal. Their original inventory identity remains reserved. Management and foundation accounts are protected and always refused.
+Removing config never closes anything. Disable the environment and reconcile its platform baseline. Ordinary Reconcile preserves legacy author bridges; a bridge needs separately approved source-first deactivation. Arrange explicit assignment cleanup and decommission external workloads, DNS and pipelines.
+
+Before requesting closure, verify the organization home Region is the Identity Center primary Region if you use Identity Center. Stop and drain grant writers and any writers of relevant legacy bridge stacks or IAM trust (including queued or active organization runs, manual changes and other automation). Keep them stopped until closure is requested. Then run `pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --decommissioned --access-writers-stopped --profile management`. The flag acknowledges your pause; it does not stop writers. The command checks native deactivation, recorded assignment cleanup, pending assignment creates, and surviving Identity Center assignments. Denied or incomplete reads block closure. The command does not revoke assignments for you or wait for human sessions to expire.
+
+For a recorded legacy bridge, a dormant member template is not enough. The
+command also reads the owned source stack and checks live `Author` and
+`SourceDeploy` trust with `iam:GetRole`. If a past run left the bridge dormant
+but the source roles still trust it, do not reactivate the bridge. Arrange a
+separately approved source-only recovery and verify the trust change before
+retrying closure. An interrupted member-stack intent still needs separate
+recovery; the retirement command changes no bridge or trust policies.
+
+The command uses `sso:ListRegions` to verify the active primary Region, not a replica. An empty home-Region instance list alone does not prove absence. In an installation with identity disabled and no recorded Identity Center targets, pass `--no-organization-identity-center` only after independently confirming the organization has no instance in any Region.
+
+An accepted API request reports `closure-requested`, not immediate closure; with a recorded retirement intent, PENDING_CLOSURE reports `already-requested` and CLOSED reports `already-closed`. SUSPENDED/unknown states do not authorize a new closure. Closed accounts remain in the 90-day post-closure window (reopenable via AWS Support, residual bills possible) before permanent removal. Their original inventory identity remains reserved. Management and foundation accounts are protected and always refused.
 
 The management root records a `retirements` receipt with the account identity,
 verified stack ARNs/template fingerprints and pending closure intent **before**

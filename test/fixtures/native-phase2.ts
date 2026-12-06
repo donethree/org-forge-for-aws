@@ -65,6 +65,7 @@ export function nativePhase2Fixture(identity = false, controlPlaneInstalled = tr
     async preflight() { return { ok: true, failures: [] as string[], warnings: [] as string[] }; },
     async discover() { return { organizationId: installation.organizationId, rootId: 'r-example',
       instances: identity ? [{ instanceArn: f.context.generated.identityCenter.instanceArn, identityStoreId: f.context.generated.identityCenter.identityStoreId }] : [] }; },
+    async readProjectAccessOwners() { return { groups: [], sets: [] }; },
     async persist(context: unknown) { persisted.push(structuredClone(context)); },
     deployment: {
       readTarget, deployTarget: deploy,

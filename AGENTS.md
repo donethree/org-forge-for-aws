@@ -113,9 +113,9 @@ Run these commands to validate code and inspect state safely:
     git push --set-upstream codecommit HEAD:refs/heads/main
     ```
     With local `main` tracking `codecommit/main`, subsequent publication is just
-    `git push codecommit`. Project repos in source use their actual repository
-    name and `<key>-source-author` / beta/prod environment Author profile, or an
-    assigned source developer SSO profile, not diagnostics or SourceDeploy.
+    `git push codecommit`. For direct project Git access, use the bound repository
+    name and the assigned `of-<alias>-git` caller SSO profile, not management or
+    diagnostics credentials.
     Renew the appropriate upstream SSO session when expired. See
     `docs/GIT_ACCESS.md` for clone, existing-origin, Python/PATH and pushurl steps.
     Bootstrap's internal HTTPS seed/authentication remains unchanged: do not

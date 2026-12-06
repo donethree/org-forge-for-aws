@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { App } from 'aws-cdk-lib';
@@ -10,7 +11,7 @@ import { CodeCommitClient } from '@aws-sdk/client-codecommit';
 import { KMSClient } from '@aws-sdk/client-kms';
 import { ECRClient } from '@aws-sdk/client-ecr';
 import { AttachPolicyCommand, DescribeOrganizationCommand, DescribePolicyCommand, OrganizationsClient } from '@aws-sdk/client-organizations';
-import { ListInstancesCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
+import { ListInstancesCommand, ListPermissionSetsCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { createCredentialProvider, normalizeCredentialChain, type CredentialChain, type AwsCredentialIdentityProvider } from '../lib/bootstrap/credentials.js';
 import { platformToolkitSpec } from '../lib/bootstrap/platform-toolkit.js';
@@ -37,6 +38,9 @@ import { runPhase2 } from '../lib/pipeline/phase2.js';
 import { formatGeneratedConfig } from '../lib/config/generate.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { resolveProjectPipeline, discoverProjectPipelineLogs, createProjectPipelineReader } from '../lib/access/project-pipeline-logs.js';
+import { collectPages } from '../lib/project-access/handler.cjs';
+import { readProjectAccessOwners, type ListAccessGroups } from '../lib/project-access/ownership-reader.js';
+import { prepareProjectAccessHandoff } from '../lib/project-access/reconcile-handoff.js';
 
 const args = process.argv.slice(2);
 const profileIndex = args.indexOf('--profile');
@@ -46,12 +50,17 @@ async function main() {
   const { default: input } = await import('../config/organization.config.js');
   const { default: generated } = await import('../config/organization.generated.js');
   const config = validateOrganizationConfig(input); const region = config.homeRegion;
+  const publishVerifiedContext = config.identity.enabled ? prepareProjectAccessHandoff(process.env) : undefined;
   const chain: CredentialChain = normalizeCredentialChain({ base: profile ? { kind: 'profile', profile } : { kind: 'container' }, roles: [
     { roleArn: deploymentRoleArn(process.env.ORG_FORGE_MANAGEMENT_ACCOUNT_ID || generated.managementAccountId), region, sessionName: 'org-forge-management' },
   ] });
   const credentials = createCredentialProvider(chain);
   const sts = new STSClient({ credentials, region }); const orgs = new OrganizationsClient({ credentials, region });
   const sso = new SSOAdminClient({ credentials, region }); const cfn = new CloudFormationClient({ credentials, region });
+  const listInstances = () => collectPages(async (NextToken) => {
+    const page = await sso.send(new ListInstancesCommand({ NextToken }));
+    return { items: page.Instances ?? [], next: page.NextToken };
+  });
   let lastInventory: InventorySnapshot;
   const loadNative = async () => {
     const result = await loadLiveInventory({ cfn, orgs, sts, organizationName: config.organizationName, homeRegion: region, mode: 'steady' });
@@ -123,18 +132,35 @@ async function main() {
         return { FeatureSet: out.Organization?.FeatureSet ?? '', ManagementAccountId: out.Organization?.MasterAccountId ?? '' }; },
         async listRoots() { return readOrganizationRoot(orgs); },
         async listDelegatedAdministrators() { return listSsoDelegatedAccounts(orgs); } },
-      sso: { async listInstances() { return (await sso.send(new ListInstancesCommand({}))).Instances ?? []; } },
+      sso: { listInstances },
     }, { generated: previous, identityWork }),
     async discover() {
       const organization = await orgs.send(new DescribeOrganizationCommand({})); const roots = await readOrganizationRoot(orgs);
-      const instances = identityWork === 'none' ? [] : (await sso.send(new ListInstancesCommand({}))).Instances ?? [];
+      const instances = identityWork === 'none' ? [] : await listInstances();
       return { organizationId: organization.Organization?.Id ?? '', rootId: roots.RootId,
         instances: instances.map((i) => ({ instanceArn: i.InstanceArn ?? '', identityStoreId: i.IdentityStoreId ?? '' })) };
+    },
+    async readProjectAccessOwners(binding) {
+      // Load only when enrollment is considered; other phase2 modes do not use Identity Store.
+      const { IdentitystoreClient, ListGroupsCommand } = createRequire(import.meta.url)('@aws-sdk/client-identitystore') as {
+        IdentitystoreClient: new (options: { region: string; credentials: AwsCredentialIdentityProvider }) => {
+          send(command: object, options: { abortSignal: AbortSignal }): ReturnType<ListAccessGroups>;
+        };
+        ListGroupsCommand: new (input: Parameters<ListAccessGroups>[0]) => object;
+      };
+      const store = new IdentitystoreClient({ region, credentials });
+      // Only the list operation moves to the registered org-infra delegate. The
+      // installed management role can already describe sets and read tags/groups.
+      const delegate = publishVerifiedContext ? new SSOAdminClient({ region, credentials: createCredentialProvider({ ...chain, roles: [] }) }) : undefined;
+      return readProjectAccessOwners(binding, { admin: sso, listPermissionSets: delegate &&
+        ((input, options) => delegate.send(new ListPermissionSetsCommand(input), options)),
+        listGroups: (input) => store.send(new ListGroupsCommand(input), { abortSignal: AbortSignal.timeout(30_000) }) });
     },
     async persist(context) {
       writeFileSync('config/organization.generated.ts', formatGeneratedConfig(context.generated));
       writeFileSync(path, JSON.stringify(context), { mode: 0o600 }); process.env.ORG_FORGE_LIVE_CONTEXT = path;
     },
+    publishVerifiedContext,
     async verifyOrg(manifest) { const result = await verifyDeployment(readiness, manifest); console.log(JSON.stringify(result)); return result; },
     async describePolicy(policyId) { return JSON.parse((await orgs.send(new DescribePolicyCommand({ PolicyId: policyId }))).Policy?.Content ?? '{}'); },
     attachmentOps: { listTargets: (policyId) => listPolicyTargets(orgs, policyId),

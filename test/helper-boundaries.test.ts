@@ -17,9 +17,14 @@ function runtimeImports(path: string): string[] {
     return [node.moduleSpecifier.text];
   });
 }
+// Shared data-only schemas and readers do not load the deployment runtime.
+const sharedContracts = new Set([
+  '../../lib/imports/contracts.js', '../../lib/imports/inventory.js',
+  '../../lib/project-access/model.cjs', '../../lib/project-access/profile-binding.js',
+]);
 test('local helper runtime is independent of deployment libraries and CDK', () => {
   const violations = ['bin/profiles.ts', 'bin/pipeline.ts', ...files('bin/support')].flatMap((path) => runtimeImports(path)
-    .filter((module) => module.includes('/lib/') || module.startsWith('aws-cdk-lib')).map((module) => `${path} -> ${module}`));
+    .filter((module) => (module.includes('/lib/') && !sharedContracts.has(module)) || module.startsWith('aws-cdk-lib')).map((module) => `${path} -> ${module}`));
   expect(violations).toEqual([]);
 });
 test('deployment libraries never import operational helper implementations', () => {

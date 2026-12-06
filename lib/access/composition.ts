@@ -1,6 +1,4 @@
 import type { Construct } from 'constructs';
-import type { OrganizationConfig } from '../config/schema.js';
-import type { GeneratedConfig } from '../config/generate.js';
 import { OrgForgeAccessResourcesStack } from './access-stack.js';
 import { OrgForgeAccessAssignmentsStack } from './assignment-stack.js';
 import { DELEGATED_ACCESS_STACK, MEMBER_ASSIGNMENTS_STACK } from './permission-set-outputs.js';
@@ -10,13 +8,21 @@ import { developerRepositoryStatements, permissionSetInlinePolicy } from '../pro
 import { diagnosticsRetained, DIAGNOSTICS_GROUP } from './diagnostics-model.js';
 import { requireDiagnosticsArn } from './diagnostics-ownership.js';
 
-export function composeDelegatedAccess(scope: Construct, input: { config: OrganizationConfig; generated: GeneratedConfig }) {
+type AccessInputs = Parameters<typeof resolveAccessAssignments>[0];
+
+export function legacyDeveloperInlinePolicy({ config, generated, eligibleProjectKeys }: AccessInputs) {
+  const repositories = config.projects.flatMap((p) => p.repository === false || eligibleProjectKeys?.has(p.key) ? [] : [
+    { arn: `arn:aws:codecommit:${config.homeRegion}:${generated.accountIds.source}:${p.repository}`, branch: p.delivery.branch },
+  ]);
+  return permissionSetInlinePolicy(developerRepositoryStatements({ repositories }));
+}
+
+export function composeDelegatedAccess(scope: Construct, input: AccessInputs & { eligibleProjectKeys: ReadonlySet<string> }) {
   const { config, generated } = input;
   if (!config.identity.enabled) return undefined;
   const ownedArn = generated.identityCenter.permissionSetArns?.[MANAGEMENT_PERMISSION_SET];
   if (!ownedArn) throw new Error(`missing management-owned permission-set ARN '${MANAGEMENT_PERMISSION_SET}'`);
   requireDiagnosticsArn(config, generated);
-  const repositories = config.projects.flatMap((p) => p.repository === false ? [] : [{ arn: `arn:aws:codecommit:${config.homeRegion}:${generated.accountIds.source}:${p.repository}`, branch: p.delivery.branch }]);
   const pipelines = [`arn:aws:codepipeline:${config.homeRegion}:${generated.accountIds.orgInfra}:OrgForgeOrganizationPipeline`];
   const actions = pipelines.map((p) => p + '/*/*');
   const approval = permissionSetInlinePolicy([
@@ -28,7 +34,7 @@ export function composeDelegatedAccess(scope: Construct, input: { config: Organi
     instanceArn: generated.identityCenter.instanceArn, identityStoreId: generated.identityCenter.identityStoreId,
     groups: [...config.identity.groups, ...(diagnosticsRetained(config, generated) ? [DIAGNOSTICS_GROUP] : [])],
     permissionSets: Object.fromEntries(Object.entries(config.identity.permissionSets).filter(([name]) => name !== MANAGEMENT_PERMISSION_SET).map(([name, set]) => [name, { ...set,
-      ...(name === 'CodeCommitDeveloper' ? { inlinePolicy: permissionSetInlinePolicy(developerRepositoryStatements({ repositories })) } : name === 'ReleaseApprover' ? { inlinePolicy: approval } : {}) }])),
+      ...(name === 'CodeCommitDeveloper' ? { inlinePolicy: legacyDeveloperInlinePolicy(input) } : name === 'ReleaseApprover' ? { inlinePolicy: approval } : {}) }])),
   });
   const assignments = new OrgForgeAccessAssignmentsStack(scope, MEMBER_ASSIGNMENTS_STACK, {
     instanceArn: generated.identityCenter.instanceArn, groupIds: resources.groupIds,

@@ -3,7 +3,7 @@ import { parseInventoryManifest, ROOT_INVENTORY_STACK, type CfnTemplate, type In
 import { promoteOwned, registerPending, templateFingerprint } from '../inventory/manifest.js';
 import { reconcileTargets, deleteAssignmentStack } from './reconcile-targets.js';
 import type { DeploymentManifest, DeploymentTarget } from './deployment-manifest.js';
-import { deploymentTargetSchema } from './deployment-target.js';
+import { deploymentTargetSchema, isLegacyProjectDeliveryTarget } from './deployment-target.js';
 import { isAccountArchived, recoverRetirementReceipts } from '../lifecycle/retirement-state.js';
 
 export interface DeploymentApplyDeps {
@@ -59,6 +59,9 @@ export async function applyDeploymentManifest(deps: DeploymentApplyDeps, input: 
   const keys = new Set<string>();
   for (const raw of input.manifest.targets) {
     const target = deploymentTargetSchema.parse(raw);
+    if (isLegacyProjectDeliveryTarget(target) && target.action !== 'preserve') {
+      throw new Error(`legacy project delivery target requires an approved source-first cutover: ${target.key}`);
+    }
     if (isAccountArchived(live, target.accountId)) throw new Error(`retired account target is archived, not executable: ${target.key}`);
     const recorded = live.manifest.targets?.find((t) => t.key === target.key);
     if (recorded && recorded.updateOwner !== target.updateOwner) throw new Error(`native update owner changed for ${target.key}: explicit migration is required`);
@@ -101,6 +104,7 @@ export async function applyDeploymentManifest(deps: DeploymentApplyDeps, input: 
     const state = live.manifest.targetStates?.[target.key];
     const native = await deps.readTarget(target);
     if (!native) {
+      if (isLegacyProjectDeliveryTarget(target)) throw new Error(`missing legacy project delivery target ${target.key}: inspect cutover state`);
       if (state?.state === 'owned') throw new Error(`missing owned native target ${target.key}: recovery required`);
       if (target.updateOwner === 'cdk-self-mutation' && !input.allowSelfMutationBootstrap) throw new Error('self-mutation pipeline creation requires explicit bootstrap; steady foundation reconciliation is not its update owner');
       if (target.action === 'preserve' || target.action === 'deactivate') {
@@ -165,6 +169,9 @@ export async function applyDeploymentManifest(deps: DeploymentApplyDeps, input: 
       throw new Error(`native target changed concurrently: ${target.key}`);
     }
     if (native) validateNative(target, native, input.manifest.installationId, target.action === 'delete' && live.manifest.targetStates?.[target.key]?.state === 'deleting');
+    // The desired read-only action must not erase the recorded lifecycle action
+    // or promote an interrupted legacy change to a completed retirement.
+    if (isLegacyProjectDeliveryTarget(target)) continue;
     if (target.action === 'delete') {
       // Persist deletion intent before DeleteStack; missing deleting stacks are
       // recoverable, whereas missing owned inventory must always fail closed.

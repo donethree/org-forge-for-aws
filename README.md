@@ -10,16 +10,15 @@ pipeline. Commit a configuration change, review it and approve the rollout.
 - **Account provisioning** — create foundation accounts and project beta, prod
   and named sandbox accounts.
 - **Standalone imports** — manage an invited existing account without creating a project or adopting its workloads.
-- **Repositories** — create CodeCommit repositories with protected branches and
-  project-specific author access.
+- **Repositories** — create CodeCommit repositories with protected delivery branches.
 - **IAM Identity Center** — configure directory groups, permission sets, account
   assignments and delegated administration.
 - **Local profile setup** — `pnpm profiles setup --org` configures administrator
   access; `pnpm profiles setup --org-debug` separately configures diagnostics.
   Device-code login avoids the default browser; the prerequisite management role
-  is preserved. `pnpm profiles setup --project <key>` configures management-backed
-  project access; `pnpm profiles setup --project-debug <key>` separately configures
-  project diagnostics. Each uses only its own foundation SSO identity.
+  is preserved. The project commands use your own SSO and a project binding,
+  never the management login. See [project account access](docs/PROJECT_ACCOUNT_ACCESS.md)
+  for binding availability, profile setup and the admin isolation requirement.
 - **Simple CodeCommit Git** — install `git-remote-codecommit`, configure a
   profile-qualified `codecommit://` remote once, then use `git push codecommit`
   and `git pull --no-rebase codecommit`; see [Git access](docs/GIT_ACCESS.md).
@@ -41,7 +40,7 @@ pipeline. Commit a configuration change, review it and approve the rollout.
 | --- | --- |
 | management | Owns the AWS organization, OUs, accounts and organization policies. |
 | org-infra | Hosts the organization repository, GitOps pipeline and delegated Identity Center administration. |
-| source | Hosts project repositories and their project-owned delivery pipelines. |
+| source | Hosts project repositories. |
 | dns (optional) | Hosts parent DNS zones. |
 | Project accounts | Run beta, prod and sandbox workloads. |
 
@@ -50,17 +49,11 @@ creates new member accounts or can enroll existing invited accounts; it does not
 
 ### Organization foundation, project-owned applications
 
-F[ORG]E manages the organization foundation. Each project brings its own CDK
-application, delivery pipeline, workloads and ECR push/pull permissions. F[ORG]E
-platform provisions no project CDK,  and does not deploy application code. It provides
-complete freedom on how you want to structure your project code. It does provision 
-a git repository in AWS CodeCommit in the sources account but is not required to be used.
-Project teams own their application approvals, runtime permissions and cleanup.
-
-If you do decide to use the repository in AWS CodeCommit, project repository access 
-is separate from source-account deployment access.The Author role is repository-only;
-SourceDeploy provides administrative access for initial project pipeline installation. 
-Projects share the source account;
+F[ORG]E manages the organization foundation. Projects choose whether, how and
+where to build and deploy. They own workloads, approvals, runtime permissions,
+ECR policies and cleanup. The platform does not deploy application code or
+require a pipeline, installer or toolkit. Direct project Git access is scoped
+to one repository; it does not grant deployment or shared-source administration.
 
 ### CICD and GitOps for your Organization.
 
@@ -91,7 +84,7 @@ and direct email delivery to `billing.alertEmails`.
 ## Reference
 
 - [Organization account access](docs/ORG_ACCOUNT_ACCESS.md) — foundation profile setup, concrete tasks and troubleshooting.
-- [Project account access](docs/PROJECT_ACCOUNT_ACCESS.md) — project profile setup, Git/deployment roles and pipeline diagnostics.
+- [Project account access](docs/PROJECT_ACCOUNT_ACCESS.md) — project profile setup, Git, account administration and diagnostics.
 - [Imported account access](docs/IMPORTED_ACCOUNT_ACCESS.md) — invite and enroll standalone accounts, then configure admin or diagnostics access.
 - [Git access](docs/GIT_ACCESS.md) — organization/project clone, push, pipeline access and approvals.
 - [Diagnostics access](docs/GETTING_STARTED.md#read-only-diagnostics) — enable the dedicated read-only group and SSO profiles.

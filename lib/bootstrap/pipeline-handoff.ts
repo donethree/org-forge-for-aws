@@ -2,9 +2,12 @@ import { GetPipelineCommand, GetPipelineExecutionCommand, GetPipelineStateComman
 import type { BootstrapOutcome } from './outcome.js';
 
 export interface HandoffCodePipeline {
-  findExecution(pipelineName: string, revisionId: string): Promise<string | null>;
-  getExecution(pipelineName: string, executionId: string): Promise<{ status: string; revisionId?: string; approvalPending?: boolean }>;
+  findExecution(pipelineName: string, revisionId: string, exclude?: ReadonlySet<string>): Promise<string | null>;
+  getExecution(pipelineName: string, executionId: string): Promise<{ status: string; revisionId?: string; approvalPending?: boolean;
+    pipelineVersion?: number; currentPipelineVersion?: number }>;
 }
+
+const validVersion = (n: number | undefined): n is number => n !== undefined && Number.isSafeInteger(n) && n > 0;
 
 /** Read actual approval action coordinates; never guess a stage name or reuse another execution's token. */
 export function createHandoffClient(client: CodePipelineClient): HandoffCodePipeline {
@@ -35,12 +38,13 @@ export function createHandoffClient(client: CodePipelineClient): HandoffCodePipe
     return ids;
   };
   return {
-    async findExecution(name, revisionId) {
+    async findExecution(name, revisionId, exclude) {
       const { source } = await readSource(name);
       const seen = new Set<string>(); let nextToken: string | undefined;
       do {
         const page = await client.send(new ListPipelineExecutionsCommand({ pipelineName: name, maxResults: 100, ...(nextToken ? { nextToken } : {}) }));
         for (const execution of page.pipelineExecutionSummaries ?? []) {
+          if (execution.pipelineExecutionId && exclude?.has(execution.pipelineExecutionId)) continue;
           const revisions = execution.sourceRevisions?.filter((r) => r.actionName === source.name) ?? [];
           if (revisions.length > 1) throw new Error('ambiguous native source revision in pipeline history');
           if (revisions[0]?.revisionId === revisionId) {
@@ -61,6 +65,8 @@ export function createHandoffClient(client: CodePipelineClient): HandoffCodePipe
       const revisions = out.artifactRevisions?.filter((r) => r.name === artifact) ?? [];
       if (revisions.length > 1) throw new Error('ambiguous native source artifact revision');
       return { status: out.status, revisionId: revisions[0]?.revisionId,
+        ...(out.pipelineVersion === undefined ? {} : { pipelineVersion: out.pipelineVersion }),
+        ...(pipeline.version === undefined ? {} : { currentPipelineVersion: pipeline.version }),
         approvalPending: out.status === 'InProgress' && (await pendingIds(name, pipeline)).has(executionId) };
     },
   };
@@ -79,17 +85,27 @@ export async function verifyPipelineHandoff(deps: { codepipeline: HandoffCodePip
   if (!Number.isFinite(timeoutMs) || timeoutMs < 0 || !Number.isFinite(pollMs) || pollMs < 0) throw new Error('invalid bounded pipeline observation settings');
   const deadline = Date.now() + timeoutMs;
   let executionId: string | null = null;
+  const excluded = new Set<string>();
   for (;;) {
-    executionId ??= await deps.codepipeline.findExecution(pipelineName, revisionId);
+    executionId ??= await deps.codepipeline.findExecution(pipelineName, revisionId, excluded);
     if (executionId) {
-      const { status, revisionId: actual, approvalPending } = await deps.codepipeline.getExecution(pipelineName, executionId);
+      const { status, revisionId: actual, approvalPending, pipelineVersion, currentPipelineVersion } = await deps.codepipeline.getExecution(pipelineName, executionId);
       if (actual && actual !== revisionId) throw new Error(`pipeline ${pipelineName} execution ${executionId} source revision differs from the seeded revision`);
-      if (status === 'Succeeded') {
-        if (actual !== revisionId) throw new Error('successful pipeline execution has no verified source revision');
-        return { status: 'control-plane-installed', pending: [] };
+      if (!validVersion(pipelineVersion) || !validVersion(currentPipelineVersion) || pipelineVersion > currentPipelineVersion) {
+        throw new Error(`pipeline ${pipelineName} execution ${executionId} has no verified pipeline version`);
       }
-      if (status === 'InProgress' && actual === revisionId && approvalPending) return awaitingApproval(pipelineName, executionId);
-      if (!['InProgress', 'Stopping'].includes(status)) throw new Error(`pipeline ${pipelineName} execution ${executionId} ended with status ${status || 'unknown'}`);
+      if (actual === revisionId && pipelineVersion < currentPipelineVersion) {
+        // A rerun may see an older success or approval before the native restart is visible.
+        excluded.add(executionId);
+        executionId = null;
+      } else {
+        if (status === 'Succeeded') {
+          if (actual !== revisionId) throw new Error('successful pipeline execution has no verified source revision');
+          return { status: 'control-plane-installed', pending: [] };
+        }
+        if (status === 'InProgress' && actual === revisionId && approvalPending) return awaitingApproval(pipelineName, executionId);
+        if (!['InProgress', 'Stopping'].includes(status)) throw new Error(`pipeline ${pipelineName} execution ${executionId} ended with status ${status || 'unknown'}`);
+      }
     }
     if (Date.now() >= deadline) throw new Error(`pipeline ${pipelineName} source revision ${revisionId}${executionId ? ` execution ${executionId}` : ' has no visible matching execution'} timed out after ${timeoutMs}ms; inspect the source trigger/native execution before retrying`);
     await sleep(pollMs);

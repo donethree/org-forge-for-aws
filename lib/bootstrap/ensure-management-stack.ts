@@ -7,6 +7,7 @@ import { initialManifest, manifestTemplate, templateFingerprint } from '../inven
 import { parseInventoryManifest, type CfnTemplate, type InstallationIdentity } from '../inventory/types.js';
 import { buildDeploymentTrustTemplate, deploymentRole, preserveDeploymentTrust, withNativeTrustBinding } from './deployment-trust.js';
 import { ensureRootProtection } from './termination-protection.js';
+import type { DescribeChangeSetCommandInput, DescribeChangeSetCommandOutput } from '@aws-sdk/client-cloudformation';
 export { buildDeploymentTrustTemplate, preserveDeploymentTrust } from './deployment-trust.js';
 
 export interface StackOutput {
@@ -25,6 +26,7 @@ export interface CfnClient {
   describeStacks(params: { StackName: string }): Promise<{ Stacks?: StackSummary[] }>;
   createChangeSet(params: Record<string, unknown>): Promise<unknown>;
   executeChangeSet(params: Record<string, unknown>): Promise<unknown>;
+  describeChangeSet?(params: DescribeChangeSetCommandInput): Promise<Omit<DescribeChangeSetCommandOutput, '$metadata'>>;
   waitFor(state: string, params: Record<string, unknown>): Promise<unknown>;
   getTemplate?(params: { StackName: string }): Promise<{ TemplateBody?: string }>;
   updateTerminationProtection?(params: { StackName: string; EnableTerminationProtection: boolean }): Promise<unknown>;

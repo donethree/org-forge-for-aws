@@ -60,7 +60,7 @@ test('generated permission-set capacity is checked before emitting an oversized 
 
 test('real delegated permission sets use generated inline developer/approval policies, with distinct source and org-infra approver assignments', () => {
   const f = deliveryFixture(); f.config.identity.enabled = true;
-  const access = composeDelegatedAccess(new App(), { config: f.config, generated: f.context.generated })!;
+  const access = composeDelegatedAccess(new App(), { config: f.config, generated: f.context.generated, eligibleProjectKeys: new Set() })!;
   const sets = access.resources.node.findAll().filter((n): n is CfnPermissionSet => n instanceof CfnPermissionSet);
   const developer = sets.find((s) => s.name === 'CodeCommitDeveloper')!;
   expect(developer.managedPolicies ?? []).toEqual([]);
@@ -75,13 +75,13 @@ test('real delegated permission sets use generated inline developer/approval pol
 
 test('disabled identity does not resolve any identity projection while project reorder preserves assignment tuple identities', () => {
   const f = deliveryFixture();
-  expect(composeDelegatedAccess(new App(), { config: f.config, generated: new Proxy(f.context.generated, { get() { throw new Error('identity projection must not be read'); } }) })).toBeUndefined();
+  expect(composeDelegatedAccess(new App(), { config: f.config, eligibleProjectKeys: new Set(), generated: new Proxy(f.context.generated, { get() { throw new Error('identity projection must not be read'); } }) })).toBeUndefined();
   f.config.identity.enabled = true;
-  f.config.projects.push({ key: 'analytics', repository: 'analytics', delivery: { enabled: true, branch: 'main' }, environments: {
+  f.config.projects.push({ key: 'analytics', templateVersion: '1.0', repository: 'analytics', delivery: { enabled: true, branch: 'main' }, environments: {
     beta: { enabled: true, accountName: 'analytics-beta', email: 'aws+analytics-beta@example.com' } } });
   f.context.generated.accountIds.projects!.analytics = { beta: '999999999999' };
   const assignments = () => {
-    const stack = composeDelegatedAccess(new App({ autoSynth: false }), { config: f.config, generated: f.context.generated })!.assignments;
+    const stack = composeDelegatedAccess(new App({ autoSynth: false }), { config: f.config, generated: f.context.generated, eligibleProjectKeys: new Set() })!.assignments;
     return Object.fromEntries(stack.node.findAll().filter((n): n is CfnAssignment => n instanceof CfnAssignment).map((n) => [Stack.of(n).getLogicalId(n), stack.resolve({ permissionSetArn: n.permissionSetArn, principalId: n.principalId, targetId: n.targetId })]));
   };
   const before = assignments(); f.config.projects.reverse();

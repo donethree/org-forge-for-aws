@@ -8,28 +8,38 @@ use [Project Git access](GIT_ACCESS.md#project-repositories).
 
 ## Project account CLI setup
 
-Wait for the **entire organization pipeline execution**, including **Reconcile**,
-to show **Succeeded**. Then run the command for the access you need from your
-organization's checkout:
+Project access uses the `1.0` project template. Declare `templateVersion: '1.0'`
+when creating a project in `config/organization.config.ts`.
+
+Direct project setup uses your own IAM Identity Center login. It does not require
+organization config, `--org`, `--org-debug`, or a management login. The CLI does
+not create assignments.
+
+The CLI requires a v1 JSON binding for one project. After the organization
+pipeline provisions access, the operator copies the JSON after
+`ORG_FORGE_PROJECT_PROFILE_BINDING` for your project from the successful
+**Reconcile** action for the intended commit, adds the approved AWS access portal
+URL as `ssoStartUrl`, and shares only that JSON file. The operator manages group
+membership separately. Replace the binding after project coordinates change.
+Do not substitute a generated organization config or include credentials.
 
 ```bash
-pnpm profiles setup --project <key>
-pnpm profiles setup --project-debug <key>
+pnpm profiles setup --project <key> --binding ./project-access.json
+pnpm profiles setup --project-debug <key> --binding ./project-access.json
 ```
 
-These are independent paths, not two mandatory steps for every user:
+You can omit `--binding` to use `~/.aws/orgforge/project-access/<key>.json`.
 
-| Command | Prerequisite | What it configures |
-| --- | --- | --- |
-| `--project <key>` | Complete [administrator foundation setup](ORG_ACCOUNT_ACCESS.md#foundation-account-cli-setup) with `--org`. | Environment administrator profiles, plus deployed Author, SourceDeploy and bridge profiles when delivery is enabled. No diagnostics login or assignment is required. |
-| `--project-debug <key>` | Complete [foundation diagnostics setup](ORG_ACCOUNT_ACCESS.md#foundation-diagnostics-profiles-read-only) with `--org-debug`; enroll the separate diagnostics user in management and each intended project account. | Environment diagnostics profiles only. No administrator authentication or prior `--project` setup is required. |
+| Command | Profiles it can configure if assigned |
+| --- | --- |
+| `--project <key>` | `of-<alias>-git`, `of-<alias>-merge`, `of-<alias>-<env>-admin` |
+| `--project-debug <key>` | `of-<alias>-<env>-debug` |
 
-Each command reuses its own established foundation SSO session; there is no new
-project-specific wizard, account selection or profile-name argument. Management-backed
-setup uses the management administrator. Diagnostics setup uses the separate diagnostics
-user and reads inventory through `management-debug`, never through administrator,
-Author, SourceDeploy or bridge credentials. Disabled diagnostics is an error for
-`--project-debug`; neither command enables it automatically.
+Ordinary Git writes are limited to `feature/*` on the bound repository.
+Separately enrolled maintainers use the merge profile to review, approve, and
+squash-merge PRs to the configured delivery branch. The merge role does not grant
+direct pushes or pipeline approval. Every environment beginning with `prod`,
+including `prod1` and `prod-2`, requires a production grant.
 
 ### Sign in and verify
 
@@ -40,90 +50,58 @@ session names alone cannot prove different users. No default browser opens and
 no global logout runs. The mandatory identity confirmation cannot be skipped
 with `--yes`.
 
-Setup discovers native account IDs and verifies callers before installing
-profiles. Pending/missing enabled accounts or roles stop setup; retired accounts
-are not added. Profiles for other projects and the other access path stay intact,
-as do custom session names. A rerun refreshes only the matching access path.
-`--dry-run` requires usable existing sessions, never logs in and installs nothing.
-`--yes` accepts normal changes, not collisions or identity confirmation. See
-[config safety and backups](ORG_ACCOUNT_ACCESS.md#preview-save-and-rerun).
+Setup uses a separate `orgforge-project-sso-…` session per portal and AWS config
+file. Use a separate `AWS_CONFIG_FILE` to keep two project identities apart; do
+not copy the generated session section to another config. Setup queries the signed-in
+user's access portal, then confirms exact account and role through STS. It
+installs no profiles if none are assigned or if verification fails. `--dry-run`
+previews candidates offline without checking assignments. `--yes` accepts normal
+changes, not collisions or identity confirmation. Unrelated config stays intact.
 
 An environment's default client region is its first configured deployment region,
-or home region without an override. Profile creation does not prove deployment
-privileges in every region. Repository/delivery-disabled projects omit delivery
-roles. AuthorBridge roles are provided only for beta/prod, not for sandbox accounts.
-A sandbox developer needs their own assigned permission set; these profiles do
-not grant developer membership.
+or the home region without an override. The Identity Center region can differ
+from the workload region. Account-only projects (`repository: false`) have no
+Git or merge profile. Full-admin grants cover only the assigned account, subject
+to organization guardrails. The operator verifies those controls before enabling
+live grants. Access setup does not recheck isolation or require a project pipeline.
 
 ### Project diagnostics profiles (read-only)
 
-`<key>-<env>-debug` profiles share the foundation diagnostics login, selecting
-`OrgForgeDiagnostics` in their own actual environment account. No per-environment
-wizard is needed. There is no `role_arn` or administrator/bridge chain. If the
-assignment is missing, correct enrollment rather than choose administrator access.
-
-They can read permitted stack/templates, infrastructure metadata and registered
-pipeline build/deployment output—not runtime application logs, repository contents,
-secrets or workload data APIs. Account sessions remain one hour; valid shared SSO
-sessions can refresh them. See [diagnostics policy boundaries](DIAGNOSTICS_POLICY.md).
+Direct `of-<alias>-<env>-debug` profiles read status for environment-local
+`orgforge-local-*` pipelines and explicitly named streams in
+`/orgforge/project-debug/` log groups, not logs in shared `source`. Use the exact
+resource name and environment Region with `aws codepipeline get-pipeline-state`
+or `aws logs get-log-events`. The operator helpers below use different grants.
 
 ### Source access profiles
 
-For delivery-enabled projects, setup reads actual deployed source/bridge roles
-and verifies the `OrgForgeSourceDeploymentRoleArn` output. It never guesses the
-`OfD` token or chooses an arbitrary environment as an upstream identity.
-
-Author is for Git. The Author role cannot deploy or assume SourceDeploy. Put
-`<key>-source-author`, or a selected beta/prod `<key>-<env>-source-author`, in
-`codecommit::<region>://<profile>@<actual-repository-name>`. The repository is in
-**source** and its name need not equal the project key. An assigned source
-`CodeCommitDeveloper` direct SSO profile is also valid, subject to protected branch
-denies. Do not use SourceDeploy, `source-admin` or diagnostics to bypass a denied
-author push. Follow [project Git setup](GIT_ACCESS.md#project-repositories).
-
-Generated operator chains renew the upstream `management` SSO login; a direct
-developer profile renews its own login. GRC resolves the selected profile chain
-without changing IAM/trust, account setup or CodeCommit resources.
-
-SourceDeploy is intentionally administrative in the **shared source account**;
-it is not an enforced per-project isolation boundary. It cannot substitute for
-project approval or repository review. Never put management credentials into project
-code or pipeline configuration. First pipeline installation uses SourceDeploy
-for source and each target's own authorized administrator credentials; see the
-[admin-run first install](GETTING_STARTED.md#admin-run-first-install).
+For direct access, use `codecommit::<repo-region>://of-<alias>-git@<actual-repository-name>`
+with `git-remote-codecommit`. Get the exact repository name, account and Region
+from the binding, not the project key. Use the separate merge grant for delivery
+branch review, approval and squash merge. Follow [project Git setup](GIT_ACCESS.md#project-repositories).
+Never put management credentials into project code or pipeline configuration.
 
 ## Choose the access path for your task
 
 ### Project profiles
 
-Replace `<key>` with your project key and `<env>` with an enabled environment.
-Delivery-role profiles exist only when their deployed roles are available;
-environment bridge paths exist only for beta/prod, not sandboxes.
+Replace `<alias>` with the binding's alias and `<env>` with an assigned environment.
 
 | Profile | What you can do with it |
 | --- | --- |
-| `<key>-<env>-admin` | Bootstrap that target account/region for a project's first pipeline installation, or troubleshoot its failed CloudFormation deployment when authorized. It does not grant access to sibling targets. |
-| `<key>-<env>-debug` | Read that environment's stack status/templates and failed deployment events, plus build/deployment logs for pipelines explicitly registered in that environment. |
-| `<key>-source-author` | Clone the project repository in source and push permitted branches using the operator path through `source-admin`. It cannot deploy or approve a pipeline. |
-| `<key>-<env>-source-author` | Clone the same source-hosted repository and push permitted branches through the selected beta/prod AuthorBridge path. It cannot deploy or approve a pipeline. |
-| `<key>-source-deploy` | Bootstrap source and install the project's pipeline stack there for the first time, using the operator path through `source-admin`. This is broad source-account access, not a per-project sandbox. |
-| `<key>-<env>-source-deploy` | Bootstrap source and install the project's pipeline stack there through the selected environment's bridge. Despite the environment name, the deployment credentials are for **source**, not the target account. |
-| `<key>-<env>-bridge` | Supply the intermediate AuthorBridge credentials used by the environment's source-author/source-deploy profiles. Select those final profiles for Git or source deployment, rather than using this bridge directly. |
+| `of-<alias>-git` | Read the exact repository, push feature branches and open pull requests. |
+| `of-<alias>-merge` | Review, approve and squash-merge into the configured delivery branch. |
+| `of-<alias>-<env>-admin` | Administer only that assigned account, subject to its guardrails. |
+| `of-<alias>-<env>-debug` | Read the permitted environment-local pipeline status and log streams. |
 
-Source-hosted pipeline inspection uses the foundation `source-debug` profile,
-not an environment debug profile. See the
-[organization profiles table](ORG_ACCOUNT_ACCESS.md#choose-the-access-path-for-your-task).
-Pipeline approval and repository-console review use separately authorized
-console identities, not Author, SourceDeploy or diagnostics as a shortcut.
-
-Profiles select credentials; they do not create access or change your browser's
-console identity. Source permissions, destination trust, SCPs and explicit denies
-still apply. `OrganizationAccountAccessRole` is created automatically in new
-Organizations member accounts, not invited accounts.
+CLI profiles do not change your browser's console identity. If a project uses a
+pipeline, its owner supplies its runbook and any separate approval access.
 
 ## Pipeline status and build/deployment logs
 
-After diagnostics setup and registration of an installed pipeline:
+These are operator-only helpers and still require the authorized `management-debug`
+discovery path. Direct project debug profiles are not a substitute. After operator
+diagnostics setup and registration of an installed pipeline:
 
 ```bash
 pnpm pipeline status --project <key> --pipeline <actual-name>
@@ -133,8 +111,9 @@ pnpm pipeline logs --project <key> --pipeline <actual-name> --execution <executi
 Helpers select `source-debug` for source-hosted pipelines, or `<key>-<env>-debug`
 for a registered same-project hosting environment. Discovery uses `management-debug`.
 Profiles and regions are automatic; there is no administrator/default/environment
-credential fallback. Source-hosted inspection needs `--org-debug` setup; the project
-debug command adds environment profiles, not another source profile.
+credential fallback. Source-hosted inspection needs `--org-debug` setup. For an
+environment-hosted pipeline, follow the [operator diagnostics setup](ORG_ACCOUNT_ACCESS.md#operator-diagnostics-for-an-environment-hosted-pipeline).
+The direct project debug command does not configure that profile.
 Without `--execution`, the newest execution ID/revision is printed prominently.
 For rollout/approval decisions, select the exact intended execution instead.
 
@@ -177,15 +156,14 @@ access automatically after an `AccessDenied`.
 ## Troubleshooting
 
 - **Missing/expired login:** rerun the matching `--project` or `--project-debug`
-  setup with the intended user. Establish missing foundation profiles using
-  `--org` or `--org-debug` respectively; do not copy keys or weaken trust.
+  setup with the intended user. Do not copy keys or weaken trust.
 - **Wrong account/role or collision:** inspect the named local profile. Setup
   refuses to retarget it or overwrite unrelated configuration.
 - **Pending resources:** wait for the whole organization execution, including
   Reconcile. A push or approval does not mean provisioning finished.
-- **Diagnostics read denied:** check the user, account assignment, region,
-  completed enablement and reviewed pipeline/log registration. Do not retry
-  with administrator credentials. See [diagnostics scope](DIAGNOSTICS_POLICY.md).
+- **Project debug read denied:** check the account assignment, environment Region
+  and exact resource name. For operator diagnostics, check the separately
+  reviewed registration and the [diagnostics scope](DIAGNOSTICS_POLICY.md).
 - **Configuration lock:** inspect the owning process before removing a stale
   lock; preserve backups and concurrent changes.
 - **No pending approval:** inspect the intended pipeline revision/execution.

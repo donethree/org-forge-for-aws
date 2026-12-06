@@ -17,6 +17,9 @@ import { verifyManifestStacks } from './verify.js';
 import { defaultSynthStacks, ownershipTemplate, type Phase2TopologyStack } from './phase2-templates.js';
 import { prepareDiagnosticsOwnership, requireDiagnosticsArn, validateDiagnosticsIdentity } from '../access/diagnostics-ownership.js';
 import type { DiagnosticsLogScope } from '../access/diagnostics-log-scope.js';
+import { projectStackName } from '../config/names.js';
+import { projectAccessAlias, verifyProjectEnrollment } from '../project-access/plan.js';
+import { verifyProjectAccessAliases, type ProjectAccessOwners } from '../project-access/model.cjs';
 export { defaultSynthStacks, type Phase2TopologyStack } from './phase2-templates.js';
 export { managementOwnedSets } from '../access/diagnostics-ownership.js';
 export { applyDeploymentManifest, type DeploymentApplyDeps } from './apply-deployment.js';
@@ -28,7 +31,10 @@ export interface Phase2Deps {
   persistInventory(next: InventoryManifest): Promise<void>;
   deployInventoryStack: InventoryTopologyDeps['deploy'];
   discover(): Promise<{ organizationId: string; rootId: string; instances: { instanceArn: string; identityStoreId: string }[] }>;
+  readProjectAccessOwners?(identityCenter: { instanceArn: string; identityStoreId: string }): Promise<ProjectAccessOwners>;
   persist(context: LiveContext): Promise<void>;
+  /** Export only after final native readiness succeeds; never use this in synth checkpoints. */
+  publishVerifiedContext?(context: LiveContext): Promise<void>;
   deployment: Omit<DeploymentApplyDeps, 'loadInventory' | 'persistInventory'>;
   verifyOrg(manifest: DeploymentManifest, context: LiveContext): Promise<ReadinessResult>;
   describePolicy?: (policyId: string) => Promise<unknown>;
@@ -52,6 +58,13 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   const initialContext = contextOf(initial, input.previous?.identityCenter ?? { instanceArn: '', identityStoreId: '' });
   const preflight = await deps.preflight(config);
   if (!preflight.ok) throw new Error(`preflight failed: ${preflight.failures.join('; ')} (no changes were made)`);
+  const ownedKeys = new Set(Object.values(initial.accounts).flatMap(({ projectKey }) => projectKey ? [projectKey] : []));
+  for (const { key } of config.projects) {
+    const name = projectStackName(key);
+    // Repo-only projects still own a native, deterministic project OU stack.
+    if (initial.manifest.stacks[name]) ownedKeys.add(key);
+  }
+  verifyProjectEnrollment(config, ownedKeys);
   // This reconciler runs from an installed control plane. Detect lost/foreign
   // source or pipeline ownership before changing account topology or policy.
   const control = buildDeploymentManifest({ config, context: initialContext, previous: initial.manifest.targets ?? [] });
@@ -71,6 +84,23 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   const discovery = await deps.discover();
   if (discovery.organizationId !== initial.manifest.installation.organizationId || discovery.rootId !== initialContext.generated.rootId) throw new Error('discovery disagrees with native installation identity');
   const identityCenter = discovery.instances[0] ?? initialContext.generated.identityCenter;
+  const aliases = config.identity.enabled ? config.projects.flatMap((project) => {
+    if (project.templateVersion !== '1.0') return [];
+    const registration = initial.manifest.stacks[projectStackName(project.key)];
+    if (ownedKeys.has(project.key) && registration?.templateVersion !== '1.0') return [];
+    const alias = projectAccessAlias(project);
+    return alias ? [{ key: project.key, alias }] : [];
+  }) : [];
+  if (aliases.length) {
+    if (discovery.instances.length !== 1 || !identityCenter.instanceArn || !identityCenter.identityStoreId) {
+      throw new Error('one live Identity Center instance and store is required before project access enrollment');
+    }
+    if (!deps.readProjectAccessOwners) throw new Error('project access alias ownership reader is not wired');
+    let owners: ProjectAccessOwners;
+    try { owners = await deps.readProjectAccessOwners(identityCenter); }
+    catch (cause) { throw new Error('could not verify project access alias ownership (no changes were made)', { cause }); }
+    verifyProjectAccessAliases(initial.manifest.installation.installationId, aliases, owners);
+  }
   await validateDiagnosticsIdentity({ config, context: initialContext, identityCenter, readGroups: async () => {
     const target = initial.manifest.targets?.find((t) => t.stackName === DELEGATED_ACCESS_STACK);
     if (!target) return null;
@@ -143,5 +173,6 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   const verdict = await deps.verifyOrg(effective, context);
   if (verdict.layer !== 'deployed-structure' || !verdict.unverified.length) throw new Error('readiness must explicitly separate deployed structure from unverified live acceptance');
   if (!verdict.ok) throw new Error(`control-plane structural verification failed: ${verdict.checks.filter((c) => c.status === 'failed').map((c) => `${c.targetKey}: ${c.detail}`).join('; ')}`);
+  await deps.publishVerifiedContext?.(context);
   return context.generated;
 }

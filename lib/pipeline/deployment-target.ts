@@ -24,3 +24,9 @@ export const deploymentTargetSchema = z.object({
   }
 });
 export type DeploymentTarget = z.infer<typeof deploymentTargetSchema>;
+
+/** Reserved even if a stale manifest labels the stack with another purpose. */
+export function isLegacyProjectDeliveryTarget(target: DeploymentTarget): boolean {
+  return target.purpose === 'project-foundation' || target.purpose === 'author-bridge' ||
+    /^OfP[a-f0-9]{12}-(?:Foundation|AuthorBridge)$/.test(target.stackName);
+}

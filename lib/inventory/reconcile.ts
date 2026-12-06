@@ -7,6 +7,7 @@ export interface ReconciledTopology {
   templates: Record<string, CfnTemplate>;
   identities: AccountIdentity[];
   active: ActiveAccount[];
+  newProjectAccessStacks?: ReadonlySet<string>;
 }
 
 interface Declaration {
@@ -218,5 +219,9 @@ export function reconcileTopology(input: {
     if (Object.keys(template.Resources).length === 0) delete templates[name];
     else capacity(template);
   }
-  return { templates, identities: Object.values(identities), active: selectActiveAccounts(config, { ...inventory, accounts: identities }) };
+  const newProjectAccessStacks = new Set(config.projects.flatMap(({ key, templateVersion }) => {
+    const name = projectStackName(key);
+    return templateVersion === '1.0' && templates[name] && !ownerNames.has(name) && !inventory.manifest.stacks[name] && !inventory.stacks[name] ? [name] : [];
+  }));
+  return { templates, identities: Object.values(identities), active: selectActiveAccounts(config, { ...inventory, accounts: identities }), newProjectAccessStacks };
 }

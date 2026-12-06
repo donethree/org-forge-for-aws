@@ -9,7 +9,8 @@ import { packageTemplate, selectTemplateFiles } from '../lib/packaging/template-
 const forbidden = ['.git/config', '.superpowers/private.md', 'docs/superpowers/plan.md', 'docs/SUPERPOWERS/private.md', 'cdk.out/private.json', 'node_modules/private.json', '.env', '.DS_Store', '__MACOSX/private.txt',
   'config/organization.config.ts', 'config/organization.generated.ts', 'config/projects/private.project.ts', 'config/projects/example.project.ts', 'docs/.aws/credentials', 'docs/private.key'];
 test('selection excludes state, local configuration, credentials, dependencies and platform metadata even if tracked', () => {
-  const safe = ['README.md', 'LICENSE', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'lib/index.ts', 'config/organization.config.example.ts'];
+  const safe = ['README.md', 'LICENSE', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'vitest.config.ts', 'vitest.operator.config.ts',
+    'lib/index.ts', 'config/organization.config.example.ts'];
   expect(selectTemplateFiles([...safe, ...forbidden]).sort()).toEqual(safe.sort());
   expect(() => selectTemplateFiles(['docs/../../private.ts'])).toThrow(/path/i);
 });
@@ -41,7 +42,9 @@ test('a real archive contains committed safe blobs and replacement config, never
     expect(readFileSync(join(extracted, 'config/organization.config.ts'), 'utf8')).toContain('organization.config.example');
     expect(readFileSync(join(extracted, 'config/organization.generated.ts'), 'utf8')).toContain("managementAccountId: ''");
     const imports = ['organization.config.ts', 'organization.generated.ts'].map((name) => `import(${JSON.stringify(pathToFileURL(join(extracted, 'config', name)).href)})`).join(',');
-    const loaded = execFileSync('pnpm', ['exec', 'tsx', '-e', `Promise.all([${imports}]).then(([c,g])=>console.log(JSON.stringify({organizationName:c.default.organizationName,projects:c.default.projects,managementAccountId:g.default.managementAccountId})))`], { encoding: 'utf8', timeout: 30_000 });
+    const loaded = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
+      `const [c,g]=await Promise.all([${imports}]);console.log(JSON.stringify({organizationName:c.default.organizationName,projects:c.default.projects,managementAccountId:g.default.managementAccountId}));`],
+    { encoding: 'utf8', timeout: 30_000 });
     expect(JSON.parse(loaded)).toEqual({ organizationName: 'example-org', projects: [], managementAccountId: '' });
     expect(readdirSync(f.root).sort()).toEqual(['extracted', 'repo', "template 'quoted'.zip"].sort());
     await expect(packageTemplate({ repository: f.repository, revision: 'HEAD', output: f.output })).rejects.toThrow(/exist/i);

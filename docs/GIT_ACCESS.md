@@ -5,7 +5,7 @@ Use the workflow for the repository you intend to change:
 - [Organization repository](#organization-repository) — organization configuration
   in **org-infra**, deployed by **OrgForgeOrganizationPipeline**.
 - [Project repositories](#project-repositories) — application source in **source**,
-  deployed by each project's separately installed, project-owned pipeline.
+  with exact-repo Git roles. Any delivery pipeline is optional and project-owned.
 
 [Organization account access](ORG_ACCOUNT_ACCESS.md) and
 [Project account access](PROJECT_ACCOUNT_ACCESS.md) own CLI/SSO profile setup. This guide assumes
@@ -52,14 +52,14 @@ password, token, account ID or HTTPS endpoint. The profile selects the account.
 | Repository | Account | Git profile |
 | --- | --- | --- |
 | `organization` | org-infra | `org-infra-admin` (administrative) |
-| Actual project repository name | source | `<key>-source-author`, `<key>-<env>-source-author` for beta/prod, or an assigned source `CodeCommitDeveloper` SSO profile |
+| Actual project repository name | source | Assigned `of-<alias>-git` direct SSO profile |
 
 Configure the profiles first using [organization setup](ORG_ACCOUNT_ACCESS.md#foundation-account-cli-setup)
 or [project setup](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup). Operator
 role profiles use the upstream `management` SSO session: renew it with
 `aws sso login --profile management --use-device-code --no-browser`, not `aws sso login` against the downstream
-Author/administrator role profile. A direct source developer SSO profile uses its
-own login instead. GRC resolves the existing profile/role chain and obtains
+administrator role profile. A project user uses their own SSO session instead.
+GRC resolves the configured profile and obtains
 temporary credentials; it does not grant permissions. Do not export access keys
 or create static Git passwords. Diagnostics profiles cannot push.
 
@@ -375,36 +375,27 @@ approval and Reconcile. Do not push to the starter or recreate the pipeline.
 ### 1. Verify repository access and clone
 
 The project must have a repository configured; account-only projects do not.
-The examples use the generated repository-only **Author** profile; the optional
-beta/prod environment profiles reach the same source role through AuthorBridge.
-Configure it using [Project account access → Source access profiles](PROJECT_ACCOUNT_ACCESS.md#source-access-profiles).
-An assigned source `CodeCommitDeveloper` SSO profile is another repository path;
-substitute its actual profile name when setting the remote URL and verifying the
-caller, not on every Git command.
-Named sandboxes do not provide the beta/prod AuthorBridge path.
+Set up the assigned `of-<alias>-git` profile using your own SSO and the
+[project binding](PROJECT_ACCOUNT_ACCESS.md#source-access-profiles). The Git profile
+allows a push only to `feature/*` and does not grant merge, pipeline approval or deployment.
 
 ```bash
-export PROJECT_AUTHOR_PROFILE='<project-key>-source-author'
-aws sts get-caller-identity --profile "$PROJECT_AUTHOR_PROFILE" --region "$HOME_REGION" --no-cli-pager
+export PROJECT_GIT_PROFILE='of-<alias>-git'
+export REPO_REGION='<repository-region-from-binding>'
+aws sts get-caller-identity --profile "$PROJECT_GIT_PROFILE" --region "$REPO_REGION" --no-cli-pager
 ```
 
-For Author, verify **source's** account ID and that project's actual
-`OfD<token>-Author` assumed role. For direct developer SSO, verify source's ID
-and the expected assigned SSO role instead. Do not clone using a diagnostics or
-management profile. Author does not grant pipeline viewing, approval or deployment
-permissions; those require separate authorized access below.
-
-Find the actual repository name in **source → CodeCommit**, the
-project's handoff, or an authorized lookup. The repository name need not equal
-the project key. For example:
+Verify the **source** account ID from the binding and the assigned
+`AWSReservedSSO_orgforge-<alias>-git_…` role. Get the exact repository name
+from the binding; it need not equal the project key. For example:
 
 ```bash
 PROJECT_REPOSITORY='<actual-project-repository-name>'
 aws codecommit get-repository \
   --repository-name "$PROJECT_REPOSITORY" \
-  --profile "$PROJECT_AUTHOR_PROFILE" --region "$HOME_REGION" \
+  --profile "$PROJECT_GIT_PROFILE" --region "$REPO_REGION" \
   --query 'repositoryMetadata.repositoryName' --output text --no-cli-pager
-PROJECT_URL="codecommit::${HOME_REGION}://${PROJECT_AUTHOR_PROFILE}@${PROJECT_REPOSITORY}"
+PROJECT_URL="codecommit::${REPO_REGION}://${PROJECT_GIT_PROFILE}@${PROJECT_REPOSITORY}"
 ```
 
 Stop on a failed/empty/`None` lookup or wrong repository. Check the intended
@@ -452,8 +443,8 @@ git switch -c feature/my-change --no-track "codecommit/$DELIVERY_BRANCH"
 Choose an unused feature-branch name. To resume an existing local branch, use
 `git switch <existing-local-branch>` instead of creating it again. If the
 repository is empty or the delivery branch does not exist, ask the project
-owner about initial source setup and the [first install](GETTING_STARTED.md#admin-run-first-install);
-do not invent a platform-generated application or pipeline.
+owner about initial source setup. The platform does not generate an application
+or pipeline for the repository.
 
 Make the changes, run the project's own tests/validation, and review/stage only
 the intended files. The project's app, lockfile, tests and pipeline are its own;
@@ -488,34 +479,13 @@ remote destinations and preserve unrelated work.
 
 ### 3. Review and merge the pull request
 
-Author supports repository authoring and PR creation/merge APIs, but **does not
-grant full console review access**: its supplied policy lacks `GetPullRequest`,
-`ListPullRequests` and PR approval-state reads. The Git profile does not create
-a browser console session or grant those missing reads.
-
-Before following the console steps below, sign in using a **separately authorized
-repository-console identity** supplied by the repository owner. Verify source's
-account ID, the intended repository and its review permissions. An assigned
-CodeCommitDeveloper identity can read/review PRs, but cannot merge into the
-protected branch; the project must also identify its authorized merger and merge
-path. If you have only Author access, hand off the pushed feature branch to that
-reviewer/merger rather than assuming the console flow works under Author or
-changing its policy to get past a denial.
-
-In **source → CodeCommit → your project repository → Pull requests**, create a
-pull request from the feature branch to the configured delivery branch. Review
-the full diff, test results, target branch and any approval rules. An authorized
-reviewer records approvals and an authorized merger completes the merge according
-to the project's process. CodeCommit pull request approval is **not** CodePipeline
-approval and does not itself deploy an application.
-
-The supplied **CodeCommitDeveloper** policy denies writes/merges to the configured
-protected branch, while allowing feature-branch work and pull requests. Author
-has repository authoring/merge permissions; do not assume every identity is
-technically barred from direct writes. Still follow project review and branch
-rules—do not switch to SourceDeploy or administrator credentials merely to bypass
-a denied push/merge. Ask the repository owner for the correct authorized merge
-path without weakening protections.
+Open a pull request from the pushed feature branch to the configured delivery
+branch of the exact bound repository. Check the diff, tests, target branch and
+existing approval rules. A separately assigned maintainer uses `of-<alias>-merge`
+to review, approve and squash-merge only into the configured delivery branch.
+This profile does not grant direct pushes, approval-rule overrides or deployment.
+Do not switch to a broader identity to bypass a denial. Pull request approval is
+not pipeline approval. CLI profile selection does not sign in your browser.
 
 Save the **final delivery-branch commit ID** from the completed merge record.
 A squash merge can produce a different commit from your
@@ -526,24 +496,15 @@ start a deployment.
 
 ### 4. Find and inspect the project pipeline
 
-F[ORG]E creates the repository/access handoff, **not an application pipeline**.
-If there is no project pipeline, follow the [admin-run first install](GETTING_STARTED.md#admin-run-first-install)
-with the project owner; pushing source does not perform that installation.
+F[ORG]E does not install project pipelines. A project does not need a pipeline.
+If it uses one, ask the project owner for its actual name, hosting account and
+Region, and authorized viewing and approval access. Do not use management
+credentials for project work.
 
-Under the documented design, the project-owned pipeline runs in **source** and
-deploys to its beta/prod/sandbox targets. Obtain its **actual pipeline name,
-hosting account, region, source branch and viewing/approval access** from the
-project owner or its CDK outputs. If the project deliberately hosts its pipeline
-elsewhere, use that actual account/region. Do not look for an assumed universal
-`OrgForge` application pipeline name or use management credentials.
-
-After the pipeline exists, register its actual name/owning stack in the project's
-`pipelineDiagnostics` config, approve the organization rollout and run project
-profile setup as described in [Project account access](PROJECT_ACCOUNT_ACCESS.md#pipeline-status-and-builddeployment-logs).
-The helpers select `source-debug`, or the registered hosting environment's debug
-profile, automatically. Repository-only Author is not a pipeline viewer.
-Run these helpers from your **organization checkout**, not the application
-repository cloned above; keep a separate terminal for application Git work.
+The following helpers are **operator-only**, not part of direct project setup.
+An operator can register the pipeline via `pipelineDiagnostics` as described in
+[Project account access](PROJECT_ACCOUNT_ACCESS.md#pipeline-status-and-builddeployment-logs).
+Run the helpers from the **organization checkout** with authorized operator diagnostics.
 
 ```bash
 pnpm pipeline status --project <key> --pipeline <actual-name>
@@ -574,10 +535,9 @@ the problem.
 
 Use the project's **authorized approver** console identity in the actual pipeline
 account/region. CLI profile selection does not sign the browser into that role.
-The project must supply this access; neither Author nor the platform's
-organization-only ReleaseApprover grants application approval. Diagnostics
-cannot approve, and SourceDeploy's broad source administrative access is not a
-substitute for the project's intended approver process.
+The project must supply this access. The project Git, merge and debug profiles
+cannot approve pipeline actions. The platform's ReleaseApprover is only for the
+organization pipeline.
 
 1. Open **CodePipeline → the actual project pipeline → the matching execution**.
 2. Check its source revision against the final delivery-branch commit and review

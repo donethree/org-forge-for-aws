@@ -3,6 +3,7 @@ import { resolveAccessAssignments } from '../lib/access/resolve-access.js';
 import example from './fixtures/config.js';
 import { validateOrganizationConfig, type OrganizationConfig } from '../lib/config/schema.js';
 import type { GeneratedConfig } from '../lib/config/generate.js';
+import { legacyDeveloperInlinePolicy } from '../lib/access/composition.js';
 
 const config = validateOrganizationConfig(example);
 
@@ -77,6 +78,36 @@ test('disabled envs produce no assignments', () => {
   cfg.projects[0].environments.beta.enabled = false;
   const { member, management } = resolveAccessAssignments({ config: validateOrganizationConfig(cfg), generated: generated() });
   expect([...member, ...management].filter((a) => a.accountId === '666666666666')).toEqual([]);
+});
+
+test('adding a new native project does not extend legacy developer account or Git access', () => {
+  const installed = configWithSandbox();
+  installed.projects[0] = { ...installed.projects[0], key: 'scratch', templateVersion: '0.1', repository: 'scratch' };
+  installed.identity.permissions.diagnostics = { enabled: true };
+  const live = generated();
+  live.accountIds.projects!.scratch = live.accountIds.projects!.example;
+  delete live.accountIds.projects!.example;
+  const legacy = resolveAccessAssignments({ config: installed, generated: live }).member.filter((a) => a.group === 'Developers');
+  const oldPolicy = legacyDeveloperInlinePolicy({ config: installed, generated: live });
+
+  const expanded = validateOrganizationConfig({ ...installed, projects: [...installed.projects, { key: 'payments', templateVersion: '1.0', repository: 'payments',
+    environments: { beta: { enabled: true, accountName: 'payments-beta', email: 'payments-beta@example.com' } } }] });
+  live.accountIds.projects!.payments = { beta: '999999999999' };
+  const input = { config: expanded, generated: live, eligibleProjectKeys: new Set(['payments']) };
+  const result = resolveAccessAssignments(input);
+  expect(result.member.filter((a) => a.group === 'Developers')).toEqual(legacy);
+  expect(oldPolicy.Statement.flatMap((s: { Resource?: string[] | string }) => s.Resource ?? [])).toContain('arn:aws:codecommit:us-west-2:333333333333:scratch');
+  expect(legacyDeveloperInlinePolicy(input)).toEqual(oldPolicy);
+  expect(result.management.filter((a) => a.accountId === '999999999999').map((a) => a.group).sort()).toEqual(['OrgAdmins', 'OrgForgeDiagnostics']);
+});
+
+test('an installation without legacy identity config has no Developers assignments, including in source', () => {
+  const base = structuredClone(config);
+  base.identity.groups = ['OrgAdmins', 'ReleaseApprovers'];
+  for (const set of ['CodeCommitDeveloper', 'SandboxDeveloper', 'EnvironmentReadOnly']) delete base.identity.permissionSets[set];
+  const result = resolveAccessAssignments({ config: base, generated: generated(), eligibleProjectKeys: new Set(['example']) });
+  expect(result.member.filter((a) => a.group === 'Developers')).toEqual([]);
+  expect(result.management.some((a) => a.accountId === '666666666666' && a.group === 'OrgAdmins')).toBe(true);
 });
 
 test('unknown group in permission mapping fails', () => {

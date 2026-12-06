@@ -5,6 +5,8 @@ import { parseInventoryManifest, type InventoryManifest, type InventorySnapshot,
 import { loadInventory } from '../lib/inventory/read-inventory.js';
 import { runPhase2 } from '../lib/pipeline/phase2.js';
 import { nativePhase2Fixture } from './fixtures/native-phase2.js';
+import { projectStackName } from '../lib/config/names.js';
+import { selectNewProjectAccessKeys } from '../lib/project-access/plan.js';
 
 function setup(crash = false) {
   const { manifest, snapshots } = inventorySnapshots();
@@ -93,6 +95,28 @@ test.each(['prod', 'sandbox'])('retry resumes a checkpointed %s account addition
   expect(result.accountIds.projects!.payments[kind === 'prod' ? 'prod' : 'dev']).toMatch(/^\d{12}$/);
   const after = await f.loadNative();
   expect(after.manifest.stacks[owner].state).toBe('owned');
+  expect([...selectNewProjectAccessKeys(after, ['payments'])]).toEqual([]);
+  expect(after.manifest.stacks[owner].templateVersion).toBeUndefined();
   expect(after.manifest.stacks[owner].template).toBeUndefined();
   for (const [id, physical] of Object.entries(before.physicalIds)) expect(after.stacks[owner].physicalIds[id]).toBe(physical);
+});
+
+test('a new repo-only project is marked at native creation and stays eligible after an interrupted run', async () => {
+  const f = nativePhase2Fixture();
+  f.config.projects.push({ key: 'manuals', templateVersion: '1.0', repository: 'manuals', delivery: { enabled: true, branch: 'main' }, environments: {} });
+  const name = projectStackName('manuals');
+  const deploy = f.deps.deployInventoryStack;
+  f.deps.deployInventoryStack = async (input) => {
+    await deploy(input);
+    if (input.stackName === name) throw new Error('crash after creation');
+  };
+  const run = () => runPhase2(f.deps, { config: f.config, extraManagementStacks: f.extraManagementStacks });
+  await expect(run()).rejects.toThrow('crash after creation');
+  const pending = await f.loadNative();
+  expect(pending.manifest.stacks[name]).toMatchObject({ state: 'pending', templateVersion: '1.0', accountKeys: [] });
+  expect([...selectNewProjectAccessKeys(pending, ['manuals'])]).toEqual([]);
+  await run();
+  const owned = await f.loadNative();
+  expect([...selectNewProjectAccessKeys(owned, ['payments', 'manuals'])]).toEqual(['manuals']);
+  expect(f.writes.filter((write) => write === `deploy:${name}`)).toHaveLength(1);
 });

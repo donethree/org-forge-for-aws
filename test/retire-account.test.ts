@@ -12,13 +12,14 @@ function deps(status = 'ACTIVE') {
     ...f.journal, inventory: f.live(),
     describeAccount: vi.fn().mockResolvedValue({ status }),
     closeAccount: vi.fn().mockResolvedValue(undefined),
+    verifySettledAccess: vi.fn().mockResolvedValue(undefined),
     listAccountIds: vi.fn().mockResolvedValue(['666666666666']),
     getCallerAccountId: vi.fn().mockResolvedValue('111111111111'),
     getOrganizationId: vi.fn().mockResolvedValue('o-example'),
   };
 }
 
-const input = { accountId: '666666666666', confirmation: '666666666666', decommissioned: true,
+const input = { accountId: '666666666666', confirmation: '666666666666', decommissioned: true, accessWritersStopped: true,
   inventory: retirementFixture().live(), activeAccountIds: [] as string[] };
 
 test('confirmation mismatch refuses before any AWS call', async () => {
@@ -55,6 +56,24 @@ test('requests closure without claiming asynchronous closure has completed', asy
   await expect(retireAccount(d, input)).resolves.toBe('closure-requested');
   expect(d.closeAccount).toHaveBeenCalledTimes(1);
   expect(d.closeAccount).toHaveBeenCalledWith('666666666666');
+  expect(d.verifySettledAccess).toHaveBeenCalledWith('666666666666');
+  expect(d.verifySettledAccess.mock.invocationCallOrder[0]).toBeLessThan(d.closeAccount.mock.invocationCallOrder[0]);
+});
+
+test.each(['pending assignment create', 'surviving live assignment', 'unreadable Identity Center page'])(
+  'refuses to close or record a new retirement when access verification reports %s', async (reason) => {
+    const d = deps(); d.verifySettledAccess.mockRejectedValue(new Error(reason));
+    await expect(retireAccount(d, input)).rejects.toThrow(reason);
+    expect(d.closeAccount).not.toHaveBeenCalled();
+    expect((await d.loadInventory()).manifest.retirements).toBeUndefined();
+  },
+);
+
+test('closure requires an explicit acknowledgement that grant writers are stopped', async () => {
+  const d = deps();
+  await expect(retireAccount(d, { ...input, accessWritersStopped: false })).rejects.toThrow(/writers.*stop/);
+  expect(d.verifySettledAccess).not.toHaveBeenCalled();
+  expect(d.closeAccount).not.toHaveBeenCalled();
 });
 
 test.each(['SUSPENDED', 'UNKNOWN', 'PENDING_ACTIVATION'])('refuses ambiguous or ineligible account state %s', async (state) => {

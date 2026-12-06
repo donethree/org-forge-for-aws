@@ -10,6 +10,7 @@ import { organizationArtifactBucketName } from '../config/names.js';
 import { parsePipelineBinding, pipelineEnvironment, type OrganizationPipelineBinding } from './pipeline-binding.js';
 import { IMPORT_BUILD_ROLE, IMPORT_DEPLOYMENT_ROLE, type ImportedAccountDeclaration } from '../imports/contracts.js';
 import { IMPORT_ACTION, IMPORT_BUILD_PROJECT, importPipelineMode } from '../imports/pipeline-gate.js';
+import { addProjectAccessReconcilePolicy, createProjectAccessWriter } from './project-access-function.js';
 export { organizationArtifactBucketName } from '../config/names.js';
 
 export interface OrganizationPipelineStackProps extends StackProps {
@@ -17,6 +18,8 @@ export interface OrganizationPipelineStackProps extends StackProps {
   organizationName: string;
   artifactBucketName: string;
   importedAccounts?: readonly ImportedAccountDeclaration[];
+  /** Only the offline self-mutation entry point publishes assets; native bootstrap is asset-free. */
+  publishProjectAccess?: boolean;
 }
 
 /** Self-updating org-infra pipeline; management reconciliation remains asset-free native SDK work. */
@@ -46,7 +49,8 @@ export class OrganizationPipelineStack extends Stack {
       resources: [`arn:aws:cloudformation:${binding.homeRegion}:${binding.orgInfraAccountId}:stack/OrgForgeAccessStack/*`] }));
     const role = new iam.Role(this, 'OrgForgePipelineRole', { roleName: 'OrgForgePipelineRole', assumedBy: new iam.ServicePrincipal('codepipeline.amazonaws.com') });
     const underlying = new codepipeline.Pipeline(this, 'OrganizationPipeline', { pipelineName: 'OrgForgeOrganizationPipeline', role,
-      artifactBucket: artifacts, crossAccountKeys: false, pipelineType: codepipeline.PipelineType.V2, executionMode: codepipeline.ExecutionMode.QUEUED, usePipelineRoleForActions: true });
+      artifactBucket: artifacts, crossAccountKeys: false, pipelineType: codepipeline.PipelineType.V2, executionMode: codepipeline.ExecutionMode.QUEUED,
+      restartExecutionOnUpdate: true, usePipelineRoleForActions: true });
     underlying.applyRemovalPolicy(RemovalPolicy.RETAIN);
     const repository = codecommit.Repository.fromRepositoryArn(this, 'OrganizationRepository', `arn:aws:codecommit:${binding.homeRegion}:${binding.orgInfraAccountId}:organization`);
     const source = pipelines.CodePipelineSource.codeCommit(repository, 'main');
@@ -60,8 +64,13 @@ export class OrganizationPipelineStack extends Stack {
         commands: ['pnpm config:check', 'pnpm exec cdk synth --app "pnpm exec tsx bin/organization-pipeline.ts" --no-lookups'], primaryOutputDirectory: 'cdk.out' }),
     });
     const approval = new pipelines.ManualApprovalStep('ApproveFoundation');
+    const writer = props.publishProjectAccess ? createProjectAccessWriter(this, binding) : undefined;
     const reconcile = new pipelines.CodeBuildStep('Reconcile', {
-      input: source, role: deployRole, installCommands, commands: ['pnpm exec tsx bin/phase2.ts'], env: { ORG_FORGE_MANAGEMENT_ACCOUNT_ID: binding.managementAccountId },
+      input: source, role: deployRole, installCommands, commands: [writer ? 'pnpm exec tsx bin/reconcile-project-access.ts' : 'pnpm exec tsx bin/phase2.ts'],
+      env: { ORG_FORGE_MANAGEMENT_ACCOUNT_ID: binding.managementAccountId, ...(writer ? {
+        ORG_FORGE_PIPELINE_BINDING: JSON.stringify(binding), ORG_FORGE_ORGANIZATION_NAME: props.organizationName,
+        ORG_FORGE_ACCESS_REVISION: source.sourceAttribute('CommitId'), ORG_FORGE_PROJECT_ACCESS_VERSION: writer.functionArn,
+      } : {}) },
     });
     reconcile.addStepDependency(approval);
     const post = [reconcile];
@@ -74,6 +83,11 @@ export class OrganizationPipelineStack extends Stack {
     }
     pipeline.addWave('Foundation', { pre: [approval], post });
     pipeline.buildPipeline();
+    if (writer) {
+      const project = reconcile.project.node.defaultChild;
+      if (!(project instanceof codebuild.CfnProject)) throw new Error('project access requires the actual Reconcile build project');
+      addProjectAccessReconcilePolicy(this, binding, deployRole.roleName, project.attrArn, writer.functionArn);
+    }
     const mutationRole = pipeline.selfMutationProject.role?.node.defaultChild;
     if (!(mutationRole instanceof iam.CfnRole)) throw new Error('self-mutation requires an owned concrete CodeBuild role');
     mutationRole.roleName = 'OrgForgePipelineSelfMutationRole';

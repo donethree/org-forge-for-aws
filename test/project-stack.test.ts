@@ -4,7 +4,7 @@ import { expect, test } from 'vitest';
 import { OrgForgeProjectStack, envOutputKey, projectStackName } from '../lib/management/org-forge-project-stack.js';
 import type { ProjectConfig } from '../lib/config/schema.js';
 
-const project: ProjectConfig = { key: 'payments', repository: false, delivery: { enabled: false, branch: 'main' }, environments: {
+const project: ProjectConfig = { key: 'payments', templateVersion: '1.0', repository: false, delivery: { enabled: false, branch: 'main' }, environments: {
   beta: { enabled: true, accountName: 'payments-beta', email: 'aws+payments-beta@example.com' },
   prod: { enabled: true, accountName: 'payments-prod', email: 'aws+payments-prod@example.com' },
 } };

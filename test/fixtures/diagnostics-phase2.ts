@@ -46,6 +46,7 @@ export function diagnosticsPhase2Fixture() {
     async preflight() { return { ok: true, failures: [], warnings: [] }; },
     async discover() { return { organizationId: installation.organizationId, rootId: 'r-example',
       instances: [{ instanceArn: f.context.generated.identityCenter.instanceArn, identityStoreId: 'd-1234567890' }] }; },
+    async readProjectAccessOwners() { return { groups: [], sets: [] }; },
     async persist() {},
     deployment: { readTarget, async deployTarget(t, template) { writes.push(`deploy:${t.stackName}`); install(t, template); },
       async bootstrapTarget(t, template) { if (!native.has(t.key)) { writes.push(`deploy:${t.stackName}`); install(t, template); } },

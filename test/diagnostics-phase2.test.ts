@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import type { LiveContext } from '../lib/config/live-context.js';
 import type { OrganizationConfig } from '../lib/config/schema.js';
 import type { CfnTemplate, OwnedStackSnapshot } from '../lib/inventory/types.js';
 import type { PermissionSetDefinition } from '../lib/access/access-stack.js';
@@ -49,6 +50,35 @@ const managementKey = 'management/111111111111/us-west-2/OrgForgeAccessAssignmen
 const groupKey = 'member/222222222222/us-west-2/OrgForgeAccessStack';
 const diagnosticResources = (template: CfnTemplate) => Object.values(template.Resources).filter((r) => r.Properties?.group === 'OrgForgeDiagnostics');
 const run = (f: ReturnType<typeof diagnosticsPhase2Fixture>) => runPhase2(f.deps, { config: f.config, extraManagementStacks: f.extraManagementStacks });
+
+test('phase2 exposes final context only after structural readiness, not at either synth checkpoint', async () => {
+  const f = diagnosticsPhase2Fixture();
+  const checkpoints: LiveContext[] = [];
+  let verified: LiveContext | undefined;
+  f.deps.persist = async (context) => { checkpoints.push(structuredClone(context)); };
+  const verify = f.deps.verifyOrg;
+  f.deps.verifyOrg = async (manifest, context) => { verified = structuredClone(context); return verify(manifest, context); };
+  f.deps.publishVerifiedContext = async (context) => {
+    expect(context).toEqual(verified);
+    expect(checkpoints).toHaveLength(2);
+    expect(context.inventory.manifest.targets?.some((target) => target.stackName === 'OrgForgeAccessAssignmentsStack')).toBe(true);
+    f.writes.push('publish');
+  };
+  await run(f);
+  expect(f.writes.slice(-2)).toEqual(['verify', 'publish']);
+});
+
+test('readiness failure never publishes final context even after both synth checkpoints', async () => {
+  const f = diagnosticsPhase2Fixture();
+  f.deps.persist = async () => { f.writes.push('persist-synth'); };
+  f.deps.verifyOrg = async () => ({ ok: false, layer: 'deployed-structure', unverified: ['human acceptance'],
+    checks: [{ targetKey: 'fixture', status: 'failed', detail: 'service read incomplete' }] });
+  const publish = vi.fn();
+  f.deps.publishVerifiedContext = publish;
+  await expect(run(f)).rejects.toThrow(/service read incomplete/);
+  expect(f.writes.filter((item) => item === 'persist-synth')).toHaveLength(2);
+  expect(publish).not.toHaveBeenCalled();
+});
 
 test('enable resolves owner output before dependent waves and second reconciliation is idempotent', async () => {
   const f = diagnosticsPhase2Fixture(); f.config.identity.permissions.diagnostics.enabled = true;

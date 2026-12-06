@@ -8,8 +8,7 @@ import { persistManifest } from '../inventory/manifest.js';
 import { projectStackName } from '../management/org-forge-project-stack.js';
 import { DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, MEMBER_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
 import { activeRepositoryProjects, APP_REPOS_STACK, CENTRAL_STACK, shouldProvisionCentralZone } from './target-selection.js';
-import { deploymentTargetSchema, type DeploymentTarget } from './deployment-target.js';
-import { deliveryNames } from '../project-delivery/names.js';
+import { deploymentTargetSchema, isLegacyProjectDeliveryTarget, type DeploymentTarget } from './deployment-target.js';
 import { isAccountArchived } from '../lifecycle/retirement-state.js';
 export type { DeploymentTarget } from './deployment-target.js';
 
@@ -32,17 +31,6 @@ export function desiredMemberTargets(input: { config: OrganizationConfig; genera
   const region = config.homeRegion;
   const targets = [target('member', orgInfra, region, 'OrganizationSourceStack', 'source'),
     target('member', orgInfra, region, 'OrganizationPipelineStack', 'pipeline')];
-  const installationId = `org-forge:${generated.managementAccountId}:${generated.organizationId}`;
-  for (const project of config.projects.filter((p) => p.repository !== false && p.delivery.enabled)) {
-    targets.push(target('member', source, region, deliveryNames(installationId, project.key).foundationStackName, 'project-foundation', project.key));
-    // The scoped author path for beta/prod admins: a retained bridge role in
-    // each member account that may assume only this project's author role.
-    const members = generated.accountIds.projects?.[project.key] ?? {};
-    for (const envKey of ['beta', 'prod'] as const) {
-      const accountId = members[envKey];
-      if (accountId) targets.push(target('member', accountId, region, `${deliveryNames(installationId, project.key).stackPrefix}AuthorBridge`, 'author-bridge', project.key));
-    }
-  }
   if (config.identity.enabled) targets.push(
     target('member', orgInfra, region, DELEGATED_ACCESS_STACK, 'identity-resources'),
     target('member', orgInfra, region, MEMBER_ASSIGNMENTS_STACK, 'assignments'),
@@ -86,8 +74,9 @@ export function buildDeploymentManifest(input: { config: OrganizationConfig; con
     const old = deploymentTargetSchema.parse(raw);
     if (isAccountArchived(inventory, old.accountId)) continue;
     if (selected.has(old.key)) continue;
-    const action = old.purpose === 'assignments' ? 'delete'
-      : ['pipeline', 'source', 'project-foundation', 'author-bridge'].includes(old.purpose) || old.purpose === 'baseline' && old.kind === 'member' ? 'deactivate' : 'preserve';
+    // Only an independently approved source-first cutover may change legacy trust.
+    const action = isLegacyProjectDeliveryTarget(old) ? 'preserve' : old.purpose === 'assignments' ? 'delete'
+      : ['pipeline', 'source'].includes(old.purpose) || old.purpose === 'baseline' && old.kind === 'member' ? 'deactivate' : 'preserve';
     selected.set(old.key, { ...old, action });
   }
   const result = [...selected.values()];
@@ -109,7 +98,15 @@ export async function persistDeploymentManifest(deps: Parameters<typeof persistM
   inventory: InventorySnapshot; deployment: DeploymentManifest; expectedFingerprint: string;
 }): Promise<void> {
   if (input.inventory.manifest.installation.installationId !== input.deployment.installationId) throw new Error('deployment installation identity mismatch');
+  const previous = input.inventory.manifest.targets ?? [];
+  const legacy = previous.filter(isLegacyProjectDeliveryTarget);
+  const ordinary = input.deployment.targets.filter((t) => !isLegacyProjectDeliveryTarget(t));
+  for (const target of input.deployment.targets.filter(isLegacyProjectDeliveryTarget)) {
+    if (target.action !== 'preserve' || !legacy.some((old) => old.key === target.key)) {
+      throw new Error(`legacy project delivery target requires an approved source-first cutover: ${target.key}`);
+    }
+  }
   await persistManifest(deps, input.expectedFingerprint, parseInventoryManifest({ ...input.inventory.manifest,
-    accounts: input.inventory.accounts, targets: [...input.deployment.targets,
-      ...(input.inventory.manifest.targets ?? []).filter((t) => isAccountArchived(input.inventory, t.accountId) && !input.deployment.targets.some((next) => next.key === t.key))] }));
+    accounts: input.inventory.accounts, targets: [...ordinary, ...legacy,
+      ...previous.filter((t) => !isLegacyProjectDeliveryTarget(t) && isAccountArchived(input.inventory, t.accountId) && !ordinary.some((next) => next.key === t.key))] }));
 }

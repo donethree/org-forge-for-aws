@@ -36,8 +36,14 @@ export function initialManifest(installation: InstallationIdentity, bootstrap: C
 
 export function registerPending(
   manifest: InventoryManifest, templates: Record<string, CfnTemplate>, identities: AccountIdentity[],
+  newProjectAccessStacks: ReadonlySet<string> = new Set(),
 ): InventoryManifest {
   const next = structuredClone(manifest);
+  for (const name of newProjectAccessStacks) {
+    if (Object.hasOwn(manifest.stacks, name) || !Object.hasOwn(templates, name)) {
+      throw new Error(`fresh project provenance requires a new stack creation: ${name}`);
+    }
+  }
   for (const identity of identities) {
     const previous = next.accounts[identity.key];
     if (previous && canonical(previous) !== canonical(identity)) throw new Error(`conflicting identity intent: ${identity.key}`);
@@ -54,7 +60,8 @@ export function registerPending(
       previous.accountKeys = Object.values(next.accounts).filter((a) => a.stackName === name).map((a) => a.key).sort();
     } else {
       next.stacks[name] = { state: 'pending', template: structuredClone(template),
-        accountKeys: Object.values(next.accounts).filter((a) => a.stackName === name).map((a) => a.key).sort() };
+        accountKeys: Object.values(next.accounts).filter((a) => a.stackName === name).map((a) => a.key).sort(),
+        ...(newProjectAccessStacks.has(name) ? { templateVersion: '1.0' } : {}) };
     }
     for (const key of next.stacks[name].accountKeys) {
       const account = next.accounts[key];
@@ -85,7 +92,8 @@ export function promoteOwned(manifest: InventoryManifest, snapshots: OwnedStackS
       }
       identity.accountId = id;
     }
-    next.stacks[snapshot.stackName] = { state: 'owned', accountKeys: registration.accountKeys };
+    const { template: _discarded, ...retained } = registration;
+    next.stacks[snapshot.stackName] = { ...retained, state: 'owned' };
   }
   return parseInventoryManifest(next);
 }
@@ -96,6 +104,16 @@ export function manifestTemplate(root: CfnTemplate, manifest: InventoryManifest)
   if (existing) {
     const old = parseInventoryManifest(existing);
     if (canonical(old.installation) !== canonical(next.installation)) throw new Error('cannot change installation identity');
+    for (const [name, registration] of Object.entries(old.stacks)) {
+      if (next.stacks[name]?.templateVersion !== registration.templateVersion) {
+        throw new Error(`cannot change project creation provenance: ${name}`);
+      }
+    }
+    for (const [name, registration] of Object.entries(next.stacks)) {
+      if (!old.stacks[name] && registration.templateVersion && registration.state !== 'pending') {
+        throw new Error(`project creation provenance requires a pending intent: ${name}`);
+      }
+    }
     for (const [key, identity] of Object.entries(old.accounts)) {
       const current = next.accounts[key];
       if (!current || canonical({ ...identity, accountId: undefined }) !== canonical({ ...current, accountId: undefined }) ||

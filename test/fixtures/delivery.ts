@@ -11,7 +11,7 @@ export function deliveryFixture(projectKey = 'payments') {
   delete inventory.accounts['project/payments/beta'];
   const owner = inventory.manifest.stacks[beta.stackName];
   owner.accountKeys = [];
-  const config = validateOrganizationConfig({ ...f.config, projects: [{ key: projectKey, repository: projectKey,
+  const config = validateOrganizationConfig({ ...f.config, projects: [{ key: projectKey, templateVersion: '0.1', repository: projectKey,
     environments: { beta: { enabled: true, accountName: `${projectKey}-beta`, email: `aws+${projectKey}-beta@example.com`, deployRegions: ['eu-west-1'] },
       prod: { enabled: true, accountName: `${projectKey}-prod`, email: `aws+${projectKey}-prod@example.com`, deployRegions: ['us-east-1'] },
       sandbox: [{ name: 'dev', enabled: true, accountName: `${projectKey}-dev`, email: `aws+${projectKey}-dev@example.com`, deployRegions: ['eu-west-1'] }] } }] });

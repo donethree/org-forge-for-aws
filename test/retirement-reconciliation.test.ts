@@ -22,7 +22,7 @@ function fixture() {
   f.live().manifest.targets!.push(other); f.live().manifest.targetStates![other.key] = { state: 'owned' };
   const config = validateOrganizationConfig({ ...f.config, projects: [
     { ...f.config.projects[0], environments: { beta: { ...f.config.projects[0].environments.beta!, enabled: false } } },
-    { key: 'ledger', repository: false, environments: { beta: { enabled: true, accountName: 'ledger-beta', email: 'ledger@example.com' } } },
+    { key: 'ledger', templateVersion: '1.0', repository: false, environments: { beta: { enabled: true, accountName: 'ledger-beta', email: 'ledger@example.com' } } },
   ] });
   f.root().template.Metadata!.OrgForgeInventory = structuredClone(f.live().manifest);
   let inaccessible = false; const reads: string[] = []; const deployed: string[] = [];
@@ -59,7 +59,8 @@ test.each(['CLOSED', 'NOT_IN_ORGANIZATION'])('disable, deactivate, retire, then 
   await retireAccount({ ...f.journal, readTarget: f.deps.readTarget,
     async getCallerAccountId() { return '111111111111'; }, async getOrganizationId() { return 'o-example'; },
     async listAccountIds() { return [f.accountId]; }, async describeAccount() { return { status: 'ACTIVE' }; }, async closeAccount() {},
-  }, { inventory: f.live(), accountId: f.accountId, confirmation: f.accountId, activeAccountIds: ['777777777777'], decommissioned: true });
+  }, { inventory: f.live(), accountId: f.accountId, confirmation: f.accountId, activeAccountIds: ['777777777777'],
+    decommissioned: true, accessWritersStopped: true });
   f.live().accountStates![f.accountId] = status; f.closeReads();
   expect(f.manifest().targets.some((t) => t.accountId === f.accountId)).toBe(false);
   const effective = await f.run();

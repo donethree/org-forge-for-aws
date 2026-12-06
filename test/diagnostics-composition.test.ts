@@ -13,7 +13,7 @@ import { diagnosticsArn } from './fixtures/diagnostics.js';
 function fixture(enabled: boolean, installed = true) {
   const f = nativeContext(true); f.config.identity.permissions.diagnostics = { enabled };
   if (installed) f.context.generated.identityCenter.permissionSetArns!.OrgForgeDiagnostics = diagnosticsArn;
-  return { ...f, generated: f.context.generated };
+  return { ...f, generated: f.context.generated, eligibleProjectKeys: new Set<string>() };
 }
 
 test('construction puts every management-provisioned set assignment in management, never a delegated copy', () => {

@@ -51,7 +51,7 @@ export async function applyInventoryTopology(deps: InventoryTopologyDeps): Promi
   }
   const identities = desired.identities.map((identity) => ({ ...identity,
     ...(live.accounts[identity.key]?.accountId ? { accountId: live.accounts[identity.key].accountId } : {}) }));
-  const next = registerPending({ ...live.manifest, accounts: live.accounts }, changed, identities);
+  const next = registerPending({ ...live.manifest, accounts: live.accounts }, changed, identities, desired.newProjectAccessStacks);
   if (!isDeepStrictEqual(next, live.manifest)) await deps.persistInventory(next);
   for (const [stackName, template] of Object.entries(changed)) {
     await deps.deploy({ stackName, templateBody: JSON.stringify(template),

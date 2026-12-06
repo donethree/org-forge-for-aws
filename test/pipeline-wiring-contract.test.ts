@@ -44,6 +44,27 @@ test('the independently specified healthy contract passes without mutating eithe
   check(f); expect(f).toEqual(before);
 });
 
+test('readiness accepts the matching CodeCommit namespace used to bind the build to CommitId', () => {
+  const f = fixture();
+  f.live.stages[0].actions[0].namespace = 'SourceVariables';
+  f.native.Stages[0].Actions[0].Namespace = 'SourceVariables';
+  const overrides = '[{"name":"ORG_FORGE_ACCESS_REVISION","type":"PLAINTEXT","value":"#{SourceVariables.CommitId}"}]';
+  f.live.stages[1].actions[0].configuration.EnvironmentVariables = overrides;
+  f.native.Stages[1].Actions[0].Configuration.EnvironmentVariables = overrides;
+  check(f);
+  f.live.stages[0].actions[0].namespace = 'OtherSource';
+  expect(() => check(f)).toThrow(/wiring differs.*namespace/);
+  delete f.live.stages[0].actions[0].namespace;
+  expect(() => check(f)).toThrow(/wiring differs.*namespace/);
+});
+
+test.each([null, '', 42])('readiness rejects a malformed CodeCommit namespace even when both sides agree (%s)', (namespace) => {
+  const f = fixture();
+  f.live.stages[0].actions[0].namespace = namespace;
+  f.native.Stages[0].Actions[0].Namespace = namespace;
+  expect(() => check(f)).toThrow(/requires valid protected fields.*namespace/);
+});
+
 test.each([
   '', 'artifactStore', 'artifactStore.encryptionKey', 'stages.0', 'stages.0.actions.0',
   'stages.0.actions.0.actionTypeId', 'stages.0.actions.0.outputArtifacts.0',
@@ -140,7 +161,7 @@ test('explicit encryption cannot appear or disappear unnoticed', () => {
 test.each(protectedFields.filter(([p]) => !['pipelineType', 'executionMode', 'stages.0.actions.0.roleArn',
   'stages.0.actions.0.configuration.PollForSourceChanges', 'stages.1.actions.0.configuration.EnvironmentVariables'].includes(p)))('equally missing required %s never passes', (livePath, nativePath) => {
   const f = fixture(); remove(f.live, livePath); remove(f.native, nativePath);
-  expect(() => check(f)).toThrow(/contract v1/);
+  expect(() => check(f)).toThrow(/contract v2/);
 });
 
 test.each([
@@ -164,12 +185,12 @@ test.each([
   ['stages.0.actions.0.commands', 'Stages.0.Actions.0.Commands', ['SECRET_VALUE']],
   ['stages.0.actions.0.outputVariables', 'Stages.0.Actions.0.OutputVariables', ['Override']],
   ['stages.0.actions.0.environmentVariables', 'Stages.0.Actions.0.EnvironmentVariables', [{ name: 'Override', value: 'SECRET_VALUE' }]],
-  ['stages.0.actions.0.namespace', 'Stages.0.Actions.0.Namespace', 'Override'],
+  ['stages.1.actions.0.namespace', 'Stages.1.Actions.0.Namespace', 'Override'],
   ['stages.2.actions.0.timeoutInMinutes', 'Stages.2.Actions.0.TimeoutInMinutes', 1],
 ])('known unsupported behavior at %s is not ignored on either side', (livePath, nativePath, value) => {
   for (const side of ['live', 'native'] as const) {
     const f = fixture(); set(f[side], (side === 'live' ? livePath : nativePath) as string, value);
-    expect(() => check(f)).toThrow(/contract v1.*unsupported/);
+    expect(() => check(f)).toThrow(/contract v2.*unsupported/);
     try { check(f); } catch (error) { expect(String(error)).not.toContain('SECRET_VALUE'); }
   }
 });
@@ -182,7 +203,7 @@ test('empty unsupported collections are inactive, not new execution behavior', (
 
 test.each([undefined, null, [], 'SECRET_VALUE'])('missing/malformed pipeline input is a safe contract error', (value) => {
   const f = fixture(); f.live = value;
-  expect(() => check(f)).toThrow(/contract v1/);
+  expect(() => check(f)).toThrow(/contract v2/);
   try { check(f); } catch (error) { expect(String(error)).not.toContain('SECRET_VALUE'); }
 });
 
@@ -213,7 +234,7 @@ test.each(['artifactStore', 'artifactStore.encryptionKey', 'stages.0.actions.0.a
   remove(f.live, path); remove(f.native, nativePath);
   // An entirely omitted encryption key is the intentional AWS-managed mode.
   if (path === 'artifactStore.encryptionKey') check(f);
-  else expect(() => check(f)).toThrow(/contract v1/);
+  else expect(() => check(f)).toThrow(/contract v2/);
 });
 
 test('native true normalizes to service string true, without masking a false value', () => {

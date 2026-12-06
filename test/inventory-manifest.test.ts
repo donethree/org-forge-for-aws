@@ -9,6 +9,7 @@ import { parseInventoryManifest, type CfnTemplate, type AccountIdentity } from '
 import { inventoryFixture, inventorySnapshots } from './fixtures/inventory.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { ensureManagementStack, ensureDeploymentTrust } from '../lib/bootstrap/ensure-management-stack.js';
+import { projectStackName } from '../lib/config/names.js';
 
 function pending() {
   const m = parseInventoryManifest(inventoryFixture());
@@ -39,6 +40,32 @@ test('pending registration preserves historical identities and refuses conflicti
     .toThrow(/identity|intent/i);
   const changed = structuredClone(template); changed.Resources.BetaAccount.Properties!.Email = 'other@example.com';
   expect(() => registerPending(result, { [identity.stackName]: changed }, [identity])).toThrow(/intent|identity/i);
+});
+
+test('fresh project provenance survives promotion and ordinary retries', () => {
+  const { m, identity, template } = pending();
+  const name = identity.stackName = projectStackName('ledger');
+  const registered = registerPending(m, { [name]: template }, [identity], new Set([name]));
+  expect(registered.stacks[name].templateVersion).toBe('1.0');
+  const snapshot = { ...inventorySnapshots().snapshots.OrgForgeProjectPaymentsStack, stackName: name,
+    stackId: `arn:aws:cloudformation:us-west-2:111111111111:stack/${name}/fixture`, template,
+    outputs: { BetaAccountId: '777777777777' }, physicalIds: { BetaAccount: '777777777777' } };
+  const owned = promoteOwned(registered, [snapshot]);
+  expect(owned.stacks[name]).toEqual({ state: 'owned', accountKeys: [identity.key], templateVersion: '1.0' });
+  expect(registerPending(owned, {}, []).stacks[name]).toEqual(owned.stacks[name]);
+});
+
+test('an owned historical project cannot be reclassified by an update or a root edit', () => {
+  const { manifest: raw, snapshots } = inventorySnapshots();
+  const manifest = parseInventoryManifest(raw);
+  const name = projectStackName('manuals');
+  manifest.stacks[name] = { state: 'owned', accountKeys: [] };
+  const template = { Resources: { OU: { Type: 'AWS::Organizations::OrganizationalUnit' } } };
+  expect(() => registerPending(manifest, { [name]: template }, [], new Set([name]))).toThrow(/creation|provenance/);
+  const altered = structuredClone(manifest);
+  altered.stacks[name] = { ...altered.stacks[name], templateVersion: '1.0' };
+  const root = { ...snapshots.OrgForgeBootstrapStack.template, Metadata: { OrgForgeInventory: manifest } };
+  expect(() => manifestTemplate(root, altered)).toThrow(/provenance/);
 });
 
 test('promotion requires proven physical IDs and discards redundant planned templates', () => {

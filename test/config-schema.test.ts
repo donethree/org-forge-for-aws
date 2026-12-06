@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { assertStableKeys, toStableProjects, validateOrganizationConfig } from '../lib/config/schema.js';
 import example from './fixtures/config.js';
+import starter from '../config/organization.config.example.js';
 
 function betaProdConfig(overrides: Record<string, unknown> = {}) {
   return {
@@ -19,6 +20,7 @@ function betaProdConfig(overrides: Record<string, unknown> = {}) {
     projects: [
       {
         key: 'payments',
+        templateVersion: '1.0',
         repository: 'payments',
         environments: {
           beta: { accountName: 'payments-beta', enabled: true, email: 'aws+payments-beta@example.com' },
@@ -43,6 +45,27 @@ test('delegatedAdminAccount must be the org-infra account', () => {
 
 test('valid example passes', () => {
   expect(() => validateOrganizationConfig(example)).not.toThrow();
+});
+
+test.each([undefined, 0.1, '2.0'])('each project requires a supported string templateVersion, not %j', (templateVersion) => {
+  const config = betaProdConfig();
+  config.projects[0] = { ...config.projects[0], templateVersion } as typeof config.projects[number];
+  expect(() => validateOrganizationConfig(config)).toThrow(/templateVersion/);
+});
+
+test.each(['0.1', '1.0'])('project templateVersion %s is preserved through config validation', (templateVersion) => {
+  const config = betaProdConfig();
+  config.projects[0] = { ...config.projects[0], templateVersion } as typeof config.projects[number];
+  expect(validateOrganizationConfig(config).projects[0].templateVersion).toBe(templateVersion);
+});
+
+test('fresh starter identity has only platform grants while installed legacy config still validates', () => {
+  expect(validateOrganizationConfig(starter).identity.groups).toEqual(['OrgAdmins', 'ReleaseApprovers']);
+  expect(Object.keys(validateOrganizationConfig(starter).identity.permissionSets).sort()).toEqual(['OrganizationAdmin', 'PlatformOperator', 'ReleaseApprover']);
+  expect(validateOrganizationConfig(example).identity.groups).toContain('Developers');
+  const partial = structuredClone(validateOrganizationConfig(example));
+  delete partial.identity.permissionSets.SandboxDeveloper;
+  expect(() => validateOrganizationConfig(partial)).toThrow(/permission sets/i);
 });
 
 test('duplicate project keys fail', () => {
@@ -108,7 +131,7 @@ test('invalid foundation accountName fails via derived email', () => {
 test('separator-heavy project keys are rejected rather than normalized into another identity', () => {
   const cfg = betaProdConfig() as any;
   const proj = (key: string, email: string, accountName: string) => ({
-    key,
+    key, templateVersion: '1.0',
     repository: false as const,
     environments: { beta: { accountName, enabled: true, email } },
   });

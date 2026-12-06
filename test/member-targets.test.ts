@@ -6,7 +6,6 @@ import {
   buildWave1Targets,
   desiredMemberTargets,
 } from '../lib/pipeline/member-targets.js';
-import { deliveryNames } from '../lib/project-delivery/names.js';
 import example from './fixtures/config.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import type { GeneratedConfig } from '../lib/config/generate.js';
@@ -46,22 +45,17 @@ test('stack names are deterministic', () => {
 
 test('wave1 covers access and repositories but not external application delivery', () => {
   const wave1 = buildWave1Targets({ config, generated: generated() });
-  expect(wave1.filter((t) => !/^OfP[a-f0-9]{12}-(Foundation|AuthorBridge)$/.test(t.stackName)).map((t) => t.stackName)).toEqual([
+  expect(wave1.map((t) => t.stackName)).toEqual([
     'OrgForgeAccessStack',
     'AppReposStack',
   ]);
   expect(wave1.find((t) => t.stackName === 'OrgForgeAccessStack')).toMatchObject({ accountId: '222222222222', region: 'us-west-2' });
-  expect(wave1.find((t) => t.stackName.endsWith('-Foundation'))).toMatchObject({ accountId: '333333333333', region: 'us-west-2' });
+  expect(wave1.find((t) => t.stackName === APP_REPOS_STACK)).toMatchObject({ accountId: '333333333333', region: 'us-west-2' });
 });
 
-test('beta and prod author bridges are native member targets of their delivery project', () => {
+test('an enabled beta and prod do not make author bridges desired work', () => {
   const targets = desiredMemberTargets({ config, generated: generated() });
-  const prefix = deliveryNames('org-forge:111111111111:o-x', 'example').stackPrefix;
-  const bridges = targets.filter((t: { purpose: string }) => t.purpose === 'author-bridge');
-  expect(bridges.map((t) => `${t.accountId}/${t.stackName}`.replace(prefix, 'OfP<token>-'))).toEqual([
-    '666666666666/OfP<token>-AuthorBridge', '777777777777/OfP<token>-AuthorBridge',
-  ]);
-  for (const bridge of bridges) expect(bridge).toMatchObject({ region: 'us-west-2', projectKey: 'example', updateOwner: 'foundation' });
+  expect(targets.map((t) => t.purpose)).not.toContain('author-bridge');
 });
 
 test('wave1 skips central by default', () => {

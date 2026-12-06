@@ -9,7 +9,8 @@ function fixture() {
     async describeAccount() { return { status: control.status }; },
     async closeAccount() { control.closes++; f.events.push('close'); },
   };
-  const input = { inventory: f.live(), accountId: f.accountId, confirmation: f.accountId, decommissioned: true, activeAccountIds: [] as string[] };
+  const input = { inventory: f.live(), accountId: f.accountId, confirmation: f.accountId, decommissioned: true,
+    accessWritersStopped: true, activeAccountIds: [] as string[] };
   return { ...f, control, deps, input };
 }
 

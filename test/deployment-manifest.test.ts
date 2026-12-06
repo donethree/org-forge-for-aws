@@ -6,12 +6,13 @@ import { parseInventoryManifest, type InventorySnapshot } from '../lib/inventory
 import { selectActiveAccounts } from '../lib/inventory/reconcile.js';
 import { inventorySnapshots } from './fixtures/inventory.js';
 import { buildDeploymentManifest, persistDeploymentManifest, type DeploymentTarget } from '../lib/pipeline/deployment-manifest.js';
+import { deploymentTargetSchema } from '../lib/pipeline/deployment-target.js';
 import { templateFingerprint } from '../lib/inventory/manifest.js';
 
 function fixture(options: { repository?: string | false; enabled?: boolean; identity?: boolean } = {}) {
   const config = validateOrganizationConfig({ ...example, identity: { ...example.identity, enabled: options.identity ?? false },
     foundation: { ...example.foundation, dns: { ...example.foundation.dns, enabled: false } },
-    projects: [{ key: 'payments', repository: options.repository ?? 'payments', environments: { beta: { enabled: options.enabled ?? true,
+    projects: [{ key: 'payments', templateVersion: '1.0', repository: options.repository ?? 'payments', environments: { beta: { enabled: options.enabled ?? true,
       accountName: 'payments-beta', email: 'AWS+payments-beta@Example.com', deployRegions: ['eu-west-1'] } } }] });
   const { manifest, snapshots } = inventorySnapshots();
   Object.assign(snapshots.OrgForgeBootstrapStack.outputs, { RootId: 'r-example', InfrastructureOuId: 'ou-infra', ApplicationsOuId: 'ou-apps' });
@@ -74,4 +75,12 @@ test('foreign-account or unsafe deletion records cannot become deployment author
   const previous = [{ key: 'management/999999999999/us-west-2/OrgForgeBootstrapStack', kind: 'management', accountId: '999999999999',
     region: 'us-west-2', stackName: 'OrgForgeBootstrapStack', action: 'delete', purpose: 'inventory' }] as DeploymentTarget[];
   expect(() => buildDeploymentManifest({ ...f, previous })).toThrow();
+});
+
+test.each([
+  ['delivery-source', 'OrgForgeDelivery0123456789abSource', '333333333333'],
+  ['delivery-target', 'OrgForgeDelivery0123456789abTarget', '666666666666'],
+])('an inactive %s draft record cannot become native deployment authority', (purpose, stackName, accountId) => {
+  expect(deploymentTargetSchema.safeParse({ key: `member/${accountId}/us-west-2/${stackName}`, kind: 'member',
+    accountId, region: 'us-west-2', stackName, action: 'deploy', purpose, projectKey: 'payments', updateOwner: 'foundation' }).success).toBe(false);
 });

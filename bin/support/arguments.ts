@@ -1,7 +1,7 @@
 export type Scope = { org: true; project?: never } | { project: string; org?: never };
 export type ProfileScope = (Scope & { imported?: never }) | { imported: string; org?: never; project?: never };
 export type ProfileAccess = 'admin' | 'debug' | 'all';
-export interface ProfileArgs { command: 'setup'; scope: ProfileScope; access: ProfileAccess; dryRun: boolean; yes: boolean; help: boolean }
+export interface ProfileArgs { command: 'setup'; scope: ProfileScope; access: ProfileAccess; dryRun: boolean; yes: boolean; help: boolean; binding?: string }
 export interface PipelineArgs { command: 'status' | 'logs'; scope: Scope; pipeline?: string; execution?: string; action?: string; limit: number; help: boolean }
 const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
@@ -12,7 +12,7 @@ function parse(raw: string[], family: 'profiles' | 'pipeline'): Record<string, s
   if (family === 'profiles' ? command !== 'setup' : !['status', 'logs'].includes(command ?? '')) throw new Error(`expected ${family === 'profiles' ? 'setup' : 'status or logs'}`);
   const result: Record<string, string | boolean> = { command: command! };
   const boolean = family === 'profiles' ? ['--org', '--org-debug', '--dry-run', '--yes'] : ['--org'];
-  const valued = family === 'profiles' ? ['--project', '--project-debug', '--import', '--import-debug'] : ['--project', '--pipeline', '--execution', ...(command === 'logs' ? ['--limit', '--action'] : [])];
+  const valued = family === 'profiles' ? ['--project', '--project-debug', '--import', '--import-debug', '--binding'] : ['--project', '--pipeline', '--execution', ...(command === 'logs' ? ['--limit', '--action'] : [])];
   for (let i = 0; i < args.length; i++) {
     const flag = args[i]; const key = flag.replace(/^--/, '');
     if (key in result) throw new Error(`duplicate argument ${flag}`);
@@ -33,8 +33,9 @@ function parse(raw: string[], family: 'profiles' | 'pipeline'): Record<string, s
 export function parseProfileArgs(raw: string[]): ProfileArgs {
   const p = parse(raw, 'profiles');
   const imported = p.import ?? p['import-debug'];
+  if (p.binding && !(p.project || p['project-debug'])) throw new Error('--binding is only valid with project setup');
   return { command: 'setup', scope: p.org || p['org-debug'] ? { org: true } : imported ? { imported: String(imported) } : { project: String(p.project ?? p['project-debug'] ?? '') },
-    access: p['org-debug'] || p['project-debug'] || p['import-debug'] ? 'debug' : 'admin', dryRun: Boolean(p['dry-run']), yes: Boolean(p.yes), help: Boolean(p.help) };
+    access: p['org-debug'] || p['project-debug'] || p['import-debug'] ? 'debug' : 'admin', dryRun: Boolean(p['dry-run']), yes: Boolean(p.yes), help: Boolean(p.help), ...(p.binding ? { binding: String(p.binding) } : {}) };
 }
 export function parsePipelineArgs(raw: string[]): PipelineArgs {
   const p = parse(raw, 'pipeline');

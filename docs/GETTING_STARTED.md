@@ -84,6 +84,7 @@ until you need them. To include a first project, replace the empty array with:
 ```ts
 projects: [{
   key: 'app',
+  templateVersion: '1.0',
   repository: 'app',
   delivery: { enabled: true, branch: 'main' },
   environments: {
@@ -101,6 +102,8 @@ This adds a protected `app` CodeCommit repository in source and a new `app-beta`
 account. It does **not** create an application or an application pipeline.
 Project account email addresses must be explicit, deliverable and unused by
 other AWS accounts.
+
+Set `templateVersion: '1.0'` on each project. `1.0` is the initial project template.
 
 Add prod or named sandbox environments as needed; sandbox names cannot be
 `beta` or `prod`. Keep project keys and account names/emails stable: they identify
@@ -264,13 +267,9 @@ open it in that user's dedicated browser profile or a fresh private window, not
 an already signed-in administrator browser. Neither opens the default browser or
 runs global logout. Setup verifies the actual account/role before saving profiles.
 
-After provisioning a project, run `pnpm profiles setup --project <key>` using the
-established management session for administrator/Author/deployment access only.
-After diagnostics deployment/enrollment and `--org-debug` setup, separately run
-`pnpm profiles setup --project-debug <key>` as the diagnostics user. Each command
-authenticates only its own identity and discovers/verifies native account IDs;
-administrator project setup does not require diagnostics, and diagnostics project
-setup does not require administrator project setup.
+For project access, see [Project account CLI setup](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup).
+The direct commands require an approved project binding and use the project
+user's SSO. Foundation setup does not create those profiles.
 
 #### org-infra-admin
 
@@ -336,11 +335,8 @@ Check the AWS consoles against the configuration you chose:
 - **Optional DNS:** apply the actual parent-zone nameservers at your registrar
   and verify delegation.
 - **Optional projects:** source contains each declared project repository.
-  Account-only projects do not create a repository. For projects with a repository
-  and delivery enabled, check the source foundation stack and its
-  `OrgForgeSourceDeploymentRoleArn` output. Each enabled project account has its
-  member baseline; AuthorBridge roles are provided only for beta/prod accounts
-  in projects with a repository and delivery enabled, not for sandbox accounts.
+  Account-only projects do not create a repository. Verify the member baseline
+  of each enabled project account. A project does not need a pipeline.
 
 ### Enroll people in Identity Center
 
@@ -352,7 +348,9 @@ and verify the intended access in the AWS access portal:
 - An authorized `OrgAdmins` member uses `OrganizationAdmin` for administration.
 - A `ReleaseApprovers` member uses org-infra's `ReleaseApprover` to review the
   **organization pipeline**, not application pipelines.
-- Developers use the account/repository permissions assigned for their work.
+- Once direct project access is enabled, enroll users separately for repository
+  work, delivery-branch maintenance, and the account access they need. All `prod*`
+  environments require production grants.
 
 For routine work, select the appropriate account and permission set instead of
 using the bootstrap management administrator. If identity is disabled, continue
@@ -422,9 +420,8 @@ groups may become unreadable after reconciliation.
 
 **What this does not grant:** deployment, approvals, writes, role assumption,
 Git access, object/file/commit contents, image layers, secret/parameter values,
-credentials, decryption or unmasked logs. Repository work still uses Author;
-source deployment still uses SourceDeploy. Diagnostics must never be your pipeline
-deployment identity. See the [policy reference](DIAGNOSTICS_POLICY.md) for the
+credentials, decryption or unmasked logs. These are operator diagnostics, not
+project Git access or a pipeline deployment identity. See the [policy reference](DIAGNOSTICS_POLICY.md) for the
 precise actions and resource boundaries.
 
 After enablement and group enrollment, configure
@@ -470,8 +467,8 @@ Install `git-remote-codecommit` once, then set the verified `codecommit` remote 
 `codecommit::<home-region>://org-infra-admin@organization`. The Git guide covers
 existing remotes and explicit push URLs. With upstream tracking set, routine work
 uses `git pull --no-rebase codecommit` and `git push codecommit`, without repeated
-credential-helper arguments. Project repositories use their own source Author or
-assigned developer profile as described in [project Git](GIT_ACCESS.md#project-repositories).
+credential-helper arguments. For exact-repository SSO access, see
+[project Git](GIT_ACCESS.md#project-repositories).
 
 ### Change, review and push
 
@@ -496,87 +493,29 @@ Skip this section if you only want the organization foundation. When ready, add
 the [project declaration](#include-a-project-now-or-add-one-later) through your
 organization repository, approve the change and verify its repository/accounts.
 
-F[ORG]E provides the repository and access handoff, **not** an application CDK app
-or generated application pipeline. Each project supplies its own CDK application,
-committed lockfile, pipeline, tests, approvals and release process. It also owns
-runtime roles, ECR/image policies, artifacts, DNS and workload decommissioning.
-The platform provisions no project CDK toolkits.
+F[ORG]E provides the declared repository and account foundation, **not** an
+application or project pipeline. Projects choose how and where to build, test,
+deploy and promote their code. They own workloads and decommissioning. A project
+does not need a pipeline, runner, installer or platform toolkit.
 
 ### Source access profiles
 
-Run `pnpm profiles setup --project <key>` in the organization checkout to configure
-and verify the [project account profiles](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup),
-including the [AuthorBridge → Author/SourceDeploy profiles](PROJECT_ACCOUNT_ACCESS.md#source-access-profiles).
-Use Author for Git and SourceDeploy for initial source deployment; their exact
-setup and privilege boundaries live in Project account access.
-Project diagnostics is separate: after `--org-debug`, run
-`pnpm profiles setup --project-debug <key>` as the diagnostics user. This does not
-configure or authenticate Author, SourceDeploy or administrator profiles.
+See [Project account CLI setup](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup)
+for direct SSO and [source access profiles](PROJECT_ACCOUNT_ACCESS.md#source-access-profiles)
+for the separate Git and merge roles. Full-admin grants require verified isolation.
 Never put management credentials into project code or pipeline configuration.
 
 ### Clone the project repository
 
 Follow [Git Access → Project repositories](GIT_ACCESS.md#project-repositories)
-for verified source-account Author access, clone/checkout, feature-branch pushes
+for verified source-account Git access, clone/checkout, feature-branch pushes
 and pull-request review/merge. That guide also covers project-owned pipeline
 viewing and manual approvals using separate authorized access.
 
-### Admin-run first install
-
-A beta/prod administrator installs each project's pipeline once. From the
-project's own CDK checkout, use SourceDeploy for the **source** account and each
-target's **own authorized administrator credentials** for its bootstrap:
-
-Set `PROJECT_KEY` to the project key whose profiles setup generated, for example
-`export PROJECT_KEY='<project-key>'`. The operations below are an explicitly
-authorized human first install, not actions performed by the local profile/log
-helpers.
-
-1. Check that `<project-key>-source-deploy` resolves to the intended source account:
-
-   ```bash
-   aws sts get-caller-identity --profile "${PROJECT_KEY}-source-deploy" --region "$HOME_REGION" --no-cli-pager
-   ```
-
-2. Bootstrap the source account for the project:
-
-   ```bash
-   npx cdk bootstrap aws://<source-account-id>/<home-region> --profile "${PROJECT_KEY}-source-deploy"
-   ```
-
-3. Bootstrap **each target account/region** the project pipeline deploys to,
-   trusting the intended source account. For a beta target:
-
-   ```bash
-   npx cdk bootstrap aws://<beta-account-id>/<deploy-region> --profile "${PROJECT_KEY}-beta-admin" \
-     --trust <source-account-id> \
-     --cloudformation-execution-policies arn:aws:iam::aws:policy/AdministratorAccess
-   ```
-
-   This is standard CDK Pipelines cross-account bootstrap. Review the broad
-   deployment authority you are granting. A beta administrator is not automatically
-   an administrator of prod or sibling targets: use each target's own administrator
-   profile and repeat for every deployment region.
-
-4. Deploy the project's pipeline stack into source:
-
-   ```bash
-   npx cdk deploy <project-pipeline-stack> --profile "${PROJECT_KEY}-source-deploy"
-   ```
-
-   Replace the stack placeholder with the stack defined by your project's CDK app.
-   Its pipeline takes over subsequent application deployments and self-updates
-   according to your project design. F[ORG]E does not deploy that project code.
-
-Verify an actual project source change triggers the intended pipeline, deploys
-the workload and respects the branch/access rules. Creating the repository and
-accounts does not install an application. Project pipelines own their approvals;
-the platform's ReleaseApprover only covers the organization pipeline.
-
-Disabling project delivery fences the platform-provided bridge/source-role path
-after IAM propagation. It does not revoke alternative administrator-created
-roles or stop an independently managed application pipeline. Projects remain
-responsible for decommissioning those resources.
+If the project uses a pipeline, its owner supplies the release and approval
+procedure. The platform's `ReleaseApprover` only covers the organization pipeline.
+Removing project config does not revoke existing project grants or stop a
+project-owned pipeline. Arrange any access removal separately with the operator.
 
 ## If something fails
 
@@ -602,7 +541,7 @@ pnpm synth
 pnpm org-forge:package -- --output dist/org-forge-template.zip
 ```
 
-Tests include local CDK synthesis. A synth with an undiscovered placeholder root
+`pnpm test` uses local fixtures without synthesis. A synth with an undiscovered placeholder root
 is a management-only preview, not a deployable foundation. See
 [placeholder-root synthesis](RECOVERY.md#placeholder-root-synth) for scope
 details. Do not deploy those preview templates manually.

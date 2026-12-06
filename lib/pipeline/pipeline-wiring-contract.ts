@@ -1,18 +1,20 @@
 import { z } from 'zod';
 
 /** Bump deliberately when changing the protected fields or their semantics. */
-export const PIPELINE_WIRING_CONTRACT_VERSION = 1;
+export const PIPELINE_WIRING_CONTRACT_VERSION = 2;
 const text = z.string().min(1);
 const artifactSchema = z.object({ name: text });
+const isCodeCommitSource = (type: { category?: string; owner?: string; provider?: string } | undefined) =>
+  type?.category === 'Source' && type.owner === 'AWS' && type.provider === 'CodeCommit';
 const actionSchema = z.object({
   name: text,
   actionTypeId: z.object({ category: text, owner: text, provider: text, version: text }),
   configuration: z.record(z.string(), z.string()),
-  roleArn: text.optional(), region: text, runOrder: z.number().int().min(1),
+  roleArn: text.optional(), namespace: text.optional(), region: text, runOrder: z.number().int().min(1),
   inputArtifacts: z.array(artifactSchema), outputArtifacts: z.array(artifactSchema),
 }).superRefine((action, ctx) => {
   const { category, owner, provider } = action.actionTypeId;
-  const required = owner === 'AWS' && category === 'Source' && provider === 'CodeCommit' ? ['RepositoryName', 'BranchName']
+  const required = isCodeCommitSource(action.actionTypeId) ? ['RepositoryName', 'BranchName']
     : owner === 'AWS' && category === 'Build' && provider === 'CodeBuild' ? ['ProjectName'] : [];
   for (const key of required) if (!Object.hasOwn(action.configuration, key) || !action.configuration[key]) {
     ctx.addIssue({ code: 'custom', path: ['configuration', key], message: 'required provider setting' });
@@ -23,14 +25,14 @@ const contractSchema = z.object({
   artifactStore: z.object({ type: text, location: text, encryptionKey: z.object({ id: text, type: text }).optional() }),
   stages: z.array(z.object({ name: text, actions: z.array(actionSchema).min(1) })).min(1),
 });
-export type PipelineWiringContractV1 = z.infer<typeof contractSchema>;
+export type PipelineWiringContractV2 = z.infer<typeof contractSchema>;
 
 function contractError(path: string, reason: string): never {
   throw new Error(`pipeline wiring contract v${PIPELINE_WIRING_CONTRACT_VERSION} ${reason} at ${path} (values omitted)`);
 }
 
 /** Validate after equality too: equally absent/malformed required fields are not success. */
-export function validatePipelineWiringContract(value: unknown): PipelineWiringContractV1 {
+export function validatePipelineWiringContract(value: unknown): PipelineWiringContractV2 {
   const result = contractSchema.safeParse(value);
   if (!result.success) {
     const path = result.error.issues[0].path.reduce<string>((p, key) =>
@@ -69,10 +71,11 @@ export function projectPipelineWiring(pipeline: unknown, region: string): unknow
       return { name: s.name, actions: list(s.actions, (action, actionIndex) => project(action, (a) => {
         const actionPath = `${stagePath}.actions[${actionIndex}]`;
         for (const field of ['commands', 'outputVariables', 'environmentVariables']) inactive(a[field], `${actionPath}.${field}`, 'list');
-        for (const field of ['namespace', 'timeoutInMinutes']) inactive(a[field], `${actionPath}.${field}`, 'scalar');
+        inactive(a.timeoutInMinutes, `${actionPath}.timeoutInMinutes`, 'scalar');
+        if (!isCodeCommitSource(a.actionTypeId)) inactive(a.namespace, `${actionPath}.namespace`, 'scalar');
         return { name: a.name,
           actionTypeId: project(a.actionTypeId, (type) => ({ category: type.category, owner: type.owner, provider: type.provider, version: type.version })),
-          configuration: omitted(a.configuration, {}), roleArn: a.roleArn,
+          configuration: omitted(a.configuration, {}), roleArn: a.roleArn, namespace: a.namespace,
           region: omitted(a.region, region), runOrder: omitted(a.runOrder, 1),
           inputArtifacts: list(omitted(a.inputArtifacts, []), (v) => project(v, (artifact) => ({ name: artifact.name }))),
           outputArtifacts: list(omitted(a.outputArtifacts, []), (v) => project(v, (artifact) => ({ name: artifact.name }))),

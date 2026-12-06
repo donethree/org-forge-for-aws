@@ -54,7 +54,9 @@ test('native member composition does not replace asset-free constructor defaults
   const manifest = buildDeploymentManifest({ ...f, previous: [] });
   const stacks = composeMemberStacks(new App({ autoSynth: false }), { config: f.config, generated: f.context.generated, context: f.context,
     targets: manifest.targets.filter((target) => target.purpose !== 'pipeline') });
-  expect(stacks).toHaveLength(6);
+  expect(stacks.map(({ stackName }) => stackName).sort()).toEqual([
+    'AppReposStack', 'OrgForgeAccessMemberAssignmentsStack', 'OrgForgeAccessStack', 'OrganizationSourceStack',
+  ]);
   for (const stack of stacks) expect(stack.synthesizer).toBeInstanceOf(BootstraplessSynthesizer);
   expect(new Set(stacks.map((stack) => stack.synthesizer)).size).toBe(stacks.length);
 });

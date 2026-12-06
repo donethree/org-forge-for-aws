@@ -19,8 +19,8 @@ export const MANAGEMENT_PERMISSION_SET = 'OrganizationAdmin';
 
 /**
  * Locked assignment convention (spec §10): OrgAdmins hold OrganizationAdmin
- * everywhere + PlatformOperator on foundation; Developers get sandbox-deploy
- * and beta/prod read-only plus CodeCommit on source; ReleaseApprovers approve
+ * everywhere + PlatformOperator on foundation; optional legacy Developers get
+ * legacy sandbox, beta/prod, and CodeCommit access only; ReleaseApprovers approve
  * in source and org-infra (the permission-set policy limits actual pipelines).
  * Diagnostics adds an independent group/set without changing legacy mappings.
  * The returned lists identify the execution account, not the target account:
@@ -29,10 +29,12 @@ export const MANAGEMENT_PERMISSION_SET = 'OrganizationAdmin';
 export function resolveAccessAssignments(input: {
   config: OrganizationConfig;
   generated: GeneratedConfig;
+  eligibleProjectKeys?: ReadonlySet<string>;
 }): { member: AccessAssignment[]; management: AccessAssignment[] } {
   const { config } = input;
   if (!config.identity.enabled) return { member: [], management: [] };
   const { generated } = input;
+  const legacyDevelopers = config.identity.groups.includes('Developers');
   for (const group of config.identity.groups) {
     if (!KNOWN_GROUPS.has(group)) {
       throw new Error(`no permission mapping for group '${group}': use OrgAdmins, Developers, or ReleaseApprovers`);
@@ -55,7 +57,7 @@ export function resolveAccessAssignments(input: {
     member.push({ group: 'OrgAdmins', permissionSet: 'PlatformOperator', accountId: account.id, accountName: account.name });
   }
   if (generated.accountIds.source) {
-    member.push({ group: 'Developers', permissionSet: 'CodeCommitDeveloper', accountId: generated.accountIds.source, accountName: config.foundation.source.accountName });
+    if (legacyDevelopers) member.push({ group: 'Developers', permissionSet: 'CodeCommitDeveloper', accountId: generated.accountIds.source, accountName: config.foundation.source.accountName });
     member.push({ group: 'ReleaseApprovers', permissionSet: 'ReleaseApprover', accountId: generated.accountIds.source, accountName: config.foundation.source.accountName });
   }
   // Organization approval remains in org-infra; project approval is in source.
@@ -66,18 +68,19 @@ export function resolveAccessAssignments(input: {
   const projectIds = generated.accountIds.projects ?? {};
   for (const project of config.projects) {
     const ids = projectIds[project.key] ?? {};
+    const legacyProject = legacyDevelopers && !input.eligibleProjectKeys?.has(project.key);
     if (project.environments.beta?.enabled && ids['beta']) {
       member.push({ group: 'OrgAdmins', permissionSet: MANAGEMENT_PERMISSION_SET, accountId: ids['beta'], accountName: project.environments.beta.accountName });
-      member.push({ group: 'Developers', permissionSet: 'EnvironmentReadOnly', accountId: ids['beta'], accountName: project.environments.beta.accountName });
+      if (legacyProject) member.push({ group: 'Developers', permissionSet: 'EnvironmentReadOnly', accountId: ids['beta'], accountName: project.environments.beta.accountName });
     }
     if (project.environments.prod?.enabled && ids['prod']) {
       member.push({ group: 'OrgAdmins', permissionSet: MANAGEMENT_PERMISSION_SET, accountId: ids['prod'], accountName: project.environments.prod.accountName });
-      member.push({ group: 'Developers', permissionSet: 'EnvironmentReadOnly', accountId: ids['prod'], accountName: project.environments.prod.accountName });
+      if (legacyProject) member.push({ group: 'Developers', permissionSet: 'EnvironmentReadOnly', accountId: ids['prod'], accountName: project.environments.prod.accountName });
     }
     for (const sandbox of project.environments.sandbox ?? []) {
       if (sandbox.enabled && ids[sandbox.name]) {
         member.push({ group: 'OrgAdmins', permissionSet: MANAGEMENT_PERMISSION_SET, accountId: ids[sandbox.name], accountName: sandbox.accountName });
-        member.push({ group: 'Developers', permissionSet: 'SandboxDeveloper', accountId: ids[sandbox.name], accountName: sandbox.accountName });
+        if (legacyProject) member.push({ group: 'Developers', permissionSet: 'SandboxDeveloper', accountId: ids[sandbox.name], accountName: sandbox.accountName });
       }
     }
   }
