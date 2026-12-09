@@ -16,9 +16,9 @@ pipeline. Commit a configuration change, review it and approve the rollout.
 - **Local profile setup** — `pnpm profiles setup --org` configures administrator
   access; `pnpm profiles setup --org-debug` separately configures diagnostics.
   Device-code login avoids the default browser; the prerequisite management role
-  is preserved. The project commands use your own SSO and a project binding,
+  is preserved. The project commands use your own SSO and explicit account IDs,
   never the management login. See [project account access](docs/PROJECT_ACCOUNT_ACCESS.md)
-  for binding availability, profile setup and the admin isolation requirement.
+  for profile setup and the admin isolation requirement.
 - **Simple CodeCommit Git** — install `git-remote-codecommit`, configure a
   profile-qualified `codecommit://` remote once, then use `git push codecommit`
   and `git pull --no-rebase codecommit`; see [Git access](docs/GIT_ACCESS.md).

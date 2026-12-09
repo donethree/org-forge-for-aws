@@ -1,11 +1,10 @@
-import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { aliasPattern, isProductionEnv, isProjectKey } from '../../lib/project-access/model.cjs';
-import { parseProjectProfileBinding, type ProjectProfileBindingV1 } from '../../lib/project-access/profile-binding.js';
+import { SUPPORTED_REGIONS } from '../../lib/config/supported-regions.js';
 import type { ProfileArgs } from './arguments.js';
-import { assertNoCredentialOverrides, mergeProfiles, parseAwsConfig, type PlannedProfile, type PlannedSession } from './aws-config.js';
+import { assertNoCredentialOverrides, mergeProfiles, parseAwsConfig, type AwsConfigDocument, type PlannedProfile, type PlannedSession } from './aws-config.js';
 import { readConfigFile, withConfigTransaction, type AwsFiles } from './config-files.js';
 import { assertCallerIdentity } from './native-discovery.js';
 import type { SetupReport } from './profile-setup.js';
@@ -27,16 +26,46 @@ export interface DirectProjectProfileDeps {
   portal(candidate: string, region: string): Promise<ProjectPortal>;
 }
 
-function candidatesFor(binding: ProjectProfileBindingV1, access: ProfileArgs['access']): ProjectProfileCandidate[] {
-  const debug = access === 'debug';
+function projectProfilePlan(args: ProfileArgs, project: string, config: () => AwsConfigDocument) {
+  const { alias = project, sourceAccount, envAccounts, ssoSession, ssoStartUrl, ssoRegion } = args.projectOptions ?? { envAccounts: [] };
+  const debug = args.access === 'debug';
+  if (!aliasPattern.test(alias)) throw new Error(`project access alias must match ${aliasPattern}; supply --alias if it differs from the project key`);
+  if (debug && sourceAccount) throw new Error('--source-account is not valid with --project-debug');
+  if (!sourceAccount && !envAccounts.length) throw new Error(debug ? '--project-debug requires --env-account' : 'specify --source-account or --env-account');
+  if (sourceAccount && !/^\d{12}$/.test(sourceAccount)) throw new Error('--source-account must be 12 digits');
+  let startUrl = ssoStartUrl;
+  let region = ssoRegion;
+  if (ssoSession) {
+    if (startUrl || region) throw new Error('choose --sso-session or --sso-start-url with --sso-region');
+    if (!/^[A-Za-z0-9_.@-]+$/.test(ssoSession)) throw new Error('invalid --sso-session name');
+    const selected = config().section(`sso-session ${ssoSession}`);
+    if (!selected) throw new Error(`SSO session not found; check --sso-session ${ssoSession} in the selected AWS config`);
+    startUrl = selected.sso_start_url;
+    region = selected.sso_region;
+  } else if (!startUrl || !region) throw new Error('specify --sso-session or both --sso-start-url and --sso-region');
+  // The browser portal can include a root fragment; use the same login/cache identity with or without it.
+  const portalUrl = startUrl?.match(/^(https:\/\/[a-z0-9][a-z0-9-]{0,62}\.awsapps\.com\/start)\/?(?:#\/)?$/)?.[1];
+  if (!portalUrl) throw new Error('expected an AWS access portal start URL');
+  if (!region || !SUPPORTED_REGIONS.has(region)) throw new Error('expected a supported SSO Region');
   const candidates: ProjectProfileCandidate[] = [];
-  const { alias, repository } = binding;
-  if (!debug && repository) for (const suffix of ['git', 'merge']) candidates.push({
-    name: `of-${alias}-${suffix}`, role: `orgforge-${alias}-${suffix}`, accountId: repository.accountId, region: repository.region,
+  const accounts = new Set<string>();
+  const keys = new Set<string>();
+  if (sourceAccount) accounts.add(sourceAccount);
+  if (sourceAccount) for (const suffix of ['git', 'merge']) candidates.push({
+    name: `of-${alias}-${suffix}`, role: `orgforge-${alias}-${suffix}`, accountId: sourceAccount, region,
   });
-  for (const env of binding.environments) candidates.push({ name: `of-${alias}-${env.key}-${debug ? 'debug' : 'admin'}`,
-    role: `OrgForge${isProductionEnv(env.key) ? 'Prod' : 'NonProd'}${debug ? 'Debug' : 'Admin'}`, accountId: env.accountId, region: env.region });
-  return candidates;
+  for (const entry of envAccounts) {
+    const match = /^([^=]+)=(\d{12})(?:@([a-z0-9-]+))?$/.exec(entry);
+    if (!match || !isProjectKey(match[1])) throw new Error('--env-account requires <environment>=<12-digit account ID>[@<region>]');
+    const [, key, accountId, envRegion = region] = match;
+    if (!SUPPORTED_REGIONS.has(envRegion)) throw new Error('unsupported --env-account Region');
+    if (keys.has(key)) throw new Error('duplicate environment key in --env-account');
+    if (accounts.has(accountId)) throw new Error('duplicate account ID in project setup');
+    keys.add(key); accounts.add(accountId);
+    candidates.push({ name: `of-${alias}-${key}-${debug ? 'debug' : 'admin'}`,
+      role: `OrgForge${isProductionEnv(key) ? 'Prod' : 'NonProd'}${debug ? 'Debug' : 'Admin'}`, accountId, region: envRegion });
+  }
+  return { candidates, startUrl: portalUrl, region };
 }
 
 function asProfile(candidate: ProjectProfileCandidate, session: string): PlannedProfile {
@@ -72,27 +101,20 @@ async function readPages(read: (next?: string) => Promise<Page>, valid: (value: 
 export async function setupDirectProjectProfiles(args: ProfileArgs, deps: DirectProjectProfileDeps): Promise<SetupReport> {
   const project = args.scope.project;
   if (!isProjectKey(project)) throw new Error('project profile setup requires a valid project key');
-  const bindingFile = args.binding ?? join(homedir(), '.aws', 'orgforge', 'project-access', `${project}.json`);
-  let record: unknown;
-  try { record = JSON.parse(readConfigFile(bindingFile)); }
-  catch { throw new Error('cannot read project profile binding; supply the approved project JSON with --binding <file>'); }
-  const binding = parseProjectProfileBinding(record, project);
-  const candidates = candidatesFor(binding, args.access);
   const report = (changed: boolean, profiles: string[]): SetupReport => ({ changed, profiles, dryRun: args.dryRun });
   if (args.dryRun) {
+    const { candidates } = projectProfilePlan(args, project, () => parseAwsConfig(readConfigFile(deps.files.configFile)));
     for (const candidate of candidates) deps.write(`${candidate.name}: ${candidate.accountId} / ${candidate.role} / ${candidate.region}`);
     deps.write('Dry run: candidates only; assignments not verified and no files changed.');
     return report(false, candidates.map((candidate) => candidate.name));
   }
-  if (!candidates.length) { deps.write('No targets in this binding for the requested access mode.'); return report(false, []); }
-
-  // AWS caches by SSO session name across all configs in the user's home.
-  const startUrl = binding.ssoStartUrl.replace(/\/$/, '');
-  const sessionHash = createHash('sha256').update(JSON.stringify([resolve(deps.files.configFile), binding.ssoRegion, startUrl])).digest('hex').slice(0, 16);
-  const session: PlannedSession = { name: `orgforge-project-sso-${sessionHash}`, values: { sso_start_url: startUrl, sso_region: binding.ssoRegion, sso_registration_scopes: 'sso:account:access' } };
   const same = (lhs: Record<string, string>, rhs: Record<string, string>) => isDeepStrictEqual(Object.entries(lhs).sort(), Object.entries(rhs).sort());
   return withConfigTransaction(deps.files, async (tx) => {
     const doc = parseAwsConfig(tx.original);
+    const { candidates, startUrl, region } = projectProfilePlan(args, project, () => doc);
+    // AWS caches by SSO session name across all configs in the user's home.
+    const sessionHash = createHash('sha256').update(JSON.stringify([resolve(deps.files.configFile), region, startUrl])).digest('hex').slice(0, 16);
+    const session: PlannedSession = { name: `orgforge-project-sso-${sessionHash}`, values: { sso_start_url: startUrl, sso_region: region, sso_registration_scopes: 'sso:account:access' } };
     const existingSession = doc.section(`sso-session ${session.name}`);
     if (existingSession && !same(existingSession, session.values)) throw new Error(`SSO session collision for ${session.name}; refusing to retarget`);
     if (doc.blocks.some((block) => block.values.sso_session === session.name && !ownSessionConsumer(block.header, block.values))) {
@@ -122,11 +144,11 @@ export async function setupDirectProjectProfiles(args: ProfileArgs, deps: Direct
     // Stage only our own settings; neither the AWS CLI nor the SDK gets the user's other profiles.
     const candidateFile = tx.candidate(mergeProfiles('', [{ name: TOKEN_PROFILE, values: { sso_session: session.name } }, ...allProfiles], [session]));
     deps.write('Open the printed device-code URL in a private browser window and sign in as your own project user. No global logout is performed.');
-    if (!await deps.confirm(`Sign in to ${binding.ssoStartUrl} using your intended project identity?`)) throw new Error('project SSO confirmation cancelled');
+    if (!await deps.confirm(`Sign in to ${startUrl} using your intended project identity?`)) throw new Error('project SSO confirmation cancelled');
     const verified: ProjectProfileCandidate[] = [];
     try {
-      await deps.login(['sso', 'login', '--sso-session', session.name, '--region', binding.ssoRegion, '--use-device-code', '--no-browser'], candidateFile);
-      const portal = await deps.portal(candidateFile, binding.ssoRegion);
+      await deps.login(['sso', 'login', '--sso-session', session.name, '--region', region, '--use-device-code', '--no-browser'], candidateFile);
+      const portal = await deps.portal(candidateFile, region);
       const accounts = await readPages((next) => portal.accounts(next), (id) => /^\d{12}$/.test(id));
       const roles = new Map<string, Set<string>>();
       for (const candidate of candidates) {

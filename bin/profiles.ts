@@ -13,15 +13,17 @@ export const PROFILE_HELP = `usage: pnpm profiles setup --org | --org-debug | --
 --org-debug: diagnostics profiles only; requires --org setup and deployed diagnostics access.
 --project <key>: direct SSO for this project's assigned Git, PR maintainer and environment admin roles.
 --project-debug <key>: direct SSO for this project's assigned environment debug roles.
-Project commands use --binding <file> or ~/.aws/orgforge/project-access/<key>.json and never require --org setup.
+Project targets: --source-account <id> (Git/merge) and/or repeat --env-account <key>=<id>[@<region>].
+Project debug requires environment targets only. --alias <alias> overrides the default project key.
+Project login: --sso-session <name> or --sso-start-url <url> --sso-region <region>; no --org setup required.
 --import <key>: standalone imported account administrator only; requires --org setup.
 --import-debug <key>: standalone imported account diagnostics only; requires --org-debug setup, never administrator login.
 New SSO session defaults: management-sso (administrator), management-debug (diagnostics).
 Login prints a device-code URL: open it in the intended user's separate browser profile/private window.
 No default browser is opened, no global logout is performed; existing valid sessions are preserved.
-No account IDs, role ARNs or profile-name arguments required. Does not deploy AWS resources.
+Organization and import setup do not require account ID arguments. Setup does not deploy AWS resources.
 Use --org after installation; --org-debug is separate. Use either project command after successful organization Reconcile.
---dry-run on project commands previews binding candidates offline; other scopes discover/verify without changes.
+--dry-run on project commands previews candidates offline; other scopes discover/verify without changes.
 --yes accepts normal config changes, never identity confirmation or collisions.`;
 
 export async function runProfiles(raw: string[], deps?: ProfileSetupDeps | { project: DirectProjectProfileDeps }): Promise<void> {

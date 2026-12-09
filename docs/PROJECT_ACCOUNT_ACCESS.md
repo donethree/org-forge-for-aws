@@ -15,20 +15,43 @@ Direct project setup uses your own IAM Identity Center login. It does not requir
 organization config, `--org`, `--org-debug`, or a management login. The CLI does
 not create assignments.
 
-The CLI requires a v1 JSON binding for one project. After the organization
-pipeline provisions access, the operator copies the JSON after
-`ORG_FORGE_PROJECT_PROFILE_BINDING` for your project from the successful
-**Reconcile** action for the intended commit, adds the approved AWS access portal
-URL as `ssoStartUrl`, and shares only that JSON file. The operator manages group
-membership separately. Replace the binding after project coordinates change.
-Do not substitute a generated organization config or include credentials.
+Enter the project's account IDs on the command line. The operator can find them
+in `ORG_FORGE_PROJECT_PROFILE_BINDING` in the successful **Reconcile** logs for the
+intended commit and share the account IDs, access alias, repository coordinates,
+IAM Identity Center Region (`ssoRegion`), and approved AWS access portal URL with
+the user. No JSON file is required. The operator manages group membership separately.
+
+For a repository-only project, pass the source account. If you already have an
+`[sso-session my-sso]` in your local AWS config, use its name. Set `SOURCE_ACCOUNT_ID`
+to the source account ID supplied by your operator, and replace the project key
+and session name with your own:
 
 ```bash
-pnpm profiles setup --project <key> --binding ./project-access.json
-pnpm profiles setup --project-debug <key> --binding ./project-access.json
+pnpm profiles setup --project handbook --source-account "$SOURCE_ACCOUNT_ID" --sso-session my-sso
 ```
 
-You can omit `--binding` to use `~/.aws/orgforge/project-access/<key>.json`.
+Without an existing session, supply the portal URL and IAM Identity Center Region:
+
+```bash
+pnpm profiles setup --project handbook --source-account "$SOURCE_ACCOUNT_ID" \
+  --sso-start-url https://example.awsapps.com/start --sso-region us-west-2
+```
+
+Replace the examples with your actual values. Repeat `--env-account` for each
+environment to configure, setting `BETA_ACCOUNT_ID` and `PROD_ACCOUNT_ID` to the
+supplied IDs in this example. Omit `--source-account` for account-only projects;
+`--project-debug` accepts only environment accounts:
+
+```bash
+pnpm profiles setup --project app --source-account "$SOURCE_ACCOUNT_ID" \
+  --env-account "beta=$BETA_ACCOUNT_ID" --env-account "prod=$PROD_ACCOUNT_ID" --sso-session my-sso
+pnpm profiles setup --project-debug app --env-account "beta=$BETA_ACCOUNT_ID" --sso-session my-sso
+```
+
+Use `--alias <alias>` if the project's access alias differs from its key. The
+helper verifies that your user has the expected role in each supplied account; it
+does not discover which account belongs to each project environment. Use the
+account mapping from the operator.
 
 | Command | Profiles it can configure if assigned |
 | --- | --- |
@@ -43,8 +66,9 @@ including `prod1` and `prod-2`, requires a production grant.
 
 ### Sign in and verify
 
-Interactive setup requests a fresh login only for the selected identity. Open
-the printed device-code URL in that user's dedicated browser profile or a fresh
+Interactive setup requests a fresh login at the selected portal, even when
+`--sso-session` supplies the portal settings. Open the printed device-code URL
+in that user's dedicated browser profile or a fresh
 private window without an existing portal/IdP login. Check the displayed user;
 session names alone cannot prove different users. No default browser opens and
 no global logout runs. The mandatory identity confirmation cannot be skipped
@@ -58,10 +82,11 @@ installs no profiles if none are assigned or if verification fails. `--dry-run`
 previews candidates offline without checking assignments. `--yes` accepts normal
 changes, not collisions or identity confirmation. Unrelated config stays intact.
 
-An environment's default client region is its first configured deployment region,
-or the home region without an override. The Identity Center region can differ
-from the workload region. Account-only projects (`repository: false`) have no
-Git or merge profile. Full-admin grants cover only the assigned account, subject
+Profiles default to the IAM Identity Center Region, which is also the repository
+Region in the supported layout. To use a different client Region for an
+environment, specify `--env-account "beta=$BETA_ACCOUNT_ID@us-east-1"`.
+Account-only projects (`repository: false`) have no Git or merge profile.
+Full-admin grants cover only the assigned account, subject
 to organization guardrails. The operator verifies those controls before enabling
 live grants. Access setup does not recheck isolation or require a project pipeline.
 
@@ -77,7 +102,7 @@ or `aws logs get-log-events`. The operator helpers below use different grants.
 
 For direct access, use `codecommit::<repo-region>://of-<alias>-git@<actual-repository-name>`
 with `git-remote-codecommit`. Get the exact repository name, account and Region
-from the binding, not the project key. Use the separate merge grant for delivery
+from the operator, not the project key. Use the separate merge grant for delivery
 branch review, approval and squash merge. Follow [project Git setup](GIT_ACCESS.md#project-repositories).
 Never put management credentials into project code or pipeline configuration.
 
@@ -85,7 +110,7 @@ Never put management credentials into project code or pipeline configuration.
 
 ### Project profiles
 
-Replace `<alias>` with the binding's alias and `<env>` with an assigned environment.
+Replace `<alias>` with the project's access alias and `<env>` with an assigned environment.
 
 | Profile | What you can do with it |
 | --- | --- |

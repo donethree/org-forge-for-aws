@@ -268,8 +268,8 @@ an already signed-in administrator browser. Neither opens the default browser or
 runs global logout. Setup verifies the actual account/role before saving profiles.
 
 For project access, see [Project account CLI setup](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup).
-The direct commands require an approved project binding and use the project
-user's SSO. Foundation setup does not create those profiles.
+The direct commands take the project account IDs and use the project user's SSO.
+Foundation setup does not create those profiles.
 
 #### org-infra-admin
 

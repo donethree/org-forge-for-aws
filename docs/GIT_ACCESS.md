@@ -375,19 +375,19 @@ approval and Reconcile. Do not push to the starter or recreate the pipeline.
 ### 1. Verify repository access and clone
 
 The project must have a repository configured; account-only projects do not.
-Set up the assigned `of-<alias>-git` profile using your own SSO and the
-[project binding](PROJECT_ACCOUNT_ACCESS.md#source-access-profiles). The Git profile
+Use your own SSO and the source account ID to
+[set up the assigned `of-<alias>-git` profile](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup). The Git profile
 allows a push only to `feature/*` and does not grant merge, pipeline approval or deployment.
 
 ```bash
 export PROJECT_GIT_PROFILE='of-<alias>-git'
-export REPO_REGION='<repository-region-from-binding>'
+export REPO_REGION='<project-repository-region>'
 aws sts get-caller-identity --profile "$PROJECT_GIT_PROFILE" --region "$REPO_REGION" --no-cli-pager
 ```
 
-Verify the **source** account ID from the binding and the assigned
+Verify the **source** account ID supplied by the operator and the assigned
 `AWSReservedSSO_orgforge-<alias>-git_…` role. Get the exact repository name
-from the binding; it need not equal the project key. For example:
+from the operator; it need not equal the project key. For example:
 
 ```bash
 PROJECT_REPOSITORY='<actual-project-repository-name>'

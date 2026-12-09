@@ -118,7 +118,7 @@ the `OrgForgeProjectAccess` function logs for the intended revision. The failure
 blocks the downstream import action; it does not roll back completed foundation
 work or grants. Do not delete or overwrite the installation binding, invoke the
 function directly, or rerun bootstrap. Fix the reported issue and use the normal
-approved organization pipeline path. Only distribute project bindings from a
+approved organization pipeline path. Share project setup coordinates only from a
 successful Reconcile action for the intended commit.
 
 ## Changing organization artifact encryption

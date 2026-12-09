@@ -20,7 +20,7 @@ function runtimeImports(path: string): string[] {
 // Shared data-only schemas and readers do not load the deployment runtime.
 const sharedContracts = new Set([
   '../../lib/imports/contracts.js', '../../lib/imports/inventory.js',
-  '../../lib/project-access/model.cjs', '../../lib/project-access/profile-binding.js',
+  '../../lib/project-access/model.cjs', '../../lib/config/supported-regions.js',
 ]);
 test('local helper runtime is independent of deployment libraries and CDK', () => {
   const violations = ['bin/profiles.ts', 'bin/pipeline.ts', ...files('bin/support')].flatMap((path) => runtimeImports(path)

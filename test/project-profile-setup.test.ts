@@ -14,19 +14,20 @@ const portalSdk = vi.hoisted(() => ({ listAccounts: vi.fn(), listAccountRoles: v
 vi.mock('@aws-sdk/client-sso', () => ({ SSO: class { constructor() { return portalSdk; } } }));
 vi.mock('@aws-sdk/token-providers', () => ({ fromSso: () => async () => ({ token: 'local-test-token' }) }));
 
-const binding = { version: 1, revision: 'a'.repeat(40), key: 'payments', alias: 'pay', ssoStartUrl: 'https://example.awsapps.com/start', ssoRegion: 'us-west-2',
-  repository: { name: 'payments-app', deliveryBranch: 'main', accountId: '333333333333', region: 'us-west-2' },
-  environments: [{ key: 'beta', accountId: '555555555555', region: 'us-east-1' }, { key: 'prod-2', accountId: '666666666666', region: 'us-west-2' }],
-};
+const ssoStartUrl = 'https://example.awsapps.com/start';
+const ssoRegion = 'us-west-2';
+const portalFlags = ['--sso-start-url', ssoStartUrl, '--sso-region', ssoRegion];
+const sourceFlags = ['--source-account', '333333333333'];
+const envFlags = ['--env-account', 'beta=555555555555@us-east-1', '--env-account', 'prod-2=666666666666'];
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 function fixture(config = '') {
   const dir = mkdtempSync(join(tmpdir(), 'forge-project-profile-')); dirs.push(dir);
-  const configFile = join(dir, 'config'); const bindingFile = join(dir, 'binding.json');
-  const session = `orgforge-project-sso-${createHash('sha256').update(JSON.stringify([configFile, binding.ssoRegion, binding.ssoStartUrl])).digest('hex').slice(0, 16)}`;
+  const configFile = join(dir, 'config');
+  const session = `orgforge-project-sso-${createHash('sha256').update(JSON.stringify([configFile, ssoRegion, ssoStartUrl])).digest('hex').slice(0, 16)}`;
   const original = config.replaceAll('SESSION_FOR_THIS_CONFIG', session);
-  writeFileSync(configFile, original); writeFileSync(bindingFile, JSON.stringify(binding));
+  writeFileSync(configFile, original);
   const events: string[] = []; const output: string[] = [];
   const project: DirectProjectProfileDeps & { files: { configFile: string; credentialsFile: string } } = {
     files: { configFile, credentialsFile: join(dir, 'credentials') },
@@ -53,8 +54,9 @@ function fixture(config = '') {
       },
     }),
   };
-  return { project, events, output, bindingFile, configFile, dir, original, session,
-    run: (flag: string, key = 'payments', dryRun = false) => runProfiles(['setup', flag, key, '--binding', bindingFile, '--yes', ...(dryRun ? ['--dry-run'] : [])], { project }),
+  return { project, events, output, configFile, dir, original, session,
+    run: (flag: string) => runProfiles(['setup', flag, 'payments', '--alias', 'pay', ...portalFlags,
+      ...(flag === '--project' ? sourceFlags : []), ...envFlags, '--yes'], { project }),
   };
 }
 
@@ -81,7 +83,7 @@ test.each(['--project', '--project-debug'])(
     expect(f.events.some((event) => event.startsWith('caller:'))).toBe(false);
     expect(readFileSync(f.configFile, 'utf8')).toBe(before);
     expect(f.output.join('\n')).toMatch(/not assigned/i);
-    expect(readdirSync(f.dir).sort()).toEqual(['binding.json', 'config']);
+    expect(readdirSync(f.dir).sort()).toEqual(['config']);
   },
 );
 
@@ -146,26 +148,55 @@ test('different AWS config files use different reserved SSO cache identities', a
   expect(session(first.configFile)).not.toBe(session(second.configFile));
 });
 
-test('missing or mismatched bindings fail before sign-in; dry run reads the binding only', async () => {
-  const f = fixture('[profile of-pay-git]\nregion = us-west-2\n');
-  await expect(f.run('--project', 'other')).rejects.toThrow(/binding.*project/i);
-  await f.run('--project', 'payments', true);
-  expect(f.output.join('\n')).toMatch(/not verified/i);
-  rmSync(f.bindingFile);
-  await expect(f.run('--project')).rejects.toThrow(/binding/i);
+test.each(['/', '/#/'])('a source-only user selects a local SSO portal (%s) and gets only their exact project profile', async (suffix) => {
+  const f = fixture(`[sso-session my-sso]\nsso_start_url = ${ssoStartUrl}${suffix}\nsso_region = ${ssoRegion}\n`);
+  const portal = await f.project.portal('', '');
+  f.project.portal = async () => ({ ...portal, roles: async () => ({ items: ['orgforge-payments-git', 'orgforge-payments2-git'] }) });
+  await runProfiles(['setup', '--project', 'payments', ...sourceFlags, '--sso-session', 'my-sso', '--yes'], { project: f.project });
+  const contents = readFileSync(f.configFile, 'utf8');
+  expect(contents.startsWith(f.original)).toBe(true);
+  const doc = parseAwsConfig(contents);
+  expect(doc.blocks.filter((block) => block.header?.startsWith('profile ')).map(({ header }) => header)).toEqual(['profile of-payments-git']);
+  expect(doc.section('profile of-payments-git')).toMatchObject({ sso_session: f.session, sso_account_id: '333333333333',
+    sso_role_name: 'orgforge-payments-git', region: 'us-west-2' });
+});
+
+test.each([
+  ['no account', ['--project', 'payments', ...portalFlags], /source-account|env-account/],
+  ['bad ID', ['--project', 'payments', '--source-account', '123', ...portalFlags], /account.*12 digits/i],
+  ['duplicate source option', ['--project', 'payments', ...sourceFlags, ...sourceFlags, ...portalFlags], /duplicate argument/],
+  ['duplicate account', ['--project', 'payments', ...sourceFlags, '--env-account', 'beta=333333333333', ...portalFlags], /duplicate account/i],
+  ['duplicate environment', ['--project', 'payments', '--env-account', 'beta=555555555555', '--env-account', 'beta=666666666666', ...portalFlags], /duplicate environment/i],
+  ['bad environment Region', ['--project', 'payments', '--env-account', 'beta=555555555555@bad', ...portalFlags], /region/i],
+  ['source in debug mode', ['--project-debug', 'payments', ...sourceFlags, ...portalFlags], /source-account.*project-debug/i],
+  ['debug without environments', ['--project-debug', 'payments', ...portalFlags], /env-account/],
+  ['binding removed', ['--project', 'payments', '--binding', './old.json'], /unsupported argument --binding/],
+  ['mixed portals', ['--project', 'payments', ...sourceFlags, ...portalFlags, '--sso-session', 'my-sso'], /choose.*sso-session/i],
+  ['incomplete portal', ['--project', 'payments', ...sourceFlags, '--sso-region', ssoRegion], /sso-start-url/],
+  ['unknown named session', ['--project', 'payments', ...sourceFlags, '--sso-session', 'missing'], /sso-session.*missing/i],
+  ['incomplete named session', ['--project', 'payments', ...sourceFlags, '--sso-session', 'no-region'], /sso.*region/i],
+  ['bad portal URL', ['--project', 'payments', ...sourceFlags, '--sso-start-url', 'https://example.com', '--sso-region', ssoRegion], /start URL/i],
+  ['portal URL not at the root', ['--project', 'payments', ...sourceFlags, '--sso-start-url', `${ssoStartUrl}/#/other`, '--sso-region', ssoRegion], /start URL/i],
+  ['project flags used for imports', ['--import', 'old', ...sourceFlags], /only valid with project setup/],
+  ['project flags used for org', ['--org', '--sso-session', 'my-sso'], /only valid with project setup/],
+] as const)('%s rejects before sign-in and preserves the existing config', async (_description, args, error) => {
+  const f = fixture(`[sso-session no-region]\nsso_start_url = ${ssoStartUrl}\n`);
+  await expect(runProfiles(['setup', ...args], { project: f.project })).rejects.toThrow(error);
   expect(f.events).toEqual([]);
+  expect(readFileSync(f.configFile, 'utf8')).toBe(f.original);
+  expect(readdirSync(f.dir).sort()).toEqual(['config']);
 });
 
 test.each([['--project', 'of-pay-prod-2-admin'], ['--project-debug', 'of-pay-prod-2-debug']])(
   'actual %s CLI runs offline from an empty config without AWS CLI or organization files', (flag, candidate) => {
     const f = fixture();
     const output = execFileSync(process.execPath, ['--import', resolve('node_modules/tsx/dist/loader.mjs'), resolve('bin/profiles.ts'),
-      'setup', flag, 'payments', '--binding', f.bindingFile, '--dry-run'], {
+      'setup', flag, 'payments', '--alias', 'pay', ...portalFlags, ...envFlags, '--dry-run'], {
       cwd: f.dir, timeout: 15_000, encoding: 'utf8', env: { HOME: f.dir, PATH: f.dir, AWS_CONFIG_FILE: f.configFile, AWS_EC2_METADATA_DISABLED: 'true' },
     });
     expect(output).toContain(candidate);
     expect(output).toMatch(/not verified/i);
     expect(readFileSync(f.configFile, 'utf8')).toBe('');
-    expect(readdirSync(f.dir).sort()).toEqual(['binding.json', 'config']);
+    expect(readdirSync(f.dir).sort()).toEqual(['config']);
   },
 );

@@ -68,7 +68,7 @@ test('Git Access owns organization and project Git workflows and pipeline approv
   for (const required of ['--profile "$PROJECT_GIT_PROFILE"', 'git switch -c',
     'HEAD:refs/heads/feature/', 'codecommit::${REPO_REGION}://${PROJECT_GIT_PROFILE}@${PROJECT_REPOSITORY}', 'pull request', 'delivery.branch',
     'pnpm pipeline status --project', 'pnpm pipeline logs --project', 'pipelineDiagnostics',
-    'PROJECT_ACCOUNT_ACCESS.md#source-access-profiles']) expect(project, required).toContain(required);
+    'PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup']) expect(project, required).toContain(required);
   for (const file of ['docs/ORG_ACCOUNT_ACCESS.md', 'docs/PROJECT_ACCOUNT_ACCESS.md', 'docs/GETTING_STARTED.md']) expect(doc(file), file).toContain('GIT_ACCESS.md#');
   expect(guide).not.toContain('credential.helper=');
   for (const anchor of ['approve-the-named-execution', 'change-review-and-push',
@@ -126,7 +126,8 @@ test('CLI setup is canonical in separate organization and project access guides'
   expect(foundation).not.toContain('[profile app-beta-debug]');
   for (const required of ['pnpm profiles setup --project', 'pnpm profiles setup --project-debug',
     'of-<alias>-<env>-admin', 'of-<alias>-<env>-debug', 'of-<alias>-git', 'of-<alias>-merge',
-    '~/.aws/orgforge/project-access/<key>.json', 'ORG_FORGE_PROJECT_PROFILE_BINDING']) expect(project, required).toContain(required);
+    '--source-account', '--env-account', '--sso-session', '--sso-start-url', '--sso-region', 'ORG_FORGE_PROJECT_PROFILE_BINDING']) expect(project, required).toContain(required);
+  expect(project).not.toContain('--binding');
   expect(guide).not.toMatch(/\[profile |\[sso-session |aws configure (?:sso|set)\b/);
   for (const anchor of ['configure-member-cli-profiles', 'org-infra-admin', 'source-admin',
     'diagnostics-profiles-read-only', 'source-access-profiles']) expect(headingAnchors(guide).has(anchor), anchor).toBe(true);
