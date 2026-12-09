@@ -7,7 +7,7 @@ import type { OrganizationPipelineBinding } from '../lib/infrastructure/pipeline
 const legacy: OrganizationPipelineBinding = { version: 1, installationId: 'org-forge:111111111111:o-example123', managementAccountId: '111111111111',
   orgInfraAccountId: '222222222222', homeRegion: 'us-west-2', repositoryName: 'organization' };
 const fresh = { ...legacy, importControl: 'automatic-v1' as const };
-function template(binding: OrganizationPipelineBinding, importedAccounts = [{ key: 'legacy', accountId: '123456789012' }]) {
+function template(binding: OrganizationPipelineBinding, importedAccounts = [{ key: 'legacy', accountId: '123456789012', ouName: 'Legacy' }]) {
   return Template.fromStack(new OrganizationPipelineStack(new App(), 'OrganizationPipelineStack', { binding, importedAccounts,
     organizationName: 'example-org', artifactBucketName: organizationArtifactBucketName('example-org') }));
 }

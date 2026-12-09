@@ -1,6 +1,6 @@
 # Standalone imported AWS accounts
 
-Import an invited account when you want Org Forge account access and a dedicated
+Import an invited account when you want Org Forge account access in a selected
 OU without creating a project, repository, toolkit, or delivery pipeline. The
 account and its existing workloads remain in place. Org Forge does not adopt
 their stacks or IAM roles.
@@ -15,22 +15,32 @@ the current code. No manual CloudFormation setup is required.
    account accepts, even before Org Forge manages it.
 2. From management, send an AWS Organizations invitation. Have the existing
    account's administrator accept it. Verify the account is `ACTIVE` and joined
-   by invitation. It must be at the root unless it is already in its own
-   Org Forge import OU. Org Forge does not move it out of someone else's OU.
-3. Add the 12-digit ID and a stable key to `config/organization.config.ts`. The
+   by invitation. For a new enrollment, the account must be at the root or
+   already directly in the selected OU. Org Forge does not move it from another OU.
+3. Add the 12-digit ID, a stable key, and an OU name to `config/organization.config.ts`. The
    shipped example includes `importedAccounts: []`; omission and `[]` both leave
    imports off.
 
    ```ts
-   importedAccounts: [{ key: 'legacy-payments', accountId: '123456789012' }],
+   importedAccounts: [
+     { key: 'legacy-payments', accountId: '123456789012', ouName: 'Legacy workloads' },
+     { key: 'legacy-reporting', accountId: '234567890123', ouName: 'Legacy workloads' },
+   ],
    ```
 
-   The OU defaults to the account's name at enrollment. If another root OU
-   already uses that name, set `ouName` before enrollment. Keep the key, ID and
-   selected OU name unchanged afterward. Do not edit generated IDs.
+   `ouName` is required. New imports with the same exact name share a root-level OU:
+   Org Forge uses the matching OU if it already exists, or creates one if it doesn't.
+   It does not adopt or change an OU you created separately, and it won't reuse
+   foundation, project, or older dedicated import OUs. Review the destination's
+   service control policies (SCPs) before approval; they apply when the account moves in.
+
+   Existing imports stay in their recorded OUs. When upgrading, add the OU name
+   from each existing import's receipt to its declaration verbatim. Once enrolled,
+   changing `ouName` fails reconciliation; it does not rename the OU or move the account.
+   Keep the key and account ID unchanged. Do not edit generated IDs.
 4. Review the revision and [approve its organization pipeline execution](GIT_ACCESS.md#5-access-review-and-approve-the-organization-pipeline).
    Wait for `Reconcile` and then `ImportAccounts` to succeed. That action creates
-   the dedicated root child OU, verifies the exact single-account StackSet
+   or reuses the root child OU, verifies the exact single-account StackSet
    instance, and installs the platform baseline and configured access. If
    self-mutation changes the pipeline structure, verify the restarted execution
    uses the intended revision before approving it.
@@ -38,8 +48,8 @@ the current code. No manual CloudFormation setup is required.
 Bootstrap prepares StackSets setup without enabling trusted access. The first
 approved execution with an eligible import automatically enables CloudFormation
 StackSets trusted access if needed and creates the fixed StackSet. Trusted
-access applies organization-wide, but `ImportAccounts` targets only the declared
-account in its dedicated OU and the home Region.
+access applies organization-wide, but `ImportAccounts` targets only each declared
+account in its verified OU and the home Region. It does not deploy to other accounts in that OU.
 
 ## Set up imported account profiles
 
@@ -83,10 +93,10 @@ Drain older approved or queued executions before removing a declaration. V1
 removal stops new import reconciliation and profile setup, but **does not revoke
 access or offboard the account**. It retains the account, OU, roles, assignments,
 StackSet instance, and existing local profiles. Trusted access remains enabled.
-Re-add the same key and ID to resume. Use a separately reviewed offboarding
+Re-add the same key, ID, and OU name to resume. Use a separately reviewed offboarding
 procedure if access must be revoked or policy placement changed.
 
-For an interrupted enrollment, inspect the dedicated OU stack receipt, recorded
+For an interrupted enrollment, inspect the per-account native receipt, recorded
 StackSet operation and exact account/Region result, then retry the reviewed
 revision. Do not broaden the StackSet target or substitute the standard member
 role. A pre-existing reserved role, unowned assignment, foreign OU, or failed

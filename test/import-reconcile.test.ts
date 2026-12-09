@@ -29,16 +29,16 @@ test('a pending import never activates setup, and never blocks a valid import', 
   const events: string[] = [];
   const deps: ImportReconcileDeps = {
     qualify: async (declaration) => { events.push(`qualify:${declaration.key}`); if (declaration.key !== key) throw new Error('pending');
-      return { binding, declaration, receipt, rootId, receipts: [], reservedIds: new Set() }; },
+      return { binding, declaration, destination: { kind: 'recorded', receipt }, rootId, receipts: [], reservedIds: new Set(), protectedOuIds: new Set() }; },
     setup: async () => { events.push('setup'); return stackSetId; },
     place: async () => { events.push('place'); return receipt; },
     instance: async () => { events.push('instance'); return { proof: instance, receipt }; },
     memberAccess: async () => { events.push('access'); return { ...receipt, phase: 'ready', baselineStackId: baseline }; },
   };
-  const pending = { key: 'pending', accountId: '333333333333' };
+  const pending = { key: 'pending', accountId: '333333333333', ouName: 'Legacy' };
   expect((await reconcileImports(deps, { binding, ...flags, declarations: [pending] })).failed).toHaveLength(1);
   expect(events.splice(0)).toEqual(['qualify:pending']);
-  const result = await reconcileImports(deps, { binding, ...flags, declarations: [pending, { key, accountId }] });
+  const result = await reconcileImports(deps, { binding, ...flags, declarations: [pending, { key, accountId, ouName: 'Legacy' }] });
   expect(result.ready).toEqual(['legacy']);
   expect(result.failed.map((f) => f.key)).toEqual(['pending']);
   expect(events).toEqual(['qualify:pending', 'qualify:legacy', 'setup', 'place', 'instance', 'access']);

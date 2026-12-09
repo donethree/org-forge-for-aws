@@ -5,7 +5,7 @@ import { importPipelineMode, selectImportBootstrapMode, runImportAction } from '
 const legacy = parsePipelineBinding({ version: 1, installationId: 'org-forge:111111111111:o-example123',
   managementAccountId: '111111111111', orgInfraAccountId: '222222222222', homeRegion: 'us-west-2', repositoryName: 'organization' });
 const fresh = { ...legacy, importControl: 'automatic-v1' as const };
-const account = { accountId: '123456789012', key: 'legacy' };
+const account = { accountId: '123456789012', key: 'legacy', ouName: 'Legacy' };
 
 test('omitted and empty lists do not initialize any import dependencies in either mode', async () => {
   for (const binding of [legacy, fresh]) {

@@ -137,6 +137,9 @@ test('standalone import access is discoverable and profiles precede concrete tas
   expect(doc('README.md')).toContain('docs/IMPORTED_ACCOUNT_ACCESS.md');
   expect(doc('docs/GETTING_STARTED.md')).toContain('IMPORTED_ACCOUNT_ACCESS.md');
   const imported = doc('docs/IMPORTED_ACCOUNT_ACCESS.md');
+  for (const phrase of ['`ouName` is required', 'share a root-level OU', 'Existing imports stay in their recorded OUs', 'does not deploy to other accounts in that OU']) {
+    expect(imported).toContain(phrase);
+  }
   const setup = imported.indexOf('## Set up imported account profiles');
   const usage = imported.indexOf('## Use the profiles');
   expect(setup).toBeGreaterThan(0);

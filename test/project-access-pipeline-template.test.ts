@@ -9,8 +9,8 @@ const pin = 'arn:aws:ssm:us-west-2:222222222222:parameter/org-forge/project-acce
 const installed = { binding: pipelineBinding, organizationName: 'example-org', artifactBucketName: organizationArtifactBucketName('example-org') };
 
 test.each([
-  { label: 'legacy binding with imports', importControl: undefined, importedAccounts: [{ key: 'legacy', accountId: '123456789012' }], hasImports: true },
-  { label: 'automatic binding with imports', importControl: 'automatic-v1', importedAccounts: [{ key: 'legacy', accountId: '123456789012' }], hasImports: true },
+  { label: 'legacy binding with imports', importControl: undefined, importedAccounts: [{ key: 'legacy', accountId: '123456789012', ouName: 'Legacy' }], hasImports: true },
+  { label: 'automatic binding with imports', importControl: 'automatic-v1', importedAccounts: [{ key: 'legacy', accountId: '123456789012', ouName: 'Legacy' }], hasImports: true },
   { label: 'automatic binding with imports omitted', importControl: 'automatic-v1', hasImports: false },
   { label: 'automatic binding with empty imports', importControl: 'automatic-v1', importedAccounts: [], hasImports: false },
 ] as const)('the installed pipeline keeps its identities and gates the writer ($label)', (scenario) => {

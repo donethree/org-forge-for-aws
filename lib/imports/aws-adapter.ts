@@ -4,11 +4,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { App } from 'aws-cdk-lib';
 import {
   CreateChangeSetCommand, ExecuteChangeSetCommand, CreateStackInstancesCommand, DescribeStackInstanceCommand, DescribeStackSetOperationCommand, DescribeStacksCommand,
-  paginateListStackSetOperationResults, paginateListStacks, paginateListStackResources, type CloudFormationClient,
+  ListStacksCommand, paginateListStackSetOperationResults, paginateListStackResources, type CloudFormationClient,
 } from '@aws-sdk/client-cloudformation';
 import { GetRoleCommand, IAMClient } from '@aws-sdk/client-iam';
 import { DescribeAccountCommand, DescribeOrganizationCommand, MoveAccountCommand, paginateListParents, paginateListAccountsForParent,
-  paginateListOrganizationalUnitsForParent, type OrganizationsClient } from '@aws-sdk/client-organizations';
+  ListOrganizationalUnitsForParentCommand, type OrganizationsClient } from '@aws-sdk/client-organizations';
 import { paginateListAccountAssignments, paginateListInstances, type SSOAdminClient } from '@aws-sdk/client-sso-admin';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { DIAGNOSTICS_GROUP, DIAGNOSTICS_PERMISSION_SET } from '../access/diagnostics-model.js';
@@ -21,7 +21,9 @@ import { ROOT_INVENTORY_STACK, type CfnTemplate, type InventorySnapshot, type Ow
 import { MemberBaselineStack } from '../members/member-baseline-stack.js';
 import { IMPORT_INSTALLATION_TAG, memberEntryRoleName, type ImportBinding } from './contracts.js';
 import { ensureImportPlacement, qualifyImport, type EligibleImport, type ImportEligibilityDeps, type ImportPlacementDeps } from './eligibility.js';
-import { assertReceiptTransition, importOuStackName, parseImportReceipt, renderImportOuTemplate, type ImportReceipt } from './inventory.js';
+import { assertReceiptTransition, importOuStackName, importSharedOuStackName, importSharedReceiptStackName, parseImportReceipt, parseSharedImportOu,
+  parseSharedImportReceipt, renderImportOuTemplate, renderSharedImportOu, renderSharedImportReceipt, type ImportReceipt } from './inventory.js';
+import { assertLiveSharedOu, listImportRootOus, resolveRootOu } from './shared-placement.js';
 import { ensureImportedMemberAccess, type ImportAssignment } from './member-access.js';
 import type { ImportReconcileDeps } from './reconcile.js';
 import { ensureImportInstance } from './stackset-instance.js';
@@ -32,7 +34,7 @@ async function notFound<T>(fn: () => Promise<T>, code: string): Promise<T | unde
   catch (error) { if (!(error instanceof Error) || error.name !== code) throw error; return undefined; }
 }
 
-export function importOrganizationsReaders(orgs: OrganizationsClient): ImportEligibilityDeps {
+export function importOrganizationsReaders(orgs: OrganizationsClient): Omit<ImportEligibilityDeps, 'readSharedOu'> {
   return {
     async readOrganization() { return (await orgs.send(new DescribeOrganizationCommand({}))).Organization; },
     readAccount: (AccountId) => notFound(async () => (await orgs.send(new DescribeAccountCommand({ AccountId }))).Account, 'AccountNotFoundException'),
@@ -42,14 +44,13 @@ export function importOrganizationsReaders(orgs: OrganizationsClient): ImportEli
       if (ids.length !== 1 || !ids[0]) throw new Error('cannot prove a unique live parent');
       return ids[0];
     },
-    async listChildOus(ParentId) {
-      const ous = [];
-      for await (const page of paginateListOrganizationalUnitsForParent({ client: orgs }, { ParentId })) ous.push(...page.OrganizationalUnits ?? []);
-      return ous;
-    },
+    listChildOus: (ParentId) => listImportRootOus((NextToken) => orgs.send(new ListOrganizationalUnitsForParentCommand({ ParentId, NextToken }))),
     async listOuAccounts(ParentId) {
       const ids: string[] = [];
-      for await (const page of paginateListAccountsForParent({ client: orgs }, { ParentId })) ids.push(...(page.Accounts ?? []).map((a) => a.Id ?? 'unknown'));
+      for await (const page of paginateListAccountsForParent({ client: orgs }, { ParentId })) {
+        if (!Array.isArray(page.Accounts)) throw new Error('incomplete Organizations account evidence');
+        ids.push(...page.Accounts.map((a) => a.Id ?? 'unknown'));
+      }
       return ids;
     },
   };
@@ -163,44 +164,109 @@ export function createImportAwsAdapter(input: AdapterInput): ImportReconcileDeps
   const read = (name: string) => readAppliedImportStack(cfn, name);
   const reservedIds = new Set([...Object.values(inventory.accounts).flatMap((a) => a.accountId ? [a.accountId] : []), ...Object.keys(inventory.manifest.retirements ?? {})]);
   const organizations = importOrganizationsReaders(orgs);
+  const rootOutputs = inventory.stacks[ROOT_INVENTORY_STACK].outputs;
+  const protectedOuIds = new Set<string>();
+  function protect(id?: string) {
+    if (!id || !new RegExp(`^ou-${rootId.slice(2)}-[a-z0-9]{8,32}$`).test(id)) throw new Error('incomplete native topology OU evidence');
+    protectedOuIds.add(id);
+  }
+  protect(rootOutputs.InfrastructureOuId);
+  protect(rootOutputs.ApplicationsOuId);
+  for (const stack of Object.values(inventory.stacks)) {
+    for (const [id, resource] of Object.entries(stack.template.Resources)) {
+      if (resource.Type === 'AWS::Organizations::OrganizationalUnit') protect(stack.physicalIds[id]);
+    }
+  }
+  const parseReceipt = (stack: OwnedStackSnapshot, legacy: boolean) => legacy ? parseImportReceipt(stack, b, rootId) : parseSharedImportReceipt(stack, b, rootId);
+  const nativeReader = createInventoryReader(cfn);
+  const readSharedOu: ImportEligibilityDeps['readSharedOu'] = async (root, ouName) => {
+    if (root !== rootId) throw new Error('unexpected import root');
+    const name = importSharedOuStackName(b.installationId, rootId, ouName);
+    const summary = await describeImportStack(cfn, name);
+    if (!summary) return { state: 'absent' };
+    if (!summary.StackId || summary.StackName !== name || summary.RoleARN) throw new Error('unexpected shared import OU stack identity');
+    if (summary.StackStatus === 'REVIEW_IN_PROGRESS') return { state: 'pending' };
+    const stack = await nativeReader.readStack(summary.StackId);
+    if (!stack) throw new Error('native shared OU stack disappeared');
+    return { state: 'applied', placement: parseSharedImportOu(stack, b, rootId, ouName) };
+  };
   const placement: ImportPlacementDeps = {
-    ...organizations,
-    async readReceipt(key) { const stack = await read(importOuStackName(key)); return stack ? parseImportReceipt(stack, b, rootId) : undefined; },
+    ...organizations, readSharedOu,
+    async readReceipt(key) {
+      const [legacy, shared] = await Promise.all([describeImportStack(cfn, importOuStackName(key)), describeImportStack(cfn, importSharedReceiptStackName(key))]);
+      if (legacy && shared) throw new Error('dual native import receipt records');
+      if (legacy?.StackStatus === 'REVIEW_IN_PROGRESS') throw new Error('legacy import creation is pending; resolve it before enrolling this key');
+      const summary = legacy ?? shared;
+      if (!summary || summary.StackStatus === 'REVIEW_IN_PROGRESS') return undefined;
+      if (!summary.StackId || summary.RoleARN) throw new Error('unexpected native import receipt stack identity');
+      const stack = await nativeReader.readStack(summary.StackId);
+      if (!stack) throw new Error('native import receipt disappeared');
+      const receipt = parseReceipt(stack, !!legacy);
+      if (receipt.key !== key) throw new Error('native import receipt key differs from expected');
+      return receipt;
+    },
+    async createSharedOu(root, ouName) {
+      const existing = await readSharedOu(root, ouName);
+      const siblings = await organizations.listChildOus(rootId);
+      if (existing.state === 'applied') {
+        assertLiveSharedOu(existing.placement, siblings);
+        return existing.placement;
+      }
+      if (resolveRootOu(rootId, ouName, siblings)) throw new Error('shared OU appeared during creation; rerun reconciliation');
+      const name = importSharedOuStackName(b.installationId, rootId, ouName);
+      const applied = await deployOwnedImport(cfn, { name, accountId: b.managementAccountId, binding: b, expected: null,
+        template: renderSharedImportOu(b, rootId, ouName) });
+      const result = parseSharedImportOu(applied, b, rootId, ouName);
+      assertLiveSharedOu(result, await organizations.listChildOus(rootId));
+      return result;
+    },
     async persistReceipt(root, next, previous) {
       if (root !== rootId) throw new Error('unexpected import root');
-      const name = importOuStackName(next.key);
+      const legacy = next.version === 1;
+      const name = legacy ? importOuStackName(next.key) : importSharedReceiptStackName(next.key);
+      if (await describeImportStack(cfn, legacy ? importSharedReceiptStackName(next.key) : importOuStackName(next.key))) throw new Error('conflicting native import receipt exists');
       const expected = await read(name);
       if (expected) {
-        const old = parseImportReceipt(expected, b, rootId);
+        const old = parseReceipt(expected, legacy);
         if (!isDeepStrictEqual(old, previous)) throw new Error('unexpected import journal change');
         assertReceiptTransition(old, next);
       } else if (previous) throw new Error('import journal disappeared');
       const applied = await deployOwnedImport(cfn, { name, accountId: b.managementAccountId, binding: b,
-        template: renderImportOuTemplate(rootId, next), expected });
-      return parseImportReceipt(applied, b, rootId);
+        template: legacy ? renderImportOuTemplate(rootId, next) : renderSharedImportReceipt(next), expected, ...(legacy ? {} : { receipt: next }) });
+      return parseReceipt(applied, legacy);
     },
     async moveAccount(AccountId, SourceParentId, DestinationParentId) { await orgs.send(new MoveAccountCommand({ AccountId, SourceParentId, DestinationParentId })); },
   };
   const qualify = async (declaration: EligibleImport['declaration']) => {
-    const receipts = [];
-    for await (const page of paginateListStacks({ client: cfn }, {})) {
+    const exact = await placement.readReceipt(declaration.key);
+    const receipts: ImportReceipt[] = [];
+    let token: string | undefined;
+    const tokens = new Set<string>();
+    do {
+      const page = await cfn.send(new ListStacksCommand({ NextToken: token }));
+      if (!Array.isArray(page.StackSummaries)) throw new Error('incomplete native import inventory');
       for (const stack of page.StackSummaries ?? []) {
-        if (['DELETE_COMPLETE', 'REVIEW_IN_PROGRESS'].includes(stack.StackStatus ?? '') || !stack.StackName?.startsWith('OrgForgeImportOu-')) continue;
-        const evidence = await describeImportStack(cfn, stack.StackId ?? stack.StackName);
+        const legacy = stack.StackName?.startsWith('OrgForgeImportOu-');
+        if (['DELETE_COMPLETE', 'REVIEW_IN_PROGRESS'].includes(stack.StackStatus ?? '') || (!legacy && !stack.StackName?.startsWith('OrgForgeImportAccess-Receipt-'))) continue;
+        const evidence = await describeImportStack(cfn, stack.StackId ?? stack.StackName!);
         if (!evidence || evidence.StackStatus === 'REVIEW_IN_PROGRESS') throw new Error('import inventory changed concurrently');
-        if (stack.StackName !== importOuStackName(declaration.key) && !evidence.Tags?.some((tag) =>
-          tag.Key === IMPORT_INSTALLATION_TAG && tag.Value === b.installationId)) continue;
-        const snapshot = await createInventoryReader(cfn).readStack(evidence.StackId ?? stack.StackName);
+        if (!evidence.Tags?.some((tag) => tag.Key === IMPORT_INSTALLATION_TAG && tag.Value === b.installationId)) continue;
+        const snapshot = await nativeReader.readStack(evidence.StackId ?? stack.StackName!);
         if (!snapshot) throw new Error('import inventory changed concurrently');
-        if (snapshot.tags[IMPORT_INSTALLATION_TAG] === b.installationId || stack.StackName === importOuStackName(declaration.key)) receipts.push(parseImportReceipt(snapshot, b, rootId));
+        receipts.push(parseReceipt(snapshot, !!legacy));
       }
-    }
-    return qualifyImport(organizations, { declaration, binding: b, rootId, receipts, reservedIds });
+      token = page.NextToken;
+      if (token && tokens.has(token)) throw new Error('incomplete native import inventory pagination');
+      if (token) tokens.add(token);
+    } while (token);
+    if (!isDeepStrictEqual(receipts.filter((r) => r.key === declaration.key), exact ? [exact] : [])) throw new Error('import inventory differs from exact receipt lookup');
+    return qualifyImport(placement, { declaration, binding: b, rootId, receipts, reservedIds, protectedOuIds });
   };
   const revalidate = async (eligible: EligibleImport, receipt: ImportReceipt) => {
     const current = await placement.readReceipt(receipt.key);
     if (!current || current.ouId !== receipt.ouId || current.phase === 'registered') throw new Error('verified import placement is missing');
-    await qualifyImport(organizations, { ...eligible, receipts: [current] });
+    assertReceiptTransition(receipt, current);
+    await qualifyImport(placement, { ...eligible, receipts: [...eligible.receipts.filter((r) => r.key !== current.key), current] });
   };
   const checkpoints = (initial: ImportReceipt) => {
     let previous = initial;

@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline/promises';
 import { STSClient } from '@aws-sdk/client-sts';
 import { IAMClient, GetRoleCommand } from '@aws-sdk/client-iam';
 import { CloudFormationClient } from '@aws-sdk/client-cloudformation';
-import { DescribeAccountCommand, ListParentsCommand, OrganizationsClient } from '@aws-sdk/client-organizations';
+import { DescribeAccountCommand, ListOrganizationalUnitsForParentCommand, ListParentsCommand, OrganizationsClient } from '@aws-sdk/client-organizations';
 import { fromTemporaryCredentials } from '@aws-sdk/credential-providers';
 import type { HelperConfig as OrganizationConfig } from './organization-model.js';
 import { createStackReader as createInventoryReader } from './stack-reader.js';
@@ -11,6 +11,7 @@ import { namedCredentials, nativeClients, readLocalInventory, verifyCaller, safe
 import type { AwsFiles } from './config-files.js';
 import type { ProfileSetupDeps } from './profile-setup.js';
 import { memberEntryRoleName } from '../../lib/imports/contracts.js';
+import { listImportRootOus } from '../../lib/imports/shared-placement.js';
 import { readReadyImport } from './import-profile-discovery.js';
 
 export function profileRuntime(config: OrganizationConfig, files: Required<AwsFiles>): ProfileSetupDeps {
@@ -52,6 +53,7 @@ export function profileRuntime(config: OrganizationConfig, files: Required<AwsFi
       const { readStack } = createInventoryReader(new CloudFormationClient({ credentials, region: config.homeRegion }));
       return readReadyImport({ key, inventory, config, clients: { readStack,
         async readAccount(AccountId) { return (await orgs.send(new DescribeAccountCommand({ AccountId }))).Account; },
+        listChildOus: (ParentId) => listImportRootOus((NextToken) => orgs.send(new ListOrganizationalUnitsForParentCommand({ ParentId, NextToken }))),
         async readParent(ChildId) {
           const result = await orgs.send(new ListParentsCommand({ ChildId }));
           if (result.NextToken || result.Parents?.length !== 1 || !result.Parents[0].Id) throw new Error('cannot prove one live import parent');

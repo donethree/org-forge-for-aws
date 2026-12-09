@@ -46,11 +46,13 @@ test('a pending create with a different template never executes', async () => {
   expect(send.mock.calls.filter(([command]) => command instanceof ExecuteChangeSetCommand)).toHaveLength(0);
 });
 
-test('an unrelated review placeholder or name-only collision is not opened as a receipt', async () => {
+test.each(['unrelated', 'legacy-pending', 'dual'])('native qualification checks receipts before any write (%s)', async (mode) => {
   const { context } = nativeContext();
   const inventory = context.inventory;
   const binding = { ...inventory.manifest.installation, orgInfraAccountId: inventory.accounts['foundation/org-infra'].accountId! };
-  const rootId = inventory.stacks.OrgForgeBootstrapStack.outputs.RootId = 'r-abcd';
+  const rootId = 'r-abcd';
+  Object.assign(inventory.stacks.OrgForgeBootstrapStack.outputs, { RootId: rootId, InfrastructureOuId: 'ou-abcd-11111111', ApplicationsOuId: 'ou-abcd-22222222' });
+  inventory.stacks.OrgForgeBootstrapStack.physicalIds.ApplicationsOU = 'ou-abcd-22222222';
   const cfn = new CloudFormationClient({ region: binding.homeRegion });
   const send = vi.spyOn(cfn, 'send').mockImplementation(async (cmd: any) => {
     if (cmd instanceof ListStacksCommand) return { StackSummaries: [
@@ -58,6 +60,13 @@ test('an unrelated review placeholder or name-only collision is not opened as a 
       { StackName: 'OrgForgeImportOu-foreign', StackStatus: 'CREATE_COMPLETE' },
     ] };
     if (cmd instanceof DescribeStacksCommand && cmd.input.StackName === 'OrgForgeImportOu-foreign') return { Stacks: [{ Tags: [] }] };
+    if (cmd instanceof DescribeStacksCommand) {
+      const name = cmd.input.StackName;
+      if ((mode !== 'unrelated' && name === 'OrgForgeImportOu-legacy') || (mode === 'dual' && name === 'OrgForgeImportAccess-Receipt-legacy')) {
+        return { Stacks: [{ StackStatus: 'REVIEW_IN_PROGRESS', StackName: name, StackId: stackId }] };
+      }
+      throw Object.assign(new Error(`Stack ${name} does not exist`), { name: 'ValidationError' });
+    }
     throw new Error('unexpected template read');
   });
   const orgs = new OrganizationsClient({ region: 'us-east-1' });
@@ -70,6 +79,9 @@ test('an unrelated review placeholder or name-only collision is not opened as a 
   });
   const deps = createImportAwsAdapter({ binding, inventory, rootId, cfn, orgs, orgInfraCfn: cfn, sso: new SSOAdminClient({ region: binding.homeRegion }),
     member: () => { throw new Error('unexpected member access'); }, setup: async () => { throw new Error('unexpected setup'); } });
-  await expect(deps.qualify({ accountId: '123456789012', key: 'legacy' })).resolves.toMatchObject({ receipt: { phase: 'registered' } });
+  const qualify = deps.qualify({ accountId: '123456789012', key: 'legacy', ouName: 'Legacy' });
+  if (mode === 'unrelated') await expect(qualify).resolves.toMatchObject({ destination: { kind: 'create', ouName: 'Legacy' } });
+  else await expect(qualify).rejects.toThrow(mode === 'dual' ? /dual native/ : /legacy import creation is pending/);
   expect(send.mock.calls.some(([cmd]) => cmd instanceof GetTemplateCommand)).toBe(false);
+  expect(send.mock.calls.some(([cmd]) => cmd instanceof CreateChangeSetCommand || cmd instanceof ExecuteChangeSetCommand)).toBe(false);
 });

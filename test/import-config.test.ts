@@ -3,11 +3,18 @@ import { parseHelperConfig } from '../bin/support/organization-model.js';
 import example from '../config/organization.config.example.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 
-const declaration = { key: 'legacy-payments', accountId: '123456789012' };
+const declaration = { key: 'legacy-payments', accountId: '123456789012', ouName: 'Legacy workloads' };
 
 test('the shipped example visibly opts out of importing accounts', () => {
   expect(Object.hasOwn(example, 'importedAccounts')).toBe(true);
   expect(validateOrganizationConfig(example).importedAccounts).toEqual([]);
+});
+
+test.each([validateOrganizationConfig, parseHelperConfig])('requires an explicit OU name but permits sharing it (%#)', (parse) => {
+  const { ouName: _omitted, ...missing } = declaration;
+  expect(() => parse({ ...example, importedAccounts: [missing] })).toThrow(/ouName/);
+  const imports = [declaration, { ...declaration, key: 'legacy-reporting', accountId: '234567890123' }];
+  expect(parse({ ...example, importedAccounts: imports }).importedAccounts).toEqual(imports);
 });
 
 test.each([validateOrganizationConfig, parseHelperConfig])('accepts omission and round-trips a standalone import (%#)', (parse) => {

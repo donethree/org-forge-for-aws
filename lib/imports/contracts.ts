@@ -9,7 +9,7 @@ export const IMPORT_BUILD_ROLE = 'OrgForgeImportBuildRole';
 export const importKeySchema = z.string().max(40).regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/);
 export const importAccountIdSchema = z.string().regex(/^\d{12}$/);
 export const importOuNameSchema = z.string().max(128).refine((s) => s.trim().length > 0 && !/\p{Cc}/u.test(s), 'expected a nonblank OU name without control characters');
-const declaration = z.strictObject({ key: importKeySchema, accountId: importAccountIdSchema, ouName: importOuNameSchema.optional() });
+const declaration = z.strictObject({ key: importKeySchema, accountId: importAccountIdSchema, ouName: importOuNameSchema });
 export type ImportedAccountDeclaration = z.infer<typeof declaration>;
 
 export const importedAccountsSchema = z.array(declaration).superRefine((accounts, ctx) => {

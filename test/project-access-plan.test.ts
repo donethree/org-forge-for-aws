@@ -55,7 +55,7 @@ test('prod prefix has no nonprod assignment and the repo grants are distinct', (
 test.each(['222222222222', '555555555555', '999999999999'])('rejects reserved, duplicate or unplanned account binding %s', (id) => {
   const snapshot = structuredClone(generated);
   snapshot.accountIds.projects!.example.prod = id;
-  const config = validateOrganizationConfig({ ...example, projects: [project], importedAccounts: [{ key: 'standalone', accountId: '999999999999' }] });
+  const config = validateOrganizationConfig({ ...example, projects: [project], importedAccounts: [{ key: 'standalone', accountId: '999999999999', ouName: 'Legacy' }] });
   expect(() => projectAccess.buildProjectAccessPlan({ config, generated: snapshot, revision, eligibleProjectKeys })).toThrow(/account binding/i);
 });
 
