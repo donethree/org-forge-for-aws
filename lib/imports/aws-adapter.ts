@@ -20,14 +20,14 @@ import { templateFingerprint } from '../inventory/manifest.js';
 import { ROOT_INVENTORY_STACK, type CfnTemplate, type InventorySnapshot, type OwnedStackSnapshot } from '../inventory/types.js';
 import { MemberBaselineStack } from '../members/member-baseline-stack.js';
 import { IMPORT_INSTALLATION_TAG, memberEntryRoleName, type ImportBinding } from './contracts.js';
-import { ensureImportPlacement, qualifyImport, type EligibleImport, type ImportEligibilityDeps, type ImportPlacementDeps } from './eligibility.js';
+import { ensureImportPlacement, qualifyImport, registeredSharedReceipt, type EligibleImport, type ImportEligibilityDeps, type ImportPlacementDeps } from './eligibility.js';
 import { assertReceiptTransition, importOuStackName, importSharedOuStackName, importSharedReceiptStackName, parseImportReceipt, parseSharedImportOu,
   parseSharedImportReceipt, renderImportOuTemplate, renderSharedImportOu, renderSharedImportReceipt, type ImportReceipt } from './inventory.js';
 import { assertLiveSharedOu, listImportRootOus, resolveRootOu } from './shared-placement.js';
 import { ensureImportedMemberAccess, type ImportAssignment } from './member-access.js';
 import type { ImportReconcileDeps } from './reconcile.js';
 import { ensureImportInstance } from './stackset-instance.js';
-import { createImportStack } from './native-stack-create.js';
+import { createImportStack, verifyPendingImportCreate } from './native-stack-create.js';
 
 async function notFound<T>(fn: () => Promise<T>, code: string): Promise<T | undefined> {
   try { return await fn(); }
@@ -79,6 +79,11 @@ async function readAppliedImportStack(cfn: CloudFormationClient, name: string): 
   return createInventoryReader(cfn).readStack(summary.StackId);
 }
 
+function importStackTags(binding: ImportBinding, receipt?: ImportReceipt): Record<string, string> {
+  return { [IMPORT_INSTALLATION_TAG]: binding.installationId,
+    ...(receipt ? { 'org-forge:import-key': receipt.key, 'org-forge:import-account': receipt.accountId } : {}) };
+}
+
 async function deployOwnedImport(cfn: CloudFormationClient, options: { name: string; accountId: string; binding: ImportBinding;
   template: CfnTemplate; expected: OwnedStackSnapshot | null; receipt?: ImportReceipt }): Promise<OwnedStackSnapshot> {
   const { name, accountId, binding, template, expected, receipt } = options;
@@ -92,8 +97,7 @@ async function deployOwnedImport(cfn: CloudFormationClient, options: { name: str
     throw new Error('import stack changed concurrently: serialize writers and retry');
   }
   const templateBody = JSON.stringify(template);
-  const tags = { [IMPORT_INSTALLATION_TAG]: binding.installationId,
-    ...(receipt ? { 'org-forge:import-key': receipt.key, 'org-forge:import-account': receipt.accountId } : {}) };
+  const tags = importStackTags(binding, receipt);
   if (Buffer.byteLength(templateBody) > 51_200) throw new Error('import template capacity limit exceeded');
   if (!live) {
     await createImportStack(cfn, { stackName: name, accountId, region: binding.homeRegion, pendingStackId: pending, template, tags },
@@ -190,21 +194,34 @@ export function createImportAwsAdapter(input: AdapterInput): ImportReconcileDeps
     if (!stack) throw new Error('native shared OU stack disappeared');
     return { state: 'applied', placement: parseSharedImportOu(stack, b, rootId, ouName) };
   };
+  async function readReceiptState(key: string): Promise<{ receipt?: ImportReceipt; pendingStackId?: string }> {
+    const [legacy, shared] = await Promise.all([describeImportStack(cfn, importOuStackName(key)), describeImportStack(cfn, importSharedReceiptStackName(key))]);
+    if (legacy && shared) throw new Error('dual native import receipt records');
+    if (legacy?.StackStatus === 'REVIEW_IN_PROGRESS') throw new Error('legacy import creation is pending; resolve it before enrolling this key');
+    const summary = legacy ?? shared;
+    if (!summary) return {};
+    if (!summary.StackId || summary.RoleARN) throw new Error('unexpected native import receipt stack identity');
+    if (summary.StackStatus === 'REVIEW_IN_PROGRESS') return { pendingStackId: summary.StackId };
+    const stack = await nativeReader.readStack(summary.StackId);
+    if (!stack) throw new Error('native import receipt disappeared');
+    const receipt = parseReceipt(stack, !!legacy);
+    if (receipt.key !== key) throw new Error('native import receipt key differs from expected');
+    return { receipt };
+  }
+  async function provePendingReceipt(eligible: EligibleImport, pendingStackId?: string): Promise<void> {
+    if (!pendingStackId) return;
+    if (eligible.destination.kind !== 'reuse') throw new Error('pending shared import receipt has no matching destination; inspect it before retrying');
+    const receipt = registeredSharedReceipt(eligible, eligible.destination.placement);
+    try {
+      await verifyPendingImportCreate(cfn, { stackName: importSharedReceiptStackName(receipt.key), accountId: b.managementAccountId,
+        region: b.homeRegion, pendingStackId, template: renderSharedImportReceipt(receipt), tags: importStackTags(b, receipt) });
+    } catch (error) {
+      throw new Error('pending shared import receipt could not be verified; inspect it before retrying', { cause: error });
+    }
+  }
   const placement: ImportPlacementDeps = {
     ...organizations, readSharedOu,
-    async readReceipt(key) {
-      const [legacy, shared] = await Promise.all([describeImportStack(cfn, importOuStackName(key)), describeImportStack(cfn, importSharedReceiptStackName(key))]);
-      if (legacy && shared) throw new Error('dual native import receipt records');
-      if (legacy?.StackStatus === 'REVIEW_IN_PROGRESS') throw new Error('legacy import creation is pending; resolve it before enrolling this key');
-      const summary = legacy ?? shared;
-      if (!summary || summary.StackStatus === 'REVIEW_IN_PROGRESS') return undefined;
-      if (!summary.StackId || summary.RoleARN) throw new Error('unexpected native import receipt stack identity');
-      const stack = await nativeReader.readStack(summary.StackId);
-      if (!stack) throw new Error('native import receipt disappeared');
-      const receipt = parseReceipt(stack, !!legacy);
-      if (receipt.key !== key) throw new Error('native import receipt key differs from expected');
-      return receipt;
-    },
+    async readReceipt(key) { return (await readReceiptState(key)).receipt; },
     async createSharedOu(root, ouName) {
       const existing = await readSharedOu(root, ouName);
       const siblings = await organizations.listChildOus(rootId);
@@ -238,7 +255,7 @@ export function createImportAwsAdapter(input: AdapterInput): ImportReconcileDeps
     async moveAccount(AccountId, SourceParentId, DestinationParentId) { await orgs.send(new MoveAccountCommand({ AccountId, SourceParentId, DestinationParentId })); },
   };
   const qualify = async (declaration: EligibleImport['declaration']) => {
-    const exact = await placement.readReceipt(declaration.key);
+    const { receipt: exact, pendingStackId } = await readReceiptState(declaration.key);
     const receipts: ImportReceipt[] = [];
     let token: string | undefined;
     const tokens = new Set<string>();
@@ -260,7 +277,9 @@ export function createImportAwsAdapter(input: AdapterInput): ImportReconcileDeps
       if (token) tokens.add(token);
     } while (token);
     if (!isDeepStrictEqual(receipts.filter((r) => r.key === declaration.key), exact ? [exact] : [])) throw new Error('import inventory differs from exact receipt lookup');
-    return qualifyImport(placement, { declaration, binding: b, rootId, receipts, reservedIds, protectedOuIds });
+    const eligible = await qualifyImport(placement, { declaration, binding: b, rootId, receipts, reservedIds, protectedOuIds });
+    await provePendingReceipt(eligible, pendingStackId);
+    return eligible;
   };
   const revalidate = async (eligible: EligibleImport, receipt: ImportReceipt) => {
     const current = await placement.readReceipt(receipt.key);
@@ -276,7 +295,10 @@ export function createImportAwsAdapter(input: AdapterInput): ImportReconcileDeps
   return {
     qualify,
     setup: input.setup,
-    place: (eligible) => ensureImportPlacement(placement, eligible),
+    async place(eligible) {
+      await provePendingReceipt(eligible, (await readReceiptState(eligible.declaration.key)).pendingStackId);
+      return ensureImportPlacement(placement, eligible);
+    },
     async instance(eligible, receipt, stackSetId) {
       const journal = checkpoints(receipt);
       const proof = await ensureImportInstance({

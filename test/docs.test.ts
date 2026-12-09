@@ -140,6 +140,7 @@ test('standalone import access is discoverable and profiles precede concrete tas
   for (const phrase of ['`ouName` is required', 'share a root-level OU', 'Existing imports stay in their recorded OUs', 'does not deploy to other accounts in that OU']) {
     expect(imported).toContain(phrase);
   }
+  expect(imported).toMatch(/Freeze organization topology changes[\s\S]+If the account or OU was moved during an interruption, stop for review before retrying/);
   const setup = imported.indexOf('## Set up imported account profiles');
   const usage = imported.indexOf('## Use the profiles');
   expect(setup).toBeGreaterThan(0);

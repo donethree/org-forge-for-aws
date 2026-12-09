@@ -55,6 +55,10 @@ function checkParent(parent: string, rootId: string, ouId: string | undefined, a
 
 function placementOf({ rootId, ouId, ouName, owner }: SharedPlacement): SharedPlacement { return { rootId, ouId, ouName, owner }; }
 
+export function registeredSharedReceipt({ declaration: { key, accountId }, binding }: ImportEligibilityInput, placement: SharedPlacement) {
+  return { version: 2, kind: 'imported', installationId: binding.installationId, key, accountId, ...placement, phase: 'registered' } as const;
+}
+
 async function resolveShared(deps: ImportEligibilityDeps, input: ImportEligibilityInput): Promise<Exclude<Destination, { kind: 'recorded' }>> {
   const { rootId, declaration: { ouName }, protectedOuIds, receipts } = input;
   const siblings = await deps.listChildOus(rootId);
@@ -124,8 +128,7 @@ export async function ensureImportPlacement(deps: ImportPlacementDeps, expected:
     const parent = await deps.readParent(accountId);
     checkParent(parent, rootId, current.kind === 'reuse' ? current.placement.ouId : undefined, true);
     const placement = current.kind === 'reuse' ? current.placement : await deps.createSharedOu(rootId, current.ouName);
-    const registered = { version: 2, kind: 'imported', installationId: expected.binding.installationId, key, accountId,
-      ...placement, phase: 'registered' } as const;
+    const registered = registeredSharedReceipt(expected, placement);
     await proveRecorded(deps, expected, registered);
     r = await deps.persistReceipt(rootId, registered);
     if (!isDeepStrictEqual(registered, r)) throw new Error('initial shared import receipt did not verify');

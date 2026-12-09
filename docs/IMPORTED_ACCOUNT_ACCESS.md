@@ -96,6 +96,9 @@ StackSet instance, and existing local profiles. Trusted access remains enabled.
 Re-add the same key, ID, and OU name to resume. Use a separately reviewed offboarding
 procedure if access must be revoked or policy placement changed.
 
+Freeze organization topology changes during enrollment and through any retries.
+If the account or OU was moved during an interruption, stop for review before retrying.
+A retry can finish initial placement from the root before placement is recorded.
 For an interrupted enrollment, inspect the per-account native receipt, recorded
 StackSet operation and exact account/Region result, then retry the reviewed
 revision. Do not broaden the StackSet target or substitute the standard member
