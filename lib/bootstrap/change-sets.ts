@@ -29,7 +29,8 @@ export async function waitForCloudFormation(client: CloudFormationClient, state:
 /** The waitFor adapter must await the SDK change-set waiter and expose its StatusReason on failure. */
 export async function createReadyChangeSet(
   cfn: CfnClient,
-  input: { stackName: string; changeSetType: 'CREATE' | 'UPDATE'; templateBody: string; tags?: Record<string, string>; guard?: ChangeGuard },
+  input: { stackName: string; changeSetType: 'CREATE' | 'UPDATE'; templateBody: string; tags?: Record<string, string>; guard?: ChangeGuard;
+    beforeExecute?: () => Promise<void> },
 ): Promise<'created' | 'no-changes'> {
   const params = { StackName: input.stackName, ChangeSetName: `org-forge-${randomUUID()}` };
   if (input.guard && (input.changeSetType !== 'UPDATE' || !cfn.describeChangeSet || !/^arn:aws:cloudformation:[^:]+:\d{12}:stack\//.test(input.stackName))) {
@@ -71,9 +72,11 @@ export async function createReadyChangeSet(
       if (NextToken) seen.add(NextToken);
     } while (NextToken);
     input.guard(all);
+    await input.beforeExecute?.();
     await cfn.executeChangeSet(pinned);
     return 'created';
   }
+  await input.beforeExecute?.();
   await cfn.executeChangeSet(params);
   return 'created';
 }

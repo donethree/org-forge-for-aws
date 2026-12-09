@@ -15,12 +15,13 @@ function betaProdConfig(overrides: Record<string, unknown> = {}) {
     },
     identity: structuredClone(example.identity),
     dns: { parentDomains: ['example.com'] },
-    security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', extraScps: [] },
+    security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', scps: [] },
     billing: { alertEmails: ['aws-billing@example.com'] },
     projects: [
       {
         key: 'payments',
         templateVersion: '1.0',
+        scps: [],
         repository: 'payments',
         environments: {
           beta: { accountName: 'payments-beta', enabled: true, email: 'aws+payments-beta@example.com' },
@@ -131,7 +132,7 @@ test('invalid foundation accountName fails via derived email', () => {
 test('separator-heavy project keys are rejected rather than normalized into another identity', () => {
   const cfg = betaProdConfig() as any;
   const proj = (key: string, email: string, accountName: string) => ({
-    key, templateVersion: '1.0',
+    key, templateVersion: '1.0', scps: [],
     repository: false as const,
     environments: { beta: { accountName, enabled: true, email } },
   });
@@ -209,12 +210,12 @@ test('thresholds default and validate', () => {
   expect(() => validateOrganizationConfig(zero)).toThrow();
 });
 
-test('unknown extraScps entry fails', () => {
+test('unknown scps entry fails', () => {
   const cfg = betaProdConfig() as any;
-  cfg.security.extraScps = ['deny-gpu'];
-  expect(() => validateOrganizationConfig(cfg)).toThrow(/deny-gpu-instances|extraScps/i);
+  cfg.security.scps = ['deny-gpu'];
+  expect(() => validateOrganizationConfig(cfg)).toThrow(/scps/i);
 });
 
 test('gpu example off by default', () => {
-  expect(validateOrganizationConfig(example).security.extraScps).toEqual([]);
+  expect(validateOrganizationConfig(example).security.scps).toEqual([]);
 });

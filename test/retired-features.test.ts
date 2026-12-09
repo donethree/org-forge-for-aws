@@ -41,8 +41,8 @@ test('delivery defaults follow repositories, not platform-owned application stag
 
 test('application repositories precede account readiness without generating pipelines or cross-account grants', () => {
   const { config, context } = nativeContext();
-  config.projects.push({ key: 'analytics', templateVersion: '1.0', repository: 'analytics', environments: {}, delivery: { enabled: true, branch: 'main' } },
-    { key: 'accounts-only', templateVersion: '0.1', repository: false, environments: {}, delivery: { enabled: false, branch: 'main' } });
+  config.projects.push({ key: 'analytics', templateVersion: '1.0', repository: 'analytics', environments: {}, scps: [], delivery: { enabled: true, branch: 'main' } },
+    { key: 'accounts-only', templateVersion: '0.1', repository: false, environments: {}, scps: [], delivery: { enabled: false, branch: 'main' } });
   const targets = desiredMemberTargets({ config, generated: context.generated });
   expect(targets.filter((t) => t.purpose === 'pipeline').map((t) => t.stackName)).toEqual(['OrganizationPipelineStack']);
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });

@@ -86,9 +86,9 @@ Profiles default to the IAM Identity Center Region, which is also the repository
 Region in the supported layout. To use a different client Region for an
 environment, specify `--env-account "beta=$BETA_ACCOUNT_ID@us-east-1"`.
 Account-only projects (`repository: false`) have no Git or merge profile.
-Full-admin grants cover only the assigned account, subject
-to organization guardrails. The operator verifies those controls before enabling
-live grants. Access setup does not recheck isolation or require a project pipeline.
+Full-admin grants cover only the assigned account, subject to organization
+guardrails. Access setup verifies the account and role, not effective isolation,
+and does not require a project pipeline.
 
 ### Project diagnostics profiles (read-only)
 

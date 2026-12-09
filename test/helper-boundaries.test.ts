@@ -21,6 +21,7 @@ function runtimeImports(path: string): string[] {
 const sharedContracts = new Set([
   '../../lib/imports/contracts.js', '../../lib/imports/inventory.js', '../../lib/imports/shared-placement.js',
   '../../lib/project-access/model.cjs', '../../lib/config/supported-regions.js',
+  '../../lib/policies/catalog/contracts.js',
 ]);
 test('local helper runtime is independent of deployment libraries and CDK', () => {
   const violations = ['bin/profiles.ts', 'bin/pipeline.ts', ...files('bin/support')].flatMap((path) => runtimeImports(path)

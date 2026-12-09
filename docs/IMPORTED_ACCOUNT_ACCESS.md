@@ -104,18 +104,4 @@ StackSet operation and exact account/Region result, then retry the reviewed
 revision. Do not broaden the StackSet target or substitute the standard member
 role. A pre-existing reserved role, unowned assignment, foreign OU, or failed
 rollback requires an operator to resolve ownership; never delete an existing
-resource just to make the import run. Use one non-production invited account to
-verify roles, both CLI paths, and a repeat run before approving production imports.
-
-## Verify before importing production accounts
-
-- Roll out with `importedAccounts: []` first. Verify existing accounts, access and
-  pipeline behavior are unchanged, and fresh bootstrap did not enable trusted access.
-- Approve a revision that declares one invited non-production account. Compare the
-  actual OU, account, Region, StackSet operation and role with the declared target.
-  Verify the baseline and intended assignments; confirm no project resources appeared.
-- Run both profile setups with their intended users. Check the actual account and
-  role, and confirm that diagnostics cannot perform administrative writes.
-- Rerun the same revision. Verify that it reuses the same OU, instance, baseline,
-  and assignments. Remove the declaration in a later approved run to verify that
-  setup is refused but existing resources and access are retained.
+resource just to make the import run.

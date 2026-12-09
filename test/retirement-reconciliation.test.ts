@@ -22,7 +22,7 @@ function fixture() {
   f.live().manifest.targets!.push(other); f.live().manifest.targetStates![other.key] = { state: 'owned' };
   const config = validateOrganizationConfig({ ...f.config, projects: [
     { ...f.config.projects[0], environments: { beta: { ...f.config.projects[0].environments.beta!, enabled: false } } },
-    { key: 'ledger', templateVersion: '1.0', repository: false, environments: { beta: { enabled: true, accountName: 'ledger-beta', email: 'ledger@example.com' } } },
+    { key: 'ledger', templateVersion: '1.0', repository: false, scps: [], environments: { beta: { enabled: true, accountName: 'ledger-beta', email: 'ledger@example.com' } } },
   ] });
   f.root().template.Metadata!.OrgForgeInventory = structuredClone(f.live().manifest);
   let inaccessible = false; const reads: string[] = []; const deployed: string[] = [];

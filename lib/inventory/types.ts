@@ -52,9 +52,18 @@ export interface InventoryManifest {
   /** Durable target/transition records, updated through the real root OU revision. */
   targets?: DeploymentTarget[];
   targetStates?: Record<string, { state: 'pending' | 'owned' | 'deleting'; template?: CfnTemplate; previousFingerprint?: string }>;
+  /** Optional policy transactions share stack registration, but use separate proof and promotion. */
+  scpStates?: Record<string, ScpStackRecord>;
   /** Management-owned closure intent/result; target history is never forgotten. */
   retirements?: Record<string, { accountKey: string; state: 'pending' | 'closure-requested' | 'closed';
     targets: Record<string, { stackId: string; templateFingerprint: string }> }>;
+}
+export interface ScpStackRecord {
+  targetId: string;
+  stackId: string | null;
+  appliedFingerprint: string | null;
+  policyIds: Record<string, string>;
+  pending?: { previousFingerprint: string | null };
 }
 export interface OwnedStackSnapshot {
   stackName: string;
@@ -130,6 +139,10 @@ const manifestSchema = z.object({
   targets: z.array(deploymentTargetSchema).optional(),
   targetStates: z.record(z.string(), z.object({ state: z.enum(['pending', 'owned', 'deleting']), template: templateSchema.optional(),
     previousFingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict()).optional(),
+  scpStates: z.record(nonempty, z.strictObject({ targetId: z.string().regex(/^(?:r-[a-z0-9]{4,32}|ou-[a-z0-9]{4,32}-[a-z0-9]{8,32})$/),
+    stackId: nonempty.nullable(), appliedFingerprint: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+    policyIds: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/), z.string().regex(/^p-[a-zA-Z0-9_]{1,128}$/)),
+    pending: z.strictObject({ previousFingerprint: z.string().regex(/^[a-f0-9]{64}$/).nullable() }).optional() })).optional(),
   retirements: z.record(accountId, z.object({ accountKey: nonempty, state: z.enum(['pending', 'closure-requested', 'closed']),
     targets: z.record(nonempty, z.object({ stackId: nonempty, templateFingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict()),
   }).strict()).optional(),
@@ -140,6 +153,24 @@ const manifestSchema = z.object({
   const bindings = new Set<string>();
   const emails = new Set<string>();
   const targetKeys = new Set<string>();
+  const policyIds = new Set<string>();
+  for (const [name, record] of Object.entries(manifest.scpStates ?? {})) {
+    const registration = manifest.stacks[name];
+    if (!/^(?:OrgForgeScpCatalog-[a-f0-9]{64}|OrgForgePoliciesStack)$/.test(name) || !registration || registration.accountKeys.length ||
+        (record.pending ? !registration.template || registration.state !== (record.stackId ? 'owned' : 'pending') ||
+          record.pending.previousFingerprint !== record.appliedFingerprint : !record.stackId || registration.state !== 'owned') ||
+        (record.appliedFingerprint === null) !== (record.stackId === null)) {
+      issue(`invalid SCP native stack checkpoint: ${name}`);
+    }
+    if (record.stackId && !record.stackId.startsWith(`arn:aws:cloudformation:${manifest.installation.homeRegion}:${manifest.installation.managementAccountId}:stack/${name}/`)) {
+      issue(`foreign SCP stack identity: ${name}`);
+    }
+    if ((!record.stackId && Object.keys(record.policyIds).length) || (!record.pending && !Object.keys(record.policyIds).length)) issue(`incomplete SCP physical identities: ${name}`);
+    for (const id of Object.values(record.policyIds)) {
+      if (policyIds.has(id)) issue(`duplicate SCP physical identity: ${id}`);
+      policyIds.add(id);
+    }
+  }
   const knownAccounts = new Set([manifest.installation.managementAccountId, ...Object.values(manifest.accounts).flatMap((a) => a.accountId ? [a.accountId] : [])]);
   for (const target of manifest.targets ?? []) {
     if (targetKeys.has(target.key)) issue(`duplicate deployment target: ${target.key}`);

@@ -168,11 +168,7 @@ use the member administration path; diagnostics assignments for every account
 use the management-owned set and management execution path. No additional keys,
 pipeline credentials or delegated permission-set copies are created.
 
-Local policy-evaluation fixtures cover representative allowed and denied cases,
-not the complete AWS authorization engine. Provisioned stack structure alone does
-not prove effective permissions: after rollout, verify a diagnostics-only user's
-intended metadata/log reads. Do not attempt writes or destructive calls to test
-denials; use an administrator-reviewed authorization analysis instead.
+Provisioned stack structure alone does not establish effective permissions.
 
 ## AWS authorization references
 

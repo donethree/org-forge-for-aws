@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { importedAccountsSchema } from '../../lib/imports/contracts.js';
 import { aliasPattern } from '../../lib/project-access/model.cjs';
+import { checkScpGuardrails, scpListSchema, scpSecuritySchema } from '../../lib/policies/catalog/contracts.js';
 import type { AccountIdentity, ActiveAccount, CfnTemplate, InventoryManifest, InventorySnapshot } from '../../lib/inventory/types.js';
 
 // Helper-side wire formats only. No bootstrap, CDK or deployment implementation
@@ -20,12 +21,13 @@ const helperConfig = z.object({
   accountEmail: z.object({ domain: z.string().min(1).transform((s) => s.toLowerCase().replace(/\.$/, '')), localPartPrefix: z.string().min(1) }),
   foundation: z.object({ orgInfra: z.object({ accountName: z.string().min(1) }), source: z.object({ accountName: z.string().min(1) }), dns: z.object({ accountName: z.string().min(1), enabled: z.boolean() }) }),
   identity: z.object({ enabled: z.boolean(), permissions: z.object({ diagnostics: z.object({ enabled: z.boolean() }).default({ enabled: false }) }).default({ diagnostics: { enabled: false } }) }).passthrough(),
-  projects: z.array(z.object({ key: slug, accessAlias: z.string().regex(aliasPattern).optional(), repository: z.union([z.string().min(1), z.literal(false)]), environments: z.object({ beta: env.optional(), prod: env.optional(), sandbox: z.array(env.extend({ name: slug })).optional() }),
+  security: scpSecuritySchema,
+  projects: z.array(z.object({ key: slug, accessAlias: z.string().regex(aliasPattern).optional(), repository: z.union([z.string().min(1), z.literal(false)]), scps: scpListSchema('project'), environments: z.object({ beta: env.optional(), prod: env.optional(), sandbox: z.array(env.extend({ name: slug })).optional() }),
     delivery: z.object({ enabled: z.boolean(), branch: z.string().default('main') }).optional(),
     pipelineDiagnostics: z.object({ pipelines: z.array(z.object({ name: z.string().regex(/^[A-Za-z0-9.@_-]{1,100}$/), stackName: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,127}$/), region: region.optional(), account: z.union([z.literal('source'), z.object({ environment: slug })]).optional() })) }).optional(),
   }).transform((p) => ({ ...p, delivery: p.delivery ?? { enabled: p.repository !== false, branch: 'main' } }))),
   importedAccounts: importedAccountsSchema.optional(),
-}).passthrough();
+}).passthrough().superRefine(checkScpGuardrails);
 export type HelperConfig = z.infer<typeof helperConfig>;
 export type HelperInventory = InventorySnapshot & { notices?: string[] };
 export function parseHelperConfig(input: unknown): HelperConfig {

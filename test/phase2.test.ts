@@ -24,6 +24,16 @@ test('missing native or lifecycle wiring refuses before any deployment rather th
   expect(f.writes).toEqual([]);
 });
 
+test('optional SCP failure or missing wiring blocks topology, ordinary policy deployment and access publication', async () => {
+  const f = nativePhase2Fixture();
+  f.config.projects[0].scps = ['identity.deny-iam-user-create'];
+  const input = { config: f.config, extraManagementStacks: f.extraManagementStacks };
+  await expect(runPhase2(f.deps, input)).rejects.toThrow(/SCP.*wiring/);
+  await expect(runPhase2({ ...f.deps, async prepareScps() { throw new Error('SCP attachment drift'); },
+    async publishVerifiedContext() { f.writes.push('publish'); } }, input)).rejects.toThrow(/attachment drift/);
+  expect(f.writes).toEqual([]);
+});
+
 test('preflight failure and immutable identity changes refuse before native mutations', async () => {
   const f = nativePhase2Fixture();
   await expect(runPhase2({ ...f.deps, async preflight() { return { ok: false, failures: ['blocked'], warnings: [] }; } },

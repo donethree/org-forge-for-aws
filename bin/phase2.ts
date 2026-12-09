@@ -1,9 +1,10 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { App } from 'aws-cdk-lib';
-import { CloudFormationClient, CreateChangeSetCommand, DescribeStacksCommand, ExecuteChangeSetCommand } from '@aws-sdk/client-cloudformation';
+import { CloudFormationClient, CreateChangeSetCommand, DescribeChangeSetCommand, DescribeStacksCommand, ExecuteChangeSetCommand } from '@aws-sdk/client-cloudformation';
 import { CodePipelineClient } from '@aws-sdk/client-codepipeline';
 import { EventBridgeClient } from '@aws-sdk/client-eventbridge';
 import { CodeBuildClient } from '@aws-sdk/client-codebuild';
@@ -30,9 +31,12 @@ import { verifyDeployment } from '../lib/pipeline/readiness.js';
 import { createReadinessAdapter } from '../lib/pipeline/readiness-adapter.js';
 import { listPolicyTargets } from '../lib/access/deploy-access.js';
 import { deploymentRoleArn } from '../lib/pipeline/deploy-auth.js';
-import { resolveScpBaseline, listOrganizationPolicies } from '../lib/policies/scp-baseline.js';
+import { OUR_BASELINE_POLICY_NAME, resolveScpBaseline, listOrganizationPolicies } from '../lib/policies/scp-baseline.js';
 import { OrgForgePoliciesStack } from '../lib/management/org-forge-policies-stack.js';
-import { tieredScpWarning } from '../lib/policies/scp-content.js';
+import { guardScpChanges, hasOptionalScps, hasReservedScpName, reconcileScps } from '../lib/policies/apply.js';
+import { readScpEvidence } from '../lib/policies/evidence.js';
+import { createScpOrgReaders } from '../lib/policies/organizations-reader.js';
+import { createScpStack, verifyScpCreateReview } from '../lib/policies/native-scp-create.js';
 import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
 import { runPhase2 } from '../lib/pipeline/phase2.js';
 import { formatGeneratedConfig } from '../lib/config/generate.js';
@@ -42,17 +46,14 @@ import { collectPages } from '../lib/project-access/handler.cjs';
 import { readProjectAccessOwners, type ListAccessGroups } from '../lib/project-access/ownership-reader.js';
 import { prepareProjectAccessHandoff } from '../lib/project-access/reconcile-handoff.js';
 
-const args = process.argv.slice(2);
-const profileIndex = args.indexOf('--profile');
-const profile = profileIndex >= 0 ? args[profileIndex + 1] : undefined;
-
-async function main() {
+export async function runPhase2Command(env: NodeJS.ProcessEnv, options: { profile?: string; approvedReconcile?: boolean } = {}) {
+  const { profile, approvedReconcile = false } = options;
   const { default: input } = await import('../config/organization.config.js');
   const { default: generated } = await import('../config/organization.generated.js');
   const config = validateOrganizationConfig(input); const region = config.homeRegion;
-  const publishVerifiedContext = config.identity.enabled ? prepareProjectAccessHandoff(process.env) : undefined;
+  const publishVerifiedContext = config.identity.enabled ? prepareProjectAccessHandoff(env) : undefined;
   const chain: CredentialChain = normalizeCredentialChain({ base: profile ? { kind: 'profile', profile } : { kind: 'container' }, roles: [
-    { roleArn: deploymentRoleArn(process.env.ORG_FORGE_MANAGEMENT_ACCOUNT_ID || generated.managementAccountId), region, sessionName: 'org-forge-management' },
+    { roleArn: deploymentRoleArn(env.ORG_FORGE_MANAGEMENT_ACCOUNT_ID || generated.managementAccountId), region, sessionName: 'org-forge-management' },
   ] });
   const credentials = createCredentialProvider(chain);
   const sts = new STSClient({ credentials, region }); const orgs = new OrganizationsClient({ credentials, region });
@@ -62,8 +63,9 @@ async function main() {
     return { items: page.Instances ?? [], next: page.NextToken };
   });
   let lastInventory: InventorySnapshot;
+  const inventoryReader = createInventoryReader(cfn, async (intent, stackId) => { await verifyScpCreateReview(cfn, intent, stackId); });
   const loadNative = async () => {
-    const result = await loadLiveInventory({ cfn, orgs, sts, organizationName: config.organizationName, homeRegion: region, mode: 'steady' });
+    const result = await loadLiveInventory({ cfn, orgs, sts, organizationName: config.organizationName, homeRegion: region, mode: 'steady', inventoryReader });
     if (!result) throw new Error('native inventory missing: run bootstrap first');
     lastInventory = result; return result;
   };
@@ -76,6 +78,7 @@ async function main() {
     async describeStacks(params: { StackName: string }) { return { Stacks: (await cfn.send(new DescribeStacksCommand(params))).Stacks }; },
     async createChangeSet(params: Record<string, unknown>) { return cfn.send(new CreateChangeSetCommand(params as never)); },
     async executeChangeSet(params: Record<string, unknown>) { return cfn.send(new ExecuteChangeSetCommand(params as never)); },
+    async describeChangeSet(params: ConstructorParameters<typeof DescribeChangeSetCommand>[0]) { return cfn.send(new DescribeChangeSetCommand(params)); },
     async waitFor(state: string, params: Record<string, unknown>) { return waitForCloudFormation(cfn, state, params); },
   };
   const providers = new Map<string, AwsCredentialIdentityProvider>();
@@ -97,11 +100,11 @@ async function main() {
   });
   const readiness = createReadinessAdapter({ managementClient: cfn, assumeAccount });
   const listed = await listOrganizationPolicies(orgs); const { strategy, policyId: adoptedId } = resolveScpBaseline(listed, initial);
-  const warning = tieredScpWarning(strategy, config.security.scpGuardrails); if (warning) console.warn(`warning: ${warning}`);
+  const baselinePolicyId = strategy === 'adopt' ? adoptedId : listed.find((p) => p.Name === OUR_BASELINE_POLICY_NAME)?.Id;
   if (strategy === 'adopt' && !adoptedId) throw new Error('adopt strategy has no policy ID: inspect organization policies');
   const app = new App({ outdir: join(dir, 'management'), context: { '@aws-cdk/core:versionReporting': false } });
   const policies = new OrgForgePoliciesStack(app, 'OrgForgePoliciesStack', { rootId: previous.rootId, baselineStrategy: strategy,
-    baselinePolicyId: adoptedId, scpGuardrails: config.security.scpGuardrails, extraScps: config.security.extraScps });
+    baselinePolicyId: adoptedId });
   const billing = new OrgForgeBillingStack(app, 'OrgForgeBillingStack', { alertEmails: config.billing.alertEmails, thresholdsUsd: config.billing.monthlyThresholdsUsd });
   const assembly = app.synth();
   const final = await runPhase2({
@@ -115,15 +118,29 @@ async function main() {
       return scopes;
     },
     loadInventory: loadNative,
-    async persistInventory(next) {
-      const expected = templateFingerprint(lastInventory.stacks[ROOT_INVENTORY_STACK].template);
-      await persistManifest({ async read() {
-        const root = await createInventoryReader(cfn).readStack(ROOT_INVENTORY_STACK);
-        if (!root) throw new Error('root native inventory vanished: recovery required'); return root;
-      }, async deploy(template) { await deployTemplate(nativeCfn, { stackName: ROOT_INVENTORY_STACK, templateBody: JSON.stringify(template),
-        ownership: { installationId: initial.manifest.installation.installationId, accountId: initial.manifest.installation.managementAccountId,
-          region, expectedStackId: lastInventory.stacks[ROOT_INVENTORY_STACK].stackId } }); } }, expected, next);
+    async prepareScps(current, baseline, inventory) {
+      if (!hasOptionalScps(current, inventory) && !hasReservedScpName(listed)) return inventory;
+      return reconcileScps({ config: current, baseline, baselinePolicyId }, {
+        readEvidence: () => readScpEvidence(current, { ...createScpOrgReaders(orgs), readInventory: loadNative, readStack: inventoryReader.readStack }),
+        readRoot: () => inventoryReader.readStack(ROOT_INVENTORY_STACK),
+        persistInventory: persistNativeInventory,
+        async deploy(change, evidence, beforeExecute) {
+          const live = evidence.inventory.stacks[change.stackName];
+          const installation = evidence.inventory.manifest.installation;
+          const { installationId, managementAccountId, homeRegion } = installation;
+          if (change.stackId === null) {
+            await createScpStack(cfn, { name: change.stackName, template: change.template, installation }, beforeExecute, nativeCfn.waitFor);
+            return;
+          }
+          if (!live) throw new Error('missing native SCP UPDATE stack');
+          await deployTemplate(nativeCfn, { stackName: change.stackName, templateBody: JSON.stringify(change.template),
+            ownership: { installationId, accountId: managementAccountId, region: homeRegion, expectedStackId: change.stackId },
+            guardUpdate: guardScpChanges(live.template, change.template, live.physicalIds), beforeUpdate: beforeExecute });
+        },
+        report: (message) => console.log(message),
+      }, approvedReconcile);
     },
+    persistInventory: persistNativeInventory,
     async deployInventoryStack(stack) { await deployTemplate(nativeCfn, stack); },
     deployment,
     preflight: (current) => runPreflight(current, {
@@ -168,5 +185,19 @@ async function main() {
   }, { config, previous, extraManagementStacks: [policies, billing].map((s) => ({ stackName: s.stackName,
     templateBody: JSON.stringify(assembly.getStackArtifact(s.artifactId).template) })), adoptedPolicyId: strategy === 'adopt' ? adoptedId : undefined });
   console.log(`control-plane structure verified: ${Object.keys(final.accountIds.projects ?? {}).length} active projects; live acceptance unverified (see JSON unverified list)`);
+  async function persistNativeInventory(next: Parameters<typeof persistManifest>[2]) {
+    const expected = templateFingerprint(lastInventory.stacks[ROOT_INVENTORY_STACK].template);
+    await persistManifest({ async read() {
+      const root = await createInventoryReader(cfn).readStack(ROOT_INVENTORY_STACK);
+      if (!root) throw new Error('root native inventory vanished: recovery required'); return root;
+    }, async deploy(template) { await deployTemplate(nativeCfn, { stackName: ROOT_INVENTORY_STACK, templateBody: JSON.stringify(template),
+      ownership: { installationId: initial.manifest.installation.installationId, accountId: initial.manifest.installation.managementAccountId,
+        region, expectedStackId: lastInventory.stacks[ROOT_INVENTORY_STACK].stackId } }); } }, expected, next);
+  }
 }
-main().catch((error) => { console.error(toCredentialError(error, profile ?? 'ambient', 'phase-2').message); process.exitCode = 1; });
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const args = process.argv.slice(2);
+  const index = args.indexOf('--profile');
+  const profile = index >= 0 ? args[index + 1] : undefined;
+  runPhase2Command(process.env, { profile }).catch((error) => { console.error(toCredentialError(error, profile ?? 'ambient', 'phase-2').message); process.exitCode = 1; });
+}

@@ -59,6 +59,7 @@ const config = {
   accountEmail: { domain: 'YOUR_EMAIL_DOMAIN', localPartPrefix: 'aws' },
   foundation: { ...starter.foundation, dns: { accountName: 'dns', enabled: false } },
   dns: { parentDomains: [], createHostedZone: false },
+  security: { ...starter.security, scps: [] },
   billing: { alertEmails: ['YOUR_BILLING_EMAIL'] },
   projects: [],
 } satisfies OrganizationConfigInput;
@@ -70,6 +71,9 @@ This creates org-infra and source, but no DNS, beta, prod or sandbox accounts.
 Foundation emails become `aws+org-infra@YOUR_EMAIL_DOMAIN` and
 `aws+source@YOUR_EMAIL_DOMAIN`. Confirm those aliases reach your inbox before
 continuing. Use at most ten unique billing recipients.
+
+Keep `security.scps` and every project's `scps` explicit. `[]` enables no optional
+controls. For an existing config, see the [SCP migration and catalog](SCP_CATALOG.md).
 
 Keep the starter's supported Identity Center groups and permission sets. F[ORG]E
 creates these during installation; you will enroll people afterward. If you
@@ -85,6 +89,7 @@ until you need them. To include a first project, replace the empty array with:
 projects: [{
   key: 'app',
   templateVersion: '1.0',
+  scps: [],
   repository: 'app',
   delivery: { enabled: true, branch: 'main' },
   environments: {

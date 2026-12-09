@@ -175,7 +175,7 @@ test('public docs preserve budget, artifact encryption and shared-source authori
   const recovery = doc('docs/RECOVERY.md').replace(/\s+/g, ' ');
   expect(prerequisites).toMatch(/changing an existing budget's recipients.*replacement.*fail/i);
   const projectAccess = doc('docs/PROJECT_ACCOUNT_ACCESS.md').replace(/\s+/g, ' ');
-  expect(projectAccess).toMatch(/full.admin grants cover only the assigned account, subject to organization guardrails\. The operator verifies those controls before enabling live grants/i);
+  expect(projectAccess).toMatch(/full.admin grants cover only the assigned account, subject to organization guardrails/i);
   expect(architecture).toContain('AWS-managed `aws/s3`');
   expect(architecture).toContain('No customer-managed key or alias is provisioned');
   expect(recovery).toContain('old objects are not automatically re-encrypted');
@@ -187,6 +187,13 @@ test('public docs describe users and real limitations, not internal test status'
     const contents = doc(file);
     expect(contents, file).not.toMatch(/acceptance (?:is still|remains) pending|R0[1-9]|R11|intermediate branch|deployment sign-off|No fresh organization bootstrap/);
     expect(contents, file).not.toMatch(/QUICKSTART\.md|LIVE_TEST\.md|README\.md#(?:create-the-management-profile|source-access-profiles|[1-5]-)/);
+  }
+});
+
+test('public guides keep live feature acceptance and rollout testing private', () => {
+  const rolloutTesting = /live acceptance|canary[- ]test|verify before importing production accounts|start with a non-production project OU|after rollout, verify|before enabling live grants|verify feature-only and mixed-ref behavior/gi;
+  for (const file of [...publicDocs(), 'lib/project-access/policy-contract.md']) {
+    expect(doc(file).replace(/\s+/g, ' ').match(rolloutTesting) ?? [], file).toEqual([]);
   }
 });
 

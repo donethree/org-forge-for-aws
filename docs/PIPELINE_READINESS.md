@@ -5,6 +5,10 @@ with the resolved definition in its owning deployed CloudFormation template. It
 compares **contract v2**, not entire AWS response objects. The implementation is
 [`lib/pipeline/pipeline-wiring-contract.ts`](../lib/pipeline/pipeline-wiring-contract.ts).
 
+Optional [SCP selections](SCP_CATALOG.md) do not change this pipeline contract.
+`ApproveFoundation` still approves the source revision. SCP evidence and
+deployment checks run in the existing Reconcile build after approval.
+
 ## Protected fields
 
 | Object | Fields compared |
@@ -56,8 +60,7 @@ on either side, rather than treating them as extra metadata:
   `timeoutInMinutes`; `namespace` on any action other than the AWS CodeCommit source.
 
 Omitted fields and empty collections for collection-valued features are inactive.
-Nonempty values, null and malformed shapes fail. Adding support requires an
-explicit contract update and regression tests. Future unknown AWS attributes are
+Nonempty values, null and malformed shapes fail. Future unknown AWS attributes are
 ignored by design; this is not a comprehensive detector of every AWS feature.
 
 ## Failure and scope

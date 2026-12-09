@@ -103,7 +103,7 @@ test.each(['prod', 'sandbox'])('retry resumes a checkpointed %s account addition
 
 test('a new repo-only project is marked at native creation and stays eligible after an interrupted run', async () => {
   const f = nativePhase2Fixture();
-  f.config.projects.push({ key: 'manuals', templateVersion: '1.0', repository: 'manuals', delivery: { enabled: true, branch: 'main' }, environments: {} });
+  f.config.projects.push({ key: 'manuals', templateVersion: '1.0', repository: 'manuals', delivery: { enabled: true, branch: 'main' }, environments: {}, scps: [] });
   const name = projectStackName('manuals');
   const deploy = f.deps.deployInventoryStack;
   f.deps.deployInventoryStack = async (input) => {

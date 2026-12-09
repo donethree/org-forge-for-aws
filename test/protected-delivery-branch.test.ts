@@ -77,7 +77,7 @@ test('disabled identity does not resolve any identity projection while project r
   const f = deliveryFixture();
   expect(composeDelegatedAccess(new App(), { config: f.config, eligibleProjectKeys: new Set(), generated: new Proxy(f.context.generated, { get() { throw new Error('identity projection must not be read'); } }) })).toBeUndefined();
   f.config.identity.enabled = true;
-  f.config.projects.push({ key: 'analytics', templateVersion: '1.0', repository: 'analytics', delivery: { enabled: true, branch: 'main' }, environments: {
+  f.config.projects.push({ key: 'analytics', templateVersion: '1.0', repository: 'analytics', delivery: { enabled: true, branch: 'main' }, scps: [], environments: {
     beta: { enabled: true, accountName: 'analytics-beta', email: 'aws+analytics-beta@example.com' } } });
   f.context.generated.accountIds.projects!.analytics = { beta: '999999999999' };
   const assignments = () => {

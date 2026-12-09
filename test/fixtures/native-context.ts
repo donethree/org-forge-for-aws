@@ -8,7 +8,7 @@ import { inventorySnapshots } from './inventory.js';
 export function nativeContext(identity = false, repository: string | false = 'payments') {
   const config = validateOrganizationConfig({ ...example, identity: { ...example.identity, enabled: identity },
     foundation: { ...example.foundation, dns: { ...example.foundation.dns, enabled: false } },
-    projects: [{ key: 'payments', templateVersion: '0.1', repository, environments: { beta: { enabled: true, accountName: 'payments-beta',
+    projects: [{ key: 'payments', templateVersion: '0.1', repository, scps: [], environments: { beta: { enabled: true, accountName: 'payments-beta',
       email: 'AWS+payments-beta@Example.com', deployRegions: ['eu-west-1'] } } }] });
   const { manifest, snapshots } = inventorySnapshots();
   Object.assign(snapshots.OrgForgeBootstrapStack.outputs, { RootId: 'r-example', InfrastructureOuId: 'ou-infra', ApplicationsOuId: 'ou-apps' });

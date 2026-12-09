@@ -90,7 +90,7 @@ test('adding a new native project does not extend legacy developer account or Gi
   const legacy = resolveAccessAssignments({ config: installed, generated: live }).member.filter((a) => a.group === 'Developers');
   const oldPolicy = legacyDeveloperInlinePolicy({ config: installed, generated: live });
 
-  const expanded = validateOrganizationConfig({ ...installed, projects: [...installed.projects, { key: 'payments', templateVersion: '1.0', repository: 'payments',
+  const expanded = validateOrganizationConfig({ ...installed, projects: [...installed.projects, { key: 'payments', templateVersion: '1.0', repository: 'payments', scps: [],
     environments: { beta: { enabled: true, accountName: 'payments-beta', email: 'payments-beta@example.com' } } }] });
   live.accountIds.projects!.payments = { beta: '999999999999' };
   const input = { config: expanded, generated: live, eligibleProjectKeys: new Set(['payments']) };

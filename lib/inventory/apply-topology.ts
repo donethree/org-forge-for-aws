@@ -18,6 +18,7 @@ export async function applyInventoryTopology(deps: InventoryTopologyDeps): Promi
   // A process can die after native success but before promotion. Accept only
   // the exact recorded intent and verified physical bindings on recovery.
   const recovered = Object.entries(live.manifest.stacks).flatMap(([name, registration]) => {
+    if (live.manifest.scpStates?.[name]?.pending) return []; // Only the SCP reconciler verifies live attachments and promotes this intent.
     const actual = live.stacks[name];
     return registration.template && actual && templateFingerprint(actual.template) === templateFingerprint(registration.template) &&
       registration.accountKeys.every((key) => !!live.accounts[key]?.accountId) ? [actual] : [];

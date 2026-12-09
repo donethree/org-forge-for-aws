@@ -23,6 +23,7 @@ const requirements = {
   'budgets': ['budgets:ViewBudget', 'budgets:ModifyBudget', 'budgets:ListTagsForResource', 'budgets:TagResource', 'budgets:UntagResource'],
   'billing-view-read': ['billing:GetBillingViewData'],
   'preflight': ['organizations:DescribeOrganization', 'organizations:ListRoots', 'organizations:ListAccounts', 'organizations:DescribeAccount', 'organizations:ListDelegatedAdministrators'],
+  'scp-evidence-read': ['organizations:ListPoliciesForTarget'],
   'identity-discovery': ['sso:ListInstances'],
   'permission-set-list': ['sso:ListPermissionSets'],
   'identitystore-read': ['identitystore:DescribeGroup', 'identitystore:GetGroupId', 'identitystore:ListGroups'],
@@ -47,7 +48,7 @@ export function managementPermissionStatements(input: { partition: string; accou
     `arn:${partition}:iam::${accountId}:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_*`,
   ];
   return [
-    grant(['preflight', 'organization-topology'], ['*']),
+    grant(['preflight', 'organization-topology', 'scp-evidence-read'], ['*']),
     // Change-set APIs authorize against the stack ARN, not a changeSet ARN.
     grant(['inventory-read', 'inventory-write'], [`${stack}/OrgForge*/*`]),
     grant(['inventory-list'], ['*']),

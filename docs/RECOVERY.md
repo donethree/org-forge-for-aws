@@ -11,7 +11,7 @@ accounts, repository resources or IAM grants.
 
 Inspect native CloudFormation state, then re-run `pnpm org-forge:bootstrap -- --profile management` when ownership and status are healthy. CloudFormation is the durable ownership authority, including inactive resources; generated IDs/Git HEAD are not. The per-target pending/owned/deleting journal recovers completed native work, but missing owned stacks, conflicting fingerprints, unreadable resources and failed/nonterminal stacks require inspection rather than blind retry. There is no separate application-state backend to reset. Normal pipeline artifact S3/KMS use is unrelated to ownership state.
 
-Bootstrap needs a real Git checkout, configured commit author, Git and AWS CLI on PATH, and no unrelated staged files. It checks prerequisites before management mutation and checks staging again before committing only `config/organization.generated.ts`. Pipeline phase 2 never commits generated files. A feature-branch checkout seeds its current HEAD to remote `refs/heads/main`; a stale or missing local main is not used. Unexpected remote history or a changed HEAD/ref aborts without force-pushing. Resolve it explicitly before rerunning. Seeding uses a refreshing member-account credential-process chain and per-command AWS Git helpers, with unrelated ambient profile/role selectors disabled. No AWS seed push is part of local tests (tests use temporary local bare repositories).
+Bootstrap needs a real Git checkout, configured commit author, Git and AWS CLI on PATH, and no unrelated staged files. It checks prerequisites before management mutation and checks staging again before committing only `config/organization.generated.ts`. Pipeline phase 2 never commits generated files. A feature-branch checkout seeds its current HEAD to remote `refs/heads/main`; a stale or missing local main is not used. Unexpected remote history or a changed HEAD/ref aborts without force-pushing. Resolve it explicitly before rerunning. Seeding uses a refreshing member-account credential-process chain and per-command AWS Git helpers, with unrelated ambient profile/role selectors disabled.
 
 Subprocesses are bounded: Git commands have two-minute limits and other commands
 default to five minutes unless their caller sets a specific deployment limit.
@@ -71,6 +71,23 @@ actionable failure naming the root/type. Using separately authorized management
 access, inspect/enable that policy type, wait until the root reports ENABLED,
 then rerun preflight/bootstrap. Preflight never calls EnablePolicyType or
 implicitly changes the organization's policies.
+
+## Optional SCP drift or interrupted Reconcile
+
+Pause queued executions and other topology or policy writers. Using authorized
+management access, inspect the native stack events, the root inventory's pending
+intent, and the current Organizations policy bodies and attachments. `Reconcile`
+can resume from an unchanged pre-state, including a verified prepared CREATE
+change set, or promote an exact completed result;
+it stops on unknown, partial, rolled-back, or out-of-band state it cannot verify.
+
+If a denial locks out a member workflow, use the separately authorized management
+recovery path. Identify the specific optional policy ID and exact target first.
+Do not disable the SCP type, detach the baseline or `FullAWSAccess`, delete a
+managed stack, or assume a same-name policy or OU proves ownership. A manual
+emergency detach leaves native drift; Reconcile will not silently restore the
+deny. Correct and verify native template and live attachment state before
+resuming runs. See the [SCP catalog](SCP_CATALOG.md).
 
 ## Missing Identity Center delegation
 
@@ -217,13 +234,12 @@ Turning dns.createHostedZone off preserves the owned zone template/resources; it
 
 ## What structural verification tells you
 
-Local tests and read-only service checks answer different questions. A failed
-earlier phase never reports readiness success. The label `control-plane structure
-verified` reports configuration and wiring checks, not successful application
-delivery. Check actual source events, pipeline artifact access, project deployments
-and runtime ECR use in your environment. Application CDK owns its caller IAM,
-repositories and role creation. A repository policy or green local test suite
-alone does not prove that a caller can complete an operation.
+A failed earlier phase never reports readiness success. The label
+`control-plane structure verified` reports configuration and wiring checks. It
+does not establish that source events, artifact access, project deployments, or
+runtime ECR access work. Application CDK owns its caller IAM, repositories and
+role creation.
+
 ## Standalone import recovery
 
 For invited members, use the [import recovery procedure](IMPORTED_ACCOUNT_ACCESS.md#pause-management-or-recover-an-interrupted-import).

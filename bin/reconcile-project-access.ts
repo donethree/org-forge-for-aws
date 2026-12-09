@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { runPhase2Command } from './phase2.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { parsePipelineBinding } from '../lib/infrastructure/pipeline-binding.js';
 import { runProjectAccessFromHandoff } from '../lib/project-access/invocation.js';
@@ -15,14 +15,7 @@ async function main() {
   const functionVersionArn = process.env.ORG_FORGE_PROJECT_ACCESS_VERSION ?? '';
   await runApprovedReconcile(process.env, {
     async foundation(env) {
-      await new Promise<void>((resolve, reject) => {
-        const child = spawn(process.execPath, ['--import', 'tsx', 'bin/phase2.ts'], { env, stdio: 'inherit' });
-        child.once('error', reject);
-        child.once('close', (code, signal) => {
-          if (code === 0) resolve();
-          else reject(new Error(`phase2 did not succeed (${signal ?? code}); project access was not published`));
-        });
-      });
+      await runPhase2Command(env, { approvedReconcile: true });
     },
     async publish(handoffPath, revision) {
       await runProjectAccessFromHandoff({ config, handoffPath, revision, pipelineBinding, functionVersionArn }, {

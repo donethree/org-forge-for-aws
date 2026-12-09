@@ -16,7 +16,7 @@ export const S3_ENCRYPTION_SCP = {
   ],
 } as const;
 
-/** Example deny for GPU instance families (opt-in via security.extraScps). */
+/** Legacy GPU launch restriction, now selected through the SCP catalog. */
 export const GPU_INSTANCES_SCP = {
   Version: '2012-10-17',
   Statement: [
@@ -33,14 +33,3 @@ export const GPU_INSTANCES_SCP = {
     },
   ],
 } as const;
-
-/**
- * Adopt mode owns only the baseline policy: tiered S3/GPU denies are
- * skipped. Returns the warning text when skipping despite guardrails on.
- */
-export function tieredScpWarning(strategy: 'adopt' | 'create', scpGuardrails: boolean): string | null {
-  if (strategy === 'adopt' && scpGuardrails) {
-    return 'adopt strategy: tiered S3/GPU denies are skipped (baseline adopted as-is)';
-  }
-  return null;
-}

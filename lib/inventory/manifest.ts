@@ -114,6 +114,15 @@ export function manifestTemplate(root: CfnTemplate, manifest: InventoryManifest)
         throw new Error(`project creation provenance requires a pending intent: ${name}`);
       }
     }
+    for (const [name, prior] of Object.entries(old.scpStates ?? {})) {
+      const current = next.scpStates?.[name];
+      if (!current || prior.targetId !== current.targetId || prior.stackId !== null && prior.stackId !== current.stackId ||
+          Object.entries(prior.policyIds).some(([logicalId, id]) => current.policyIds[logicalId] !== id) ||
+          (!prior.pending && current.appliedFingerprint !== prior.appliedFingerprint) ||
+          (prior.pending && !current.pending && (!old.stacks[name].template || current.appliedFingerprint !== templateFingerprint(old.stacks[name].template)))) {
+        throw new Error(`cannot forget or change historical SCP identity: ${name}`);
+      }
+    }
     for (const [key, identity] of Object.entries(old.accounts)) {
       const current = next.accounts[key];
       if (!current || canonical({ ...identity, accountId: undefined }) !== canonical({ ...current, accountId: undefined }) ||

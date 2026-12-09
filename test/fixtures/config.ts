@@ -17,9 +17,9 @@ const config = {
     },
   },
   dns: { parentDomains: ['example.com'] },
-  security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', extraScps: [] },
+  security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', scps: [] },
   billing: { alertEmails: ['aws-billing@example.com'] },
-  projects: [{ key: 'example', templateVersion: '1.0', repository: 'example', environments: {
+  projects: [{ key: 'example', templateVersion: '1.0', repository: 'example', scps: [], environments: {
     beta: { accountName: 'example-beta', email: 'aws+example-beta@example.com', enabled: true },
     prod: { accountName: 'example-prod', email: 'aws+example-prod@example.com', enabled: true },
   } }],

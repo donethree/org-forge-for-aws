@@ -1,11 +1,21 @@
 import {
   ROOT_INVENTORY_STACK, parseInventoryManifest,
-  type InstallationIdentity, type InventorySnapshot, type OwnedStackSnapshot,
+  type CfnTemplate, type InstallationIdentity, type InventorySnapshot, type OwnedStackSnapshot,
 } from './types.js';
 
 export interface InventoryReader {
-  readStack(name: string): Promise<OwnedStackSnapshot | null>;
+  readStack(name: string, pendingScpCreate?: PendingScpCreate): Promise<OwnedStackSnapshot | null>;
   listOwnedStackNames(installationId: string): Promise<string[]>;
+}
+
+export interface PendingScpCreate { name: string; template: CfnTemplate; installation: InstallationIdentity }
+
+export function pendingScpCreate(manifest: InventorySnapshot['manifest'], name: string): PendingScpCreate | undefined {
+  const registration = manifest.stacks[name];
+  const receipt = manifest.scpStates?.[name];
+  if (receipt?.pending && receipt.stackId === null && registration?.state === 'pending' && registration.template) {
+    return { name, template: registration.template, installation: manifest.installation };
+  }
 }
 
 const goodStates = new Set(['CREATE_COMPLETE', 'UPDATE_COMPLETE', 'IMPORT_COMPLETE']);
@@ -42,7 +52,7 @@ export async function loadInventory(
   }
   const stacks: Record<string, OwnedStackSnapshot> = { [ROOT_INVENTORY_STACK]: root };
   for (const [name, registration] of Object.entries(manifest.stacks)) {
-    const stack = await reader.readStack(name);
+    const stack = await reader.readStack(name, pendingScpCreate(manifest, name));
     if (!stack) {
       if (registration.state === 'pending' || registration.state === 'deleting') continue;
       throw new Error(`missing owned inventory stack ${name}: recovery required`);

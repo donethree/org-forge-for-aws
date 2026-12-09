@@ -2,7 +2,7 @@ import {
   DescribeStacksCommand, GetTemplateCommand, ListStackResourcesCommand, ListStacksCommand,
   type CloudFormationClient,
 } from '@aws-sdk/client-cloudformation';
-import type { InventoryReader } from './read-inventory.js';
+import type { InventoryReader, PendingScpCreate } from './read-inventory.js';
 import type { CfnTemplate, OwnedStackSnapshot } from './types.js';
 
 async function describe(client: CloudFormationClient, name: string) {
@@ -20,12 +20,17 @@ function nextPage(token: string | undefined, seen: Set<string>): string | undefi
   return token;
 }
 
-export function createInventoryReader(client: CloudFormationClient): InventoryReader {
+export function createInventoryReader(client: CloudFormationClient,
+  verifyScpCreateReview?: (intent: PendingScpCreate, stackId: string) => Promise<void>): InventoryReader {
   return {
-    async readStack(name): Promise<OwnedStackSnapshot | null> {
+    async readStack(name, pendingScpCreate): Promise<OwnedStackSnapshot | null> {
       const stack = await describe(client, name);
       if (!stack) return null;
       if (!stack.StackId || !stack.StackName || !stack.StackStatus) throw new Error(`incomplete native stack identity: ${name}`);
+      if (stack.StackStatus === 'REVIEW_IN_PROGRESS' && pendingScpCreate?.name === name && stack.StackName === name && verifyScpCreateReview) {
+        await verifyScpCreateReview(pendingScpCreate, stack.StackId);
+        return null;
+      }
       const out = await client.send(new GetTemplateCommand({ StackName: stack.StackId, TemplateStage: 'Original' }));
       if (!out.TemplateBody) throw new Error(`missing native template: ${name}`);
       const template: CfnTemplate = JSON.parse(out.TemplateBody);

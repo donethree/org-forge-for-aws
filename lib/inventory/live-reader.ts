@@ -2,12 +2,13 @@ import { DescribeAccountCommand, DescribeOrganizationCommand, type Organizations
 import { GetCallerIdentityCommand, type STSClient } from '@aws-sdk/client-sts';
 import type { CloudFormationClient } from '@aws-sdk/client-cloudformation';
 import { createInventoryReader } from './cfn-adapter.js';
-import { loadInventory } from './read-inventory.js';
+import { loadInventory, type InventoryReader } from './read-inventory.js';
 import { installationIdentity, type InventorySnapshot } from './types.js';
 
 export async function loadLiveInventory(input: {
   cfn: CloudFormationClient; orgs: OrganizationsClient; sts: STSClient;
   organizationName: string; homeRegion: string; mode: 'bootstrap' | 'steady';
+  inventoryReader?: InventoryReader;
 }): Promise<InventorySnapshot | null> {
   const caller = await input.sts.send(new GetCallerIdentityCommand({}));
   const organization = await input.orgs.send(new DescribeOrganizationCommand({}));
@@ -17,7 +18,7 @@ export async function loadLiveInventory(input: {
   }
   const expected = installationIdentity({ managementAccountId: management, organizationId: organization.Organization?.Id ?? '',
     organizationName: input.organizationName, homeRegion: input.homeRegion });
-  const inventory = await loadInventory(createInventoryReader(input.cfn), expected, input.mode);
+  const inventory = await loadInventory(input.inventoryReader ?? createInventoryReader(input.cfn), expected, input.mode);
   if (!inventory) return null;
   const accountStates: Record<string, string> = {};
   for (const account of Object.values(inventory.accounts)) {

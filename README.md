@@ -89,6 +89,7 @@ and direct email delivery to `billing.alertEmails`.
 - [Git access](docs/GIT_ACCESS.md) — organization/project clone, push, pipeline access and approvals.
 - [Diagnostics access](docs/GETTING_STARTED.md#read-only-diagnostics) — enable the dedicated read-only group and SSO profiles.
 - [Architecture](docs/ARCHITECTURE.md) — account layout, ownership, trust and deployment design.
+- [Optional SCP catalog](docs/SCP_CATALOG.md) — choose built-in controls for the root or a project OU.
 - [Recovery](docs/RECOVERY.md) — interrupted runs, retained resources and account retirement.
 - [Pipeline readiness contract](docs/PIPELINE_READINESS.md) — what pipeline wiring checks verify.
 - [Local development and packaging](docs/GETTING_STARTED.md#local-development-and-packaging) — checks and template archives.

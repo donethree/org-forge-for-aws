@@ -9,7 +9,7 @@ function setup() {
   const { manifest, snapshots } = inventorySnapshots();
   const config = validateOrganizationConfig({ ...example, foundation: { ...example.foundation,
     dns: { ...example.foundation.dns, enabled: false } },
-    projects: [{ key: 'payments', templateVersion: '0.1', repository: 'payments',
+    projects: [{ key: 'payments', templateVersion: '0.1', repository: 'payments', scps: [],
       environments: { beta: { enabled: true, accountName: 'payments-beta', email: 'AWS+payments-beta@Example.com' } } }] });
   const inventory: InventorySnapshot = { manifest: parseInventoryManifest(manifest), stacks: snapshots,
     accounts: parseInventoryManifest(manifest).accounts,
@@ -98,7 +98,7 @@ test('preserves serialized dependency closure when both project accounts are rem
 
 test('never-enabled accounts create nothing and empty templates are not submitted', () => {
   const { config, inventory } = setup();
-  config.projects.push({ key: 'new', templateVersion: '1.0', repository: false, delivery: { enabled: false, branch: 'main' },
+  config.projects.push({ key: 'new', templateVersion: '1.0', repository: false, delivery: { enabled: false, branch: 'main' }, scps: [],
     environments: { beta: { accountName: 'new-beta', email: 'aws+new-beta@example.com', enabled: false } } });
   const result = reconcileTopology({ config, inventory, freshTemplates: { OrgForgeFoundationStack: { Resources: {} } } });
   expect(result.templates.OrgForgeFoundationStack).toBeUndefined();
@@ -107,7 +107,7 @@ test('never-enabled accounts create nothing and empty templates are not submitte
 
 test('new native account binding is recorded but not activated before physical discovery', () => {
   const { config, inventory } = setup();
-  config.projects.push({ key: 'new', templateVersion: '1.0', repository: false, delivery: { enabled: false, branch: 'main' },
+  config.projects.push({ key: 'new', templateVersion: '1.0', repository: false, delivery: { enabled: false, branch: 'main' }, scps: [],
     environments: { beta: { accountName: 'new-beta', email: 'aws+new-beta@example.com', enabled: true } } });
   const result = reconcileTopology({ config, inventory, freshTemplates: { OrgForgeProjectNewStack588af071acab: {
     Resources: { BetaAccount: { Type: 'AWS::Organizations::Account', Properties: { AccountName: 'new-beta', Email: 'aws+new-beta@example.com' }, DeletionPolicy: 'Retain' } },

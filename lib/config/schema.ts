@@ -4,6 +4,7 @@ import { organizationArtifactBucketName } from './names.js';
 import { DIAGNOSTICS_GROUP, DIAGNOSTICS_PERMISSION_SET } from '../access/diagnostics-model.js';
 import { importedAccountsSchema } from '../imports/contracts.js';
 import { aliasPattern } from '../project-access/model.cjs';
+import { checkScpGuardrails, scpListSchema, scpSecuritySchema } from '../policies/catalog/contracts.js';
 
 export function canonicalDomain(value: string): string {
   const domain = value.toLowerCase().replace(/\.$/, '');
@@ -57,6 +58,7 @@ export const ProjectConfig = z
     templateVersion: z.enum(['0.1', '1.0']),
     accessAlias: z.string().regex(aliasPattern).optional(),
     repository: z.union([repositorySchema, z.literal(false)]),
+    scps: scpListSchema('project'),
     environments: z
       .object({
         beta: envSchema.optional(),
@@ -129,14 +131,7 @@ export const OrganizationConfig = z
         createHostedZone: z.boolean().default(false),
       })
       .strict(),
-    security: z
-      .object({
-        scpGuardrails: z.boolean(),
-        requireReviewForSCPChanges: z.boolean(),
-        costProfile: z.enum(['minimal']),
-        extraScps: z.array(z.enum(['deny-gpu-instances', 'deny-unencrypted-s3-uploads'])).default([]),
-      })
-      .strict(),
+    security: scpSecuritySchema,
     billing: z
       .object({
         alertEmails: z.array(z.string().email()).min(1),
@@ -153,6 +148,7 @@ export const OrganizationConfig = z
   })
   .strict()
   .superRefine((cfg, ctx) => {
+    checkScpGuardrails(cfg, ctx);
     if (cfg.identity.permissions.diagnostics.enabled && !cfg.identity.enabled) ctx.addIssue({ code: 'custom', message: 'diagnostics requires identity.enabled' });
     if (!cfg.identity.permissions.diagnostics.enabled && cfg.projects.some((p) => p.pipelineDiagnostics?.pipelines.length)) {
       ctx.addIssue({ code: 'custom', message: 'project pipeline registrations require diagnostics enabled' });

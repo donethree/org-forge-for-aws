@@ -110,7 +110,7 @@ test('handoff preparation rejects partial settings, a shared directory, and reus
 test('a missing exact environment binding late in the batch prevents pin creation, invocation and export', async () => {
   const { handoffPath, env } = buildHandoff();
   const batch = validateOrganizationConfig({ ...config,
-    projects: [{ key: 'manuals', templateVersion: '1.0', repository: 'manuals', environments: {} }, ...config.projects] });
+    projects: [{ key: 'manuals', templateVersion: '1.0', repository: 'manuals', environments: {}, scps: [] }, ...config.projects] });
   const batchContext: LiveContext = structuredClone(context);
   const manuals = projectStackName('manuals');
   batchContext.inventory.manifest.stacks[manuals] = { state: 'owned', templateVersion: '1.0', accountKeys: [] };
@@ -139,7 +139,7 @@ test('an exact existing pin needs no write and successful invocation exports onl
   const { handoffPath, env } = buildHandoff();
   await prepareProjectAccessHandoff(env)!(context);
   const batch = validateOrganizationConfig({ ...config,
-    projects: [...config.projects, { key: 'historical', templateVersion: '0.1', repository: 'historical', environments: {} }] });
+    projects: [...config.projects, { key: 'historical', templateVersion: '0.1', repository: 'historical', environments: {}, scps: [] }] });
   const deps = depsForRun();
   await runProjectAccessFromHandoff({ ...input, config: batch, handoffPath }, deps);
   expect(deps.parameter.create).not.toHaveBeenCalled();

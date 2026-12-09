@@ -20,6 +20,9 @@ import type { DiagnosticsLogScope } from '../access/diagnostics-log-scope.js';
 import { projectStackName } from '../config/names.js';
 import { projectAccessAlias, verifyProjectEnrollment } from '../project-access/plan.js';
 import { verifyProjectAccessAliases, type ProjectAccessOwners } from '../project-access/model.cjs';
+import { hasOptionalScps } from '../policies/apply.js';
+import { legacyScpId, projectLegacyScps } from '../policies/native-policy-state.js';
+import { LEGACY_SCP_STACK } from '../policies/scp-names.js';
 export { defaultSynthStacks, type Phase2TopologyStack } from './phase2-templates.js';
 export { managementOwnedSets } from '../access/diagnostics-ownership.js';
 export { applyDeploymentManifest, type DeploymentApplyDeps } from './apply-deployment.js';
@@ -35,6 +38,8 @@ export interface Phase2Deps {
   persist(context: LiveContext): Promise<void>;
   /** Export only after final native readiness succeeds; never use this in synth checkpoints. */
   publishVerifiedContext?(context: LiveContext): Promise<void>;
+  /** Returns verified native policy state before any generic topology or deployment writes. */
+  prepareScps?(config: OrganizationConfig, baseline: CfnTemplate, inventory: InventorySnapshot): Promise<InventorySnapshot>;
   deployment: Omit<DeploymentApplyDeps, 'loadInventory' | 'persistInventory'>;
   verifyOrg(manifest: DeploymentManifest, context: LiveContext): Promise<ReadinessResult>;
   describePolicy?: (policyId: string) => Promise<unknown>;
@@ -126,6 +131,17 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   }));
   if (!extraTemplates.OrgForgeBillingStack || !extraTemplates.OrgForgePoliciesStack) throw new Error('native billing/policy template wiring is required');
   if (!Object.keys(extraTemplates.OrgForgeBillingStack.Resources).length || !input.adoptedPolicyId && !Object.keys(extraTemplates.OrgForgePoliciesStack.Resources).length) throw new Error('unexpected empty management template');
+  if (Object.values(extraTemplates[LEGACY_SCP_STACK].Resources).some(legacyScpId)) throw new Error('optional SCPs cannot enter the ordinary policy template');
+  if (hasOptionalScps(config, initial) && !deps.prepareScps) throw new Error('optional SCP reconciliation wiring is required');
+  const policyInventory = await deps.prepareScps?.(config, extraTemplates[LEGACY_SCP_STACK], initial) ?? initial;
+  const frozen = policyInventory.stacks[LEGACY_SCP_STACK];
+  extraTemplates[LEGACY_SCP_STACK] = projectLegacyScps(extraTemplates[LEGACY_SCP_STACK], undefined, frozen);
+  const hasFrozenScps = Object.values(frozen?.template.Resources ?? {}).some(legacyScpId);
+  if (hasFrozenScps) {
+    // Avoid even a generic stack update (including metadata differences) after
+    // the optional reconciler has pinned the native resources and baseline.
+    extraTemplates[LEGACY_SCP_STACK] = frozen.template;
+  }
   const inventory = await applyInventoryTopology({ loadInventory: deps.loadInventory, persistInventory: deps.persistInventory, deploy: deps.deployInventoryStack,
     readStack(stackName) {
       const { managementAccountId: accountId, homeRegion: region } = initial.manifest.installation;
@@ -133,6 +149,8 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
         accountId, region, stackName, action: 'deploy', purpose: 'inventory', updateOwner: 'foundation' });
     },
     synthesize(live) {
+      if (hasFrozenScps && (!live.stacks[LEGACY_SCP_STACK] || live.stacks[LEGACY_SCP_STACK].stackId !== frozen.stackId ||
+          templateFingerprint(live.stacks[LEGACY_SCP_STACK].template) !== templateFingerprint(frozen.template))) throw new Error('frozen native SCP template changed before topology');
       const fresh = Object.fromEntries(defaultSynthStacks(new App({ context: { '@aws-cdk/core:versionReporting': false } }), config, initialContext.generated.ouIds)
         .map((s) => { const template = JSON.parse(s.templateBody); template.Resources ??= {}; return [s.stackName, template]; }));
       const desired = reconcileTopology({ config, inventory: live, freshTemplates: fresh });

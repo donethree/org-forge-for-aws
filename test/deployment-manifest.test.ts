@@ -12,7 +12,7 @@ import { templateFingerprint } from '../lib/inventory/manifest.js';
 function fixture(options: { repository?: string | false; enabled?: boolean; identity?: boolean } = {}) {
   const config = validateOrganizationConfig({ ...example, identity: { ...example.identity, enabled: options.identity ?? false },
     foundation: { ...example.foundation, dns: { ...example.foundation.dns, enabled: false } },
-    projects: [{ key: 'payments', templateVersion: '1.0', repository: options.repository ?? 'payments', environments: { beta: { enabled: options.enabled ?? true,
+    projects: [{ key: 'payments', templateVersion: '1.0', repository: options.repository ?? 'payments', scps: [], environments: { beta: { enabled: options.enabled ?? true,
       accountName: 'payments-beta', email: 'AWS+payments-beta@Example.com', deployRegions: ['eu-west-1'] } } }] });
   const { manifest, snapshots } = inventorySnapshots();
   Object.assign(snapshots.OrgForgeBootstrapStack.outputs, { RootId: 'r-example', InfrastructureOuId: 'ou-infra', ApplicationsOuId: 'ou-apps' });

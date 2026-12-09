@@ -83,7 +83,7 @@ test.each(['aws_access_key_id = STATIC_FIXTURE\n  aws_secret_access_key = FIXTUR
 
 test('a pending project stack cannot block inspection of proven installed foundation identities', async () => {
   const f = clients(); const inventory = f.context.inventory;
-  f.config.projects.push({ key: 'ledger', templateVersion: '1.0', repository: false, delivery: { enabled: false, branch: 'main' },
+  f.config.projects.push({ key: 'ledger', templateVersion: '1.0', repository: false, delivery: { enabled: false, branch: 'main' }, scps: [],
     environments: { beta: { enabled: true, accountName: 'ledger-beta', email: 'ledger@example.com' } } });
   const template = { Resources: { LedgerAccount: { Type: 'AWS::Organizations::Account', Properties: { AccountName: 'ledger-beta', Email: 'ledger@example.com' } } } };
   inventory.manifest.stacks.OrgForgeProjectLedgerStack = { state: 'pending', accountKeys: ['project/ledger/beta'], template };

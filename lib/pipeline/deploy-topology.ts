@@ -7,6 +7,9 @@ export interface DeployTemplateInput {
   templateBody: string;
   tags?: Record<string, string>;
   ownership: DeploymentOwnership;
+  /** Optional in-place UPDATE safety proof; normal inventory deployments are unchanged. */
+  guardUpdate?: Parameters<typeof createReadyChangeSet>[1]['guard'];
+  beforeUpdate?: () => Promise<void>;
 }
 
 /** Generic create-or-update change-set deploy with no-op and recovery semantics. */
@@ -39,7 +42,8 @@ export async function deployTemplate(cfn: CfnClient, input: DeployTemplateInput)
     throw new Error(`stack ${stackName} is in ${status}: recovery: inspect CloudFormation events — bootstrap refuses to recreate resources blindly`);
   }
   const nativeId = existing.StackId!;
-  if (await createReadyChangeSet(cfn, { stackName: nativeId, changeSetType: 'UPDATE', templateBody, tags }) === 'no-changes') return outputsOf(existing);
+  if (await createReadyChangeSet(cfn, { stackName: nativeId, changeSetType: 'UPDATE', templateBody, tags, guard: input.guardUpdate,
+    beforeExecute: input.beforeUpdate }) === 'no-changes') return outputsOf(existing);
   await cfn.waitFor('StackUpdateComplete', { StackName: nativeId });
   const updated = await describeStackOrNull(cfn, nativeId);
   if (!updated) throw new Error(`stack ${stackName} vanished after update: recovery: inspect CloudFormation before retrying`);

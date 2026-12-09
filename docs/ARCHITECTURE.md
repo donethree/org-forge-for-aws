@@ -64,6 +64,12 @@ pipeline once; steady foundation reconciliation inspects/preserves its native
 template rather than competing with self-mutation as an update owner.
 No centralized images account, AMI journal or application ECR-sharing layer remains.
 
+Optional [SCP selections](SCP_CATALOG.md) are processed inside Reconcile after
+approval and before project access and imports. Exact root/OU and policy evidence
+is checked against native ownership. New bundles use one retained policy stack
+per selected scope; legacy root resources stay in `OrgForgePoliciesStack`. No
+preview action, extra approval, or change to baseline ownership is involved.
+
 After normal Reconcile readiness passes, the same build can publish access for
 newly enrolled projects. It derives the batch from the private final context for
 that commit, creates or verifies one installation binding in Parameter Store,
@@ -162,8 +168,7 @@ Account-local metadata uses the current principal account; platform logs use
 verified installed pipeline coordinates, not a blanket log prefix. Log ownership
 is required before mutation on first enablement as well as upgrades. Output
 projection distinguishes not-yet-created diagnostics from a lost owned output.
-Native provisioning/wiring checks do not prove effective SSO permissions; verify
-the intended read access using a diagnostics-only user after the execution succeeds.
+Native provisioning and wiring checks do not establish effective SSO permissions.
 
 Repository creation does not depend on an enabled/discovered account. A
 `repository:false` declaration is account-only. Org-forge must not adopt external
@@ -179,11 +184,9 @@ Bootstrap's final management trust is the native org-infra account principal plu
 exact OrgForgeDeployBuildRole PrincipalArn. Reruns preserve narrowed trust. Member
 platform access does not admit obsolete application build roles. Human access and
 machine trust are separate. Direct project setup uses the caller's SSO portal,
-not a management role chain. Before enabling full-admin project access, the
-operator verifies that the platform controls enforce isolation for the supported
-new-account layout. An attachment or template readback alone does not prove
-enforcement. Reconcile, the access writer, and the CLI do not repeat that review
-for individual accounts or grants.
+not a management role chain. Project admin grants are scoped to the assigned
+account and subject to organization guardrails. Reconcile, the access writer,
+and the CLI do not verify effective isolation for individual grants.
 
 Existing `AuthorBridge` paths are not a supported project access workflow.
 Ordinary Reconcile preserves them without creating or restoring trust. A separately
@@ -214,13 +217,11 @@ The V2 QUEUED organization pipeline does not lock manual bootstrap/reconciliatio
 retirement writers. Exclude overlap. Native fingerprints detect some conflicts;
 multi-stack work can partially apply and must recover from the native journal.
 
-Local tests, read-only deployed structure and end-to-end operation are distinct.
 The [pipeline readiness contract](PIPELINE_READINESS.md) defines which deployed
 pipeline fields are compared and which response attributes are intentionally ignored.
 `control-plane structure verified` is not proof of real events, KMS transfer,
 application self-update, isolation enforcement or workload deployment.
 
-Verify your own source-triggered executions and project workloads after setup.
 The organization foundation and an application's deployment are separate:
 installing the former does not install or verify the latter. See the operational
 constraints below and [Recovery](RECOVERY.md) for deployment and maintenance limits.
@@ -244,4 +245,4 @@ constraints below and [Recovery](RECOVERY.md) for deployment and maintenance lim
 No NAT, database, Config, GuardDuty, Security Hub or CloudTrail by default. Budgets
 email subscribers directly. Route 53, builds/pipelines, S3/KMS and project-owned
 ECR incur usage costs. Optional S3 encryption-header denial is default-off;
-bucket-default encryption alone is insufficient. Canary-test service writers.
+bucket-default encryption alone does not satisfy the explicit upload-header requirement.

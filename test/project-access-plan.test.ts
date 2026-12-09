@@ -70,7 +70,7 @@ test('legacy aliases resolve without renaming the project and unsupported new ke
 
 test('unbound, disabled and absent targets cannot be introduced by stale coordinates', () => {
   const snapshot = structuredClone(generated);
-  const empty = validateOrganizationConfig({ ...example, projects: [{ key: 'example', templateVersion: '1.0', repository: false, environments: {} }] });
+  const empty = validateOrganizationConfig({ ...example, projects: [{ key: 'example', templateVersion: '1.0', repository: false, environments: {}, scps: [] }] });
   expect(projectAccess.projectGrants(projectAccess.buildProjectAccessPlan({ config: empty, generated: snapshot, revision, eligibleProjectKeys })!)).toEqual([]);
   delete snapshot.accountIds.projects!.example.prod1;
   expect(() => projectAccess.buildProjectAccessPlan({ config: validateOrganizationConfig({ ...example, projects: [project] }), generated: snapshot, revision, eligibleProjectKeys })).toThrow(/missing.*prod1/);
@@ -88,7 +88,7 @@ type Owners = { groups: { name: string; description?: string }[]; sets: { name: 
 
 function preflightFixture(owners: Owners | Error = { groups: [], sets: [] }, { key = 'ledger', alias = 'billing', owned = false, templateVersion = '1.0' } = {}) {
   const f = nativeContext(true);
-  const config = validateOrganizationConfig({ ...f.config, projects: [{ key, templateVersion, accessAlias: alias, repository: 'payments', environments: {} }] });
+  const config = validateOrganizationConfig({ ...f.config, projects: [{ key, templateVersion, accessAlias: alias, repository: 'payments', environments: {}, scps: [] }] });
   const inventory = f.context.inventory;
   const targets = desiredMemberTargets({ config: f.config, generated: f.context.generated }).slice(0, 2);
   inventory.manifest.targets = targets;
@@ -181,8 +181,8 @@ test('only new native ownership enrolls; configured legacy repo-only and account
     inventory.stacks[name] = { ...snapshot, stackName: name, stackId: `arn:aws:cloudformation:us-west-2:111111111111:stack/${name}/id` };
   }
   const config = validateOrganizationConfig({ ...base, projects: [
-    ...base.projects, { key: 'scratchrepo', templateVersion: '1.0', repository: 'scratchrepo', environments: {} },
-    { key: 'manuals', templateVersion: '1.0', repository: 'manuals', environments: {} },
+    ...base.projects, { key: 'scratchrepo', templateVersion: '1.0', repository: 'scratchrepo', environments: {}, scps: [] },
+    { key: 'manuals', templateVersion: '1.0', repository: 'manuals', environments: {}, scps: [] },
   ] });
   const eligibleProjectKeys = projectAccess.selectNewProjectAccessKeys(inventory, config.projects.map(({ key }) => key));
   expect([...eligibleProjectKeys]).toEqual(['manuals']);
