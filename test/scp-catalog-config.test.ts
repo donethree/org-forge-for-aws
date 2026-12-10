@@ -23,6 +23,12 @@ test.each([validateOrganizationConfig, parseHelperConfig])('validates named and 
   expect(() => parse({ ...config, security: { ...security, extraScps: [] } })).toThrow(/extraScps/);
 });
 
+test.each([validateOrganizationConfig, parseHelperConfig])('accepts both new named SCPs at root and project scope (%#)', (parse) => {
+  const scps = ['organization.restrict-region-opt-in', 'identity.deny-long-lived-credentials'];
+  expect(parse({ ...config, security: { ...security, scps }, projects: [{ ...project, scps }] }))
+    .toMatchObject({ security: { scps }, projects: [{ scps }] });
+});
+
 test.each([validateOrganizationConfig, parseHelperConfig])('disabling guardrails cannot silently skip an explicit selection (%#)', (parse) => {
   const disabled = { ...security, scpGuardrails: false };
   expect(parse({ ...config, security: disabled }).security.scps).toEqual([]);

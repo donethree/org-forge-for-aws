@@ -1,5 +1,6 @@
 import type { OrganizationConfig, ProjectConfig } from '../config/schema.js';
 import { regionScpId, type ScpSelection } from './catalog/contracts.js';
+import { bedrockProfileRegionScpId } from './catalog/advanced-controls.js';
 import type { ScpEvidence } from './evidence.js';
 import type { ScpTargetKey } from './scp-names.js';
 
@@ -11,8 +12,13 @@ function environments(project: ProjectConfig) {
 
 export function verifyScpRegions(config: OrganizationConfig): void {
   const allowed = (selections: readonly ScpSelection[]) => {
-    const selection = selections.find((s) => typeof s === 'object' && s.id === regionScpId);
-    return typeof selection === 'object' ? selection.allowedRegions : undefined;
+    let regions: readonly string[] | undefined;
+    for (const selection of selections) {
+      if (typeof selection !== 'object' || (selection.id !== regionScpId && selection.id !== bedrockProfileRegionScpId)) continue;
+      const allow = selection.allowedRegions;
+      regions = regions ? regions.filter((region) => allow.includes(region)) : allow;
+    }
+    return regions;
   };
   const verify = (scope: ScpTargetKey, allow: readonly string[] | undefined, required: readonly string[]) => {
     const missing = allow && [...new Set(required.filter((r) => !allow.includes(r)))].sort();

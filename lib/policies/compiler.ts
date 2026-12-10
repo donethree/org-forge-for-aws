@@ -37,11 +37,13 @@ export function assertDenyDocument(value: unknown): asserts value is ScpDocument
       Object.keys(document).some((k) => k !== 'Version' && k !== 'Statement')) throw new Error('invalid owned SCP document');
   const sids = new Set<string>();
   for (const stmt of document.Statement) {
+    const resources = stmt?.Resource ?? stmt?.NotResource;
     if (!stmt || stmt.Effect !== 'Deny' || typeof stmt.Sid !== 'string' || !/^[A-Za-z0-9]+$/.test(stmt.Sid) || sids.has(stmt.Sid) ||
-        Object.keys(stmt).some((k) => !['Sid', 'Effect', 'Action', 'NotAction', 'Resource', 'Condition'].includes(k)) ||
+        Object.keys(stmt).some((k) => !['Sid', 'Effect', 'Action', 'NotAction', 'Resource', 'NotResource', 'Condition'].includes(k)) ||
         ('Action' in stmt) === ('NotAction' in stmt) || !Array.isArray(stmt.Action ?? stmt.NotAction) ||
         !(stmt.Action ?? stmt.NotAction).length || (stmt.Action ?? stmt.NotAction).some((a: unknown) => typeof a !== 'string' || !a) ||
-        (typeof stmt.Resource !== 'string' && (!Array.isArray(stmt.Resource) || !stmt.Resource.length || stmt.Resource.some((r: unknown) => typeof r !== 'string' || !r)))) {
+        ('Resource' in stmt) === ('NotResource' in stmt) ||
+        (typeof resources === 'string' ? !resources : !Array.isArray(resources) || !resources.length || resources.some((r: unknown) => typeof r !== 'string' || !r))) {
       throw new Error('invalid, duplicate Sid or non-deny statement in owned SCP');
     }
     sids.add(stmt.Sid);

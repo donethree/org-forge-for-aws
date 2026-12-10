@@ -5,11 +5,13 @@ import example from '../config/organization.config.example.js';
 
 test('the operator catalog documents every selectable control and its important limits', () => {
   const doc = readFileSync('docs/SCP_CATALOG.md', 'utf8');
+  const references = [...doc.matchAll(/^\[([^\]]+)\]: (https:\/\/\S+)$/gm)];
   for (const control of listScps()) {
     const row = doc.split('\n').find((line) => line.startsWith(`| \`${control.id}\``));
     expect(row, control.id).toBeDefined();
     expect(row).toMatch(/Root, project/);
-    expect(control.references.some((url) => row!.includes(url))).toBe(true);
+    expect(control.references.some((url) => row!.includes(url) ||
+      references.some(([, label, target]) => row!.includes(`[${label}][]`) && target === url))).toBe(true);
     for (const param of control.parameters) expect(row).toContain(param);
   }
   expect(doc).toMatch(/deny-unencrypted-s3-uploads.*explicit.*header/i);
