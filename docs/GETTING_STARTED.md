@@ -60,6 +60,7 @@ const config = {
   foundation: { ...starter.foundation, dns: { accountName: 'dns', enabled: false } },
   dns: { parentDomains: [], createHostedZone: false },
   security: { ...starter.security, scps: [] },
+  audit: { cloudTrail: { enabled: true, retentionDays: 180 } },
   billing: { alertEmails: ['YOUR_BILLING_EMAIL'] },
   projects: [],
 } satisfies OrganizationConfigInput;

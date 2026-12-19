@@ -1,10 +1,28 @@
 import { expect, test, vi } from 'vitest';
 import type { CodePipelineClient } from '@aws-sdk/client-codepipeline';
 import { createHandoffClient, verifyPipelineHandoff } from '../lib/bootstrap/pipeline-handoff.js';
+import { runApprovedReconcile } from '../lib/project-access/reconcile-build.js';
 
 const revisionId = 'a'.repeat(40);
 const input = { pipelineName: 'OrgPipe', revisionId, timeoutMs: 50, pollMs: 0 };
 const current = { pipelineVersion: 4, currentPipelineVersion: 4 };
+
+test('the publisher build passes the checked source revision separately to foundation before publication', async () => {
+  const order: unknown[] = [];
+  await runApprovedReconcile({ ORG_FORGE_ACCESS_REVISION: revisionId, CODEBUILD_RESOLVED_SOURCE_VERSION: revisionId }, {
+    async foundation(env, revision) { order.push(['foundation', revision, env.ORG_FORGE_ACCESS_HANDOFF]); },
+    async publish(path, revision) { order.push(['publish', revision, path]); },
+  });
+  expect(order).toEqual([['foundation', revisionId, expect.any(String)], ['publish', revisionId, (order[0] as string[])[2]]]);
+});
+
+test.each([undefined, 'b'.repeat(40), 'a'.repeat(39), 'A'.repeat(40)])('invalid approval %s never reaches foundation or publication', async (source) => {
+  const foundation = vi.fn(); const publish = vi.fn();
+  await expect(runApprovedReconcile({ ORG_FORGE_ACCESS_REVISION: source, CODEBUILD_RESOLVED_SOURCE_VERSION: revisionId },
+    { foundation, publish })).rejects.toThrow(/approved source revision/);
+  expect(foundation).not.toHaveBeenCalled();
+  expect(publish).not.toHaveBeenCalled();
+});
 
 test('adopts the automatic pre-approval execution instead of starting a duplicate', async () => {
   const codepipeline = { findExecution: vi.fn(async () => 'automatic'), startExecution: vi.fn(async () => ({ executionId: 'duplicate' })),

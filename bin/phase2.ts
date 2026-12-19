@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { App } from 'aws-cdk-lib';
 import { CloudFormationClient, CreateChangeSetCommand, DescribeChangeSetCommand, DescribeStacksCommand, ExecuteChangeSetCommand } from '@aws-sdk/client-cloudformation';
 import { CodePipelineClient } from '@aws-sdk/client-codepipeline';
@@ -12,7 +13,7 @@ import { CodeCommitClient } from '@aws-sdk/client-codecommit';
 import { KMSClient } from '@aws-sdk/client-kms';
 import { ECRClient } from '@aws-sdk/client-ecr';
 import { AttachPolicyCommand, DescribeOrganizationCommand, DescribePolicyCommand, OrganizationsClient } from '@aws-sdk/client-organizations';
-import { ListInstancesCommand, ListPermissionSetsCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
+import { DescribePermissionSetCommand, ListAccountAssignmentsCommand, ListInstancesCommand, ListPermissionSetsCommand, ListRegionsCommand, SSOAdminClient } from '@aws-sdk/client-sso-admin';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { createCredentialProvider, normalizeCredentialChain, type CredentialChain, type AwsCredentialIdentityProvider } from '../lib/bootstrap/credentials.js';
 import { platformToolkitSpec } from '../lib/bootstrap/platform-toolkit.js';
@@ -21,7 +22,7 @@ import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
 import { persistManifest, templateFingerprint } from '../lib/inventory/manifest.js';
 import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';
-import { ROOT_INVENTORY_STACK, type InventorySnapshot } from '../lib/inventory/types.js';
+import { ROOT_INVENTORY_STACK, parseInventoryManifest, type InventorySnapshot, type OwnedStackSnapshot } from '../lib/inventory/types.js';
 import { generatedFromInventory } from '../lib/config/live-context.js';
 import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { deployTemplate } from '../lib/pipeline/deploy-topology.js';
@@ -45,13 +46,31 @@ import { resolveProjectPipeline, discoverProjectPipelineLogs, createProjectPipel
 import { collectPages } from '../lib/project-access/handler.cjs';
 import { readProjectAccessOwners, type ListAccessGroups } from '../lib/project-access/ownership-reader.js';
 import { prepareProjectAccessHandoff } from '../lib/project-access/reconcile-handoff.js';
+import { assertApprovedReconcileRevision } from '../lib/pipeline/approved-reconcile.js';
+import { DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, groupOutputKey, permissionSetOutputKey } from '../lib/access/permission-set-outputs.js';
+import { identityCenterInstanceId, isInstancePermissionSetArn } from '../lib/access/identity-center-arns.js';
+import { cloudFormationStackPartition, type CloudTrailOwnershipState } from '../lib/cloudtrail/ownership.js';
 
-export async function runPhase2Command(env: NodeJS.ProcessEnv, options: { profile?: string; approvedReconcile?: boolean } = {}) {
-  const { profile, approvedReconcile = false } = options;
+// Commercial Regions AWS enables for every account (pre-2019-03-20 launches).
+// An opt-in trail home would silently exclude members that have not enabled it.
+// https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-regions.html
+const defaultEnabledHomeRegions = new Set([
+  'ap-northeast-1', 'ap-northeast-2', 'ap-northeast-3', 'ap-south-1', 'ap-southeast-1', 'ap-southeast-2',
+  'ca-central-1', 'eu-central-1', 'eu-north-1', 'eu-west-1', 'eu-west-2', 'eu-west-3', 'sa-east-1',
+  'us-east-1', 'us-east-2', 'us-west-1', 'us-west-2',
+]);
+
+export async function runPhase2Command(env: NodeJS.ProcessEnv, options: { profile?: string; approvedReconcile?: boolean; cloudTrailRevision?: string } = {}) {
+  const { profile, approvedReconcile = false, cloudTrailRevision } = options;
+  if (cloudTrailRevision !== undefined && cloudTrailRevision !== assertApprovedReconcileRevision(env)) {
+    throw new Error('CloudTrail requires the checked approved source revision');
+  }
   const { default: input } = await import('../config/organization.config.js');
   const { default: generated } = await import('../config/organization.generated.js');
   const config = validateOrganizationConfig(input); const region = config.homeRegion;
-  const publishVerifiedContext = config.identity.enabled ? prepareProjectAccessHandoff(env) : undefined;
+  // In approved foundation-only builds the revision is for CloudTrail, not a request to publish access.
+  const publishVerifiedContext = config.identity.enabled && (cloudTrailRevision === undefined || env.ORG_FORGE_ACCESS_HANDOFF !== undefined)
+    ? prepareProjectAccessHandoff(env) : undefined;
   const chain: CredentialChain = normalizeCredentialChain({ base: profile ? { kind: 'profile', profile } : { kind: 'container' }, roles: [
     { roleArn: deploymentRoleArn(env.ORG_FORGE_MANAGEMENT_ACCOUNT_ID || generated.managementAccountId), region, sessionName: 'org-forge-management' },
   ] });
@@ -185,6 +204,90 @@ export async function runPhase2Command(env: NodeJS.ProcessEnv, options: { profil
   }, { config, previous, extraManagementStacks: [policies, billing].map((s) => ({ stackName: s.stackName,
     templateBody: JSON.stringify(assembly.getStackArtifact(s.artifactId).template) })), adoptedPolicyId: strategy === 'adopt' ? adoptedId : undefined });
   console.log(`control-plane structure verified: ${Object.keys(final.accountIds.projects ?? {}).length} active projects; live acceptance unverified (see JSON unverified list)`);
+  if (cloudTrailRevision !== undefined && config.audit.cloudTrail.enabled) {
+    const verified = await loadNative();
+    const { installation } = verified.manifest;
+    const { managementAccountId, organizationId, homeRegion, installationId } = installation;
+    const root = verified.stacks[ROOT_INVENTORY_STACK];
+    const orgInfra = verified.accounts['foundation/org-infra'];
+    const orgInfraAccountId = orgInfra?.accountId;
+    const partition = cloudFormationStackPartition(root.stackId, { accountId: managementAccountId, region: homeRegion, stackName: ROOT_INVENTORY_STACK });
+    if (!partition || homeRegion !== region || orgInfra?.stackName !== ROOT_INVENTORY_STACK || !orgInfraAccountId ||
+        verified.accountStates?.[orgInfraAccountId] !== 'ACTIVE' || orgInfraAccountId === managementAccountId) {
+      throw new Error('CloudTrail requires a verified management root and active native org-infra account');
+    }
+    if (partition !== 'aws' || !defaultEnabledHomeRegions.has(homeRegion)) {
+      throw new Error('CloudTrail requires a default-enabled commercial AWS home Region for organization coverage');
+    }
+    const archiveCredentials = memberProvider(orgInfraAccountId, homeRegion);
+    const archive = await assumeAccount(orgInfraAccountId, homeRegion);
+    const caller = await new STSClient({ credentials: archiveCredentials, region: homeRegion }).send(new GetCallerIdentityCommand({}));
+    if (caller.Account !== orgInfraAccountId || !caller.Arn?.startsWith(`arn:${partition}:sts::${orgInfraAccountId}:assumed-role/OrganizationAccountAccessRole/`)) {
+      throw new Error('CloudTrail archive caller is not the confirmed org-infra deployment role');
+    }
+    let identityCenterRegion: string | undefined;
+    if (config.identity.enabled) {
+      try {
+        identityCenterRegion = await verifyArchiveAdmin({ verified, partition, orgInfraAccountId, sso, archiveCfn: archive.cfn, credentials });
+      } catch {
+        // Do not log raw AWS/identity details or widen the exception when proof is unavailable.
+        console.warn('CloudTrail archive: OrganizationAdmin binding unverified; deny-all human read policy required');
+      }
+    }
+
+    const { createCloudTrailAwsAdapter } = await import('../lib/cloudtrail/aws-adapter.js');
+    const { reconcileCloudTrail } = await import('../lib/cloudtrail/reconcile.js');
+    await reconcileCloudTrail(config.audit.cloudTrail, createCloudTrailAwsAdapter({
+      target: { partition, organizationId, managementAccountId, orgInfraAccountId, homeRegion, identityCenterRegion },
+      revision: cloudTrailRevision,
+      management: { cloudFormation: cfn, organizations: orgs, cloudTrail: { credentials } },
+      archive: { cloudFormation: archive.cfn, s3: { credentials: archiveCredentials } },
+      ownership: {
+        async readOwnership() {
+          const { manifest, fingerprint } = await readRoot();
+          return { state: manifest.cloudTrail, rootFingerprint: fingerprint };
+        },
+        async persistOwnership(expectedRootFingerprint, state: CloudTrailOwnershipState) {
+          const assertExpected = async () => {
+            const live = await readRoot();
+            if (live.fingerprint !== expectedRootFingerprint) throw new Error('CloudTrail root template changed: concurrent update or stale inventory');
+            return live;
+          };
+          const latest = await assertExpected();
+          let appliedFingerprint = expectedRootFingerprint;
+          await persistManifest({ read: async () => (await assertExpected()).snapshot, async deploy(template) {
+            appliedFingerprint = templateFingerprint(template);
+            await deployTemplate(nativeCfn, { stackName: ROOT_INVENTORY_STACK, templateBody: JSON.stringify(template),
+              ownership: { installationId, accountId: managementAccountId, region: homeRegion, expectedStackId: root.stackId },
+              beforeUpdate: async () => { await assertExpected(); } });
+          } }, expectedRootFingerprint, { ...latest.manifest, cloudTrail: state });
+          if ((await readRoot()).fingerprint !== appliedFingerprint) throw new Error('CloudTrail root checkpoint did not verify after persistence');
+        },
+      },
+      report: (event) => console[event.level === 'info' ? 'log' : event.level](JSON.stringify(event)),
+    }));
+
+    async function readRoot() {
+      const snapshot = await inventoryReader.readStack(ROOT_INVENTORY_STACK);
+      const accountResource = snapshot?.template.Resources[orgInfra.logicalId];
+      if (snapshot?.stackId !== root.stackId || snapshot.stackName !== ROOT_INVENTORY_STACK ||
+          snapshot.tags['org-forge:installation'] !== installationId ||
+          !['CREATE_COMPLETE', 'UPDATE_COMPLETE', 'IMPORT_COMPLETE'].includes(snapshot.status) ||
+          accountResource?.Type !== 'AWS::Organizations::Account' || accountResource.Properties?.AccountName !== orgInfra.accountName ||
+          accountResource.Properties?.Email !== orgInfra.email ||
+          snapshot.outputs[orgInfra.outputKey] !== orgInfraAccountId || snapshot.physicalIds[orgInfra.logicalId] !== orgInfraAccountId) {
+        throw new Error('CloudTrail root ownership or org-infra binding changed; operator recovery required');
+      }
+      const manifest = parseInventoryManifest(snapshot.template.Metadata?.OrgForgeInventory);
+      const currentInfra = manifest.accounts['foundation/org-infra'];
+      if (!isDeepStrictEqual(manifest.installation, installation) || !currentInfra ||
+          !isDeepStrictEqual({ ...currentInfra, accountId: orgInfraAccountId }, orgInfra) ||
+          currentInfra.accountId !== undefined && currentInfra.accountId !== orgInfraAccountId) {
+        throw new Error('CloudTrail root installation identity changed; operator recovery required');
+      }
+      return { snapshot, manifest, fingerprint: templateFingerprint(snapshot.template) };
+    }
+  }
   async function persistNativeInventory(next: Parameters<typeof persistManifest>[2]) {
     const expected = templateFingerprint(lastInventory.stacks[ROOT_INVENTORY_STACK].template);
     await persistManifest({ async read() {
@@ -195,6 +298,76 @@ export async function runPhase2Command(env: NodeJS.ProcessEnv, options: { profil
         region, expectedStackId: lastInventory.stacks[ROOT_INVENTORY_STACK].stackId } }); } }, expected, next);
   }
 }
+
+/** Bind the same exact native resource/output and live assignment evidence used by imports. */
+async function verifyArchiveAdmin(input: { verified: InventorySnapshot; partition: string; orgInfraAccountId: string;
+  sso: SSOAdminClient; archiveCfn: CloudFormationClient; credentials: AwsCredentialIdentityProvider }): Promise<string> {
+  const { verified, partition, orgInfraAccountId, sso, archiveCfn, credentials } = input;
+  const { managementAccountId, homeRegion, installationId } = verified.manifest.installation;
+  const fail = () => { throw new Error('unverified archive administrator binding'); };
+  const ownedStack = (stack: OwnedStackSnapshot | null | undefined, stackName: string, accountId: string) => {
+    if (!stack || stack.stackName !== stackName || stack.tags['org-forge:installation'] !== installationId ||
+        !['CREATE_COMPLETE', 'UPDATE_COMPLETE', 'IMPORT_COMPLETE'].includes(stack.status) ||
+        cloudFormationStackPartition(stack.stackId, { accountId, region: homeRegion, stackName }) !== partition) return fail();
+    return stack;
+  };
+  if (verified.manifest.stacks[MGMT_OWNERSHIP_STACK]?.state !== 'owned' ||
+      !verified.manifest.targets?.some((t) => t.stackName === DELEGATED_ACCESS_STACK && t.accountId === orgInfraAccountId &&
+        t.region === homeRegion && t.action === 'deploy' && verified.manifest.targetStates?.[t.key]?.state === 'owned')) return fail();
+  const owner = ownedStack(verified.stacks[MGMT_OWNERSHIP_STACK], MGMT_OWNERSHIP_STACK, managementAccountId);
+  const groups = ownedStack(await createInventoryReader(archiveCfn).readStack(DELEGATED_ACCESS_STACK), DELEGATED_ACCESS_STACK, orgInfraAccountId);
+
+  const request = () => ({ abortSignal: AbortSignal.timeout(30_000) });
+  const pageOf = <T>(items: T[] | undefined, next?: string) => {
+    if (!Array.isArray(items)) return fail();
+    return { items, next };
+  };
+  const instances = await collectPages(async (NextToken) => {
+    const page = await sso.send(new ListInstancesCommand({ NextToken }), request());
+    return pageOf(page.Instances, page.NextToken);
+  });
+  const [{ InstanceArn, IdentityStoreId, OwnerAccountId, Status } = {}] = instances;
+  const instanceId = InstanceArn && identityCenterInstanceId(InstanceArn);
+  if (instances.length !== 1 || !instanceId || !InstanceArn || !IdentityStoreId || OwnerAccountId !== managementAccountId || Status !== 'ACTIVE') return fail();
+  const regions = await collectPages(async (NextToken) => {
+    const page = await sso.send(new ListRegionsCommand({ InstanceArn, NextToken }), request());
+    return pageOf(page.Regions, page.NextToken);
+  });
+  const primary = regions.filter((r) => r.IsPrimaryRegion === true);
+  if (regions.some((r) => typeof r.IsPrimaryRegion !== 'boolean') || primary.length !== 1 ||
+      primary[0].RegionName !== homeRegion || primary[0].Status !== 'ACTIVE') return fail();
+
+  function nativeOutput(stack: OwnedStackSnapshot, type: string, match: Record<string, string>, key: string, attr: string) {
+    const resources = Object.entries(stack.template.Resources).filter(([, resource]) => resource.Type === type &&
+      Object.entries(match).every(([k, v]) => resource.Properties?.[k] === v));
+    const [id] = resources[0] ?? [];
+    if (resources.length !== 1 || !stack.physicalIds[id] ||
+        !isDeepStrictEqual(stack.template.Outputs?.[key], { Value: { 'Fn::GetAtt': [id, attr] } }) || !stack.outputs[key]) return fail();
+    return stack.outputs[key];
+  }
+  const PermissionSetArn = nativeOutput(owner, 'AWS::SSO::PermissionSet', { Name: 'OrganizationAdmin', InstanceArn },
+    permissionSetOutputKey('OrganizationAdmin'), 'PermissionSetArn');
+  const GroupId = nativeOutput(groups, 'AWS::IdentityStore::Group', { DisplayName: 'OrgAdmins', IdentityStoreId }, groupOutputKey('OrgAdmins'), 'GroupId');
+  if (!isInstancePermissionSetArn(PermissionSetArn, instanceId) || !/^[a-f0-9-]{36,47}$/.test(GroupId)) return fail();
+  const { IdentitystoreClient, DescribeGroupCommand } = await import('@aws-sdk/client-identitystore');
+  const store = new IdentitystoreClient({ region: homeRegion, credentials });
+  const [{ PermissionSet }, group] = await Promise.all([
+    sso.send(new DescribePermissionSetCommand({ InstanceArn, PermissionSetArn }), request()),
+    store.send(new DescribeGroupCommand({ IdentityStoreId, GroupId }), request()),
+  ]);
+  if (PermissionSet?.Name !== 'OrganizationAdmin' || PermissionSet.PermissionSetArn !== PermissionSetArn ||
+      group.DisplayName !== 'OrgAdmins' || group.GroupId !== GroupId || group.IdentityStoreId !== IdentityStoreId) return fail();
+  const assignments = await collectPages(async (NextToken) => {
+    const page = await sso.send(new ListAccountAssignmentsCommand({ InstanceArn, PermissionSetArn, AccountId: orgInfraAccountId, NextToken }), request());
+    return pageOf(page.AccountAssignments, page.NextToken);
+  });
+  // The bucket role exception cannot distinguish multiple principals assigned to this permission set.
+  const [assignment] = assignments;
+  if (assignments.length !== 1 || assignment.AccountId !== orgInfraAccountId || assignment.PermissionSetArn !== PermissionSetArn ||
+      assignment.PrincipalType !== 'GROUP' || assignment.PrincipalId !== GroupId) return fail();
+  return homeRegion;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   const index = args.indexOf('--profile');

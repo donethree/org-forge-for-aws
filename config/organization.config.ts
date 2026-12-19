@@ -26,7 +26,8 @@ const config = {
     },
   },
   dns: { parentDomains: ['example.com'] },
-  security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', extraScps: [] },
+  security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', scps: [] },
+  audit: { cloudTrail: { enabled: true, retentionDays: 180 } },
   billing: { alertEmails: ['aws-billing@example.com'] },
   projects: [],
 } satisfies OrganizationConfigInput;

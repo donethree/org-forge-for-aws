@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { deploymentTargetSchema, type DeploymentTarget } from '../pipeline/deployment-target.js';
 import { MGMT_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
 import { projectStackName } from '../config/names.js';
+import { CLOUDTRAIL_STACK } from '../cloudtrail/names.js';
+import { cloudTrailOwnershipSchema, type CloudTrailOwnershipState } from '../cloudtrail/ownership.js';
 
 export const ROOT_INVENTORY_STACK = 'OrgForgeBootstrapStack';
 
@@ -54,6 +56,8 @@ export interface InventoryManifest {
   targetStates?: Record<string, { state: 'pending' | 'owned' | 'deleting'; template?: CfnTemplate; previousFingerprint?: string }>;
   /** Optional policy transactions share stack registration, but use separate proof and promotion. */
   scpStates?: Record<string, ScpStackRecord>;
+  /** Dedicated native stacks across management and org-infra; never part of generic discovery. */
+  cloudTrail?: CloudTrailOwnershipState;
   /** Management-owned closure intent/result; target history is never forgotten. */
   retirements?: Record<string, { accountKey: string; state: 'pending' | 'closure-requested' | 'closed';
     targets: Record<string, { stackId: string; templateFingerprint: string }> }>;
@@ -143,12 +147,21 @@ const manifestSchema = z.object({
     stackId: nonempty.nullable(), appliedFingerprint: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
     policyIds: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/), z.string().regex(/^p-[a-zA-Z0-9_]{1,128}$/)),
     pending: z.strictObject({ previousFingerprint: z.string().regex(/^[a-f0-9]{64}$/).nullable() }).optional() })).optional(),
+  cloudTrail: cloudTrailOwnershipSchema.optional(),
   retirements: z.record(accountId, z.object({ accountKey: nonempty, state: z.enum(['pending', 'closure-requested', 'closed']),
     targets: z.record(nonempty, z.object({ stackId: nonempty, templateFingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict()),
   }).strict()).optional(),
 }).strict().superRefine((manifest, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
   if (manifest.stacks[ROOT_INVENTORY_STACK]) issue('root stack cannot be embedded in its own manifest');
+  if (manifest.stacks[CLOUDTRAIL_STACK]) issue('dedicated CloudTrail stack cannot be registered in generic inventory');
+  for (const kind of ['archive', 'trail'] as const) {
+    const receipt = manifest.cloudTrail?.[kind];
+    const expectedAccount = kind === 'archive' ? manifest.accounts['foundation/org-infra']?.accountId : manifest.installation.managementAccountId;
+    if (receipt && (receipt.accountId !== expectedAccount || receipt.region !== manifest.installation.homeRegion)) {
+      issue(`foreign CloudTrail ${kind} receipt account or region`);
+    }
+  }
   const ids = new Set([manifest.installation.managementAccountId]);
   const bindings = new Set<string>();
   const emails = new Set<string>();

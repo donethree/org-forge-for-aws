@@ -9,3 +9,18 @@ test.each([2, 41])('helpers accept valid deployed organization names of %s chara
 test.each([1, 42])('helpers reject organization names outside the deployed contract: %s characters', (length) => {
   expect(() => parseHelperConfig({ ...example, organizationName: 'o'.repeat(length) })).toThrow();
 });
+
+test('organization helpers require existing configs to migrate explicitly', () => {
+  const { audit: _, ...legacy } = example;
+  expect(() => parseHelperConfig(legacy)).toThrow(/add audit\.cloudTrail.*organization\.config\.ts/i);
+});
+
+test.each([
+  ['missing CloudTrail', {}],
+  ['enabled without retention', { cloudTrail: { enabled: true } }],
+  ['non-boolean enabled', { cloudTrail: { enabled: 'false' } }],
+  ['invalid opt-out retention', { cloudTrail: { enabled: false, retentionDays: 1.5 } }],
+  ['unknown flags', { cloudTrail: { enabled: true, retentionDays: 180, dataEvents: true } }],
+])('organization helpers reject malformed audit config: %s', (_, audit) => {
+  expect(() => parseHelperConfig({ ...example, audit })).toThrow(/audit/i);
+});

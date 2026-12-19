@@ -28,6 +28,8 @@ pipeline. Commit a configuration change, review it and approve the rollout.
 - **Pipeline helpers** — `pnpm pipeline status --org` / `pnpm pipeline logs --org`,
   with project equivalents, automatically select diagnostics credentials.
 - **Service control policies (SCPs)** — apply organization guardrails.
+- **Organization CloudTrail** — archive management events in private S3 with
+  administrator-only read access.
 - **Budgets** — set monthly spending thresholds and email alerts.
 - **DNS** — optionally create parent Route 53 hosted zones.
 - **GitOps** — reconcile organization changes through an approval-gated pipeline.
@@ -65,10 +67,10 @@ creating prod accounts can be done with a simple check-in and approval in pipeli
 
 ### Costs and optional services
 
-F[ORG]E  does not create NAT gateways, databases, AWS Config, GuardDuty, Security Hub or 
-CloudTrail. Builds, pipelines, storage and optional hosted zones still incur AWS charges 
-when outside of free tier. The organization pipeline uses AWS-managed artifact encryption 
-and not KMS; projects can choose their own encryption settings.
+F[ORG]E does not create NAT gateways, databases, AWS Config, GuardDuty, or
+Security Hub. Builds, pipelines, storage and optional hosted zones still incur AWS
+charges when outside of free tier. The organization pipeline uses AWS-managed
+artifact encryption and not KMS; projects can choose their own encryption settings.
 
 Monthly budget alerts default to **$1, $10 and $25**, with configurable thresholds
 and direct email delivery to `billing.alertEmails`. 

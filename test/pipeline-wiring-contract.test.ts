@@ -1,5 +1,57 @@
-import { expect, test } from 'vitest';
+import { App } from 'aws-cdk-lib';
+import { CodeBuildStep, CodePipeline, ManualApprovalStep } from 'aws-cdk-lib/pipelines';
+import { readFileSync } from 'node:fs';
+import { expect, test, vi } from 'vitest';
+import { OrganizationPipelineStack, organizationArtifactBucketName } from '../lib/infrastructure/organization-pipeline-stack.js';
 import { assertPipelineWiring } from '../lib/pipeline/readiness-adapter.js';
+import { pipelineBinding } from './fixtures/pipeline.js';
+
+// Only the publisher's asset bundling is stubbed; build the actual pipeline construct without synthesis.
+vi.mock('../lib/infrastructure/project-access-function.js', async (original) => ({
+  ...await original<typeof import('../lib/infrastructure/project-access-function.js')>(),
+  createProjectAccessWriter: () => ({ functionArn: 'arn:aws:lambda:us-west-2:222222222222:function:OrgForgeProjectAccessWriter:1' }),
+}));
+
+test.each([
+  [false, false, 'pnpm exec tsx bin/reconcile-foundation.ts'],
+  [false, true, 'pnpm exec tsx bin/reconcile-foundation.ts'],
+  [true, false, 'pnpm exec tsx bin/reconcile-project-access.ts'],
+  [true, true, 'pnpm exec tsx bin/reconcile-project-access.ts'],
+] as const)('only approved Reconcile receives the access revision (publisher=%s, imports=%s)', (publishProjectAccess, hasImports, command) => {
+  const addWave = vi.spyOn(CodePipeline.prototype, 'addWave');
+  try {
+    const stack = new OrganizationPipelineStack(new App({ autoSynth: false }), 'Pipeline', { binding: pipelineBinding,
+      organizationName: 'example-org', artifactBucketName: organizationArtifactBucketName('example-org'), publishProjectAccess,
+      importedAccounts: hasImports ? [{ key: 'legacy', accountId: '123456789012', ouName: 'Legacy' }] : undefined });
+    const delivery = stack.node.findChild('Delivery') as CodePipeline;
+    const synth = delivery.synth as CodeBuildStep;
+    const wave = addWave.mock.results[0].value;
+    expect(wave.id).toBe('Foundation');
+    expect(wave.pre.map((step: ManualApprovalStep) => step.id)).toEqual(['ApproveFoundation']);
+    expect(wave.pre[0]).toBeInstanceOf(ManualApprovalStep);
+    expect(wave.post.map((step: CodeBuildStep) => step.id)).toEqual(hasImports ? ['Reconcile', 'ImportAccounts'] : ['Reconcile']);
+    const [reconcile, imports] = wave.post as CodeBuildStep[];
+    expect(reconcile.dependencies).toContain(wave.pre[0]);
+    expect(reconcile.inputs[0].fileSet).toBe(synth.inputs[0].fileSet);
+    const revision = stack.resolve(reconcile.env.ORG_FORGE_ACCESS_REVISION);
+    expect(revision).toEqual(expect.stringMatching(/^#\{[^.]+\.CommitId\}$/));
+    if (hasImports) {
+      expect(imports.dependencies).toContain(reconcile);
+      expect(revision).toBe(stack.resolve(imports.env.ORG_FORGE_IMPORT_REVISION));
+    }
+    expect(reconcile.commands).toEqual([command]);
+    expect(synth.commands.join(' ')).toContain('--no-lookups');
+    expect(synth.env).not.toHaveProperty('ORG_FORGE_ACCESS_REVISION');
+    expect(synth.commands.join(' ')).not.toMatch(/phase2|reconcile-(?:foundation|project-access)|cloudtrail/i);
+  } finally { addWave.mockRestore(); }
+});
+
+test('bootstrap and pipeline self-mutation entrypoints do not invoke approved foundation reconciliation', () => {
+  for (const entry of ['bootstrap.ts', 'organization-pipeline.ts']) {
+    const code = readFileSync(new URL(`../bin/${entry}`, import.meta.url), 'utf8');
+    expect(code).not.toMatch(/runPhase2Command|approved-reconcile|reconcile-foundation|reconcile-project-access|cloudtrail\/(?:aws-adapter|reconcile)/i);
+  }
+});
 
 const region = 'us-west-2';
 function fixture(): { native: any; live: any } {

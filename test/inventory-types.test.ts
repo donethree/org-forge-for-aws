@@ -75,3 +75,46 @@ test.each([
   corrupt(f);
   expect(() => parseInventoryManifest(f)).toThrow();
 });
+
+const trailReceipt = {
+  state: 'pending', accountId: '111111111111', region: 'us-west-2',
+  stackId: 'arn:aws:cloudformation:us-west-2:111111111111:stack/OrgForgeCloudTrailStack/one',
+  createChangeSetId: 'arn:aws:cloudformation:us-west-2:111111111111:changeSet/org-forge-create/two',
+  revision: 'a'.repeat(40), templateFingerprint: 'b'.repeat(64), lastApplyStartedAt: '2026-12-18T12:00:00.000Z',
+};
+const archiveReceipt = { ...trailReceipt, state: 'owned', accountId: '222222222222',
+  stackId: 'arn:aws:cloudformation:us-west-2:222222222222:stack/OrgForgeCloudTrailArchiveStack/three',
+  createChangeSetId: 'arn:aws:cloudformation:us-west-2:222222222222:changeSet/org-forge-create/four',
+  physicalId: 'org-forge-cloudtrail-222222222222-us-west-2' };
+
+test('legacy manifests have no CloudTrail receipt or migration marker', () => {
+  expect(parseInventoryManifest(inventoryFixture())).not.toHaveProperty('cloudTrail');
+});
+
+test('round trips CloudTrail receipts separately from generic stack registration', () => {
+  const cloudTrail = { archive: archiveReceipt, trail: trailReceipt };
+  const result = parseInventoryManifest({ ...inventoryFixture(), cloudTrail });
+  expect(result.cloudTrail).toEqual(cloudTrail);
+  expect(result.stacks).toEqual(inventoryFixture().stacks);
+});
+
+test.each([
+  { trail: { ...trailReceipt, state: 'owned' } },
+  { trail: { ...trailReceipt, physicalId: 'OrgForgeOrganizationTrail' } },
+  { trail: { ...trailReceipt, stackId: `${trailReceipt.stackId}/extra` } },
+  { trail: { ...trailReceipt, createChangeSetId: archiveReceipt.createChangeSetId } },
+  { trail: { ...trailReceipt, revision: '' } },
+  { trail: { ...trailReceipt, templateFingerprint: 'other' } },
+  { trail: { ...trailReceipt, lastApplyStartedAt: 'yesterday' } },
+  { archive: { ...archiveReceipt, accountId: '333333333333',
+    stackId: archiveReceipt.stackId.replace('222222222222', '333333333333'),
+    createChangeSetId: archiveReceipt.createChangeSetId.replace('222222222222', '333333333333') } },
+])('rejects a malformed or foreign CloudTrail receipt %#', (cloudTrail) => {
+  expect(() => parseInventoryManifest({ ...inventoryFixture(), cloudTrail })).toThrow();
+});
+
+test('the dedicated management trail cannot be registered as a generic stack', () => {
+  const f = inventoryFixture();
+  expect(() => parseInventoryManifest({ ...f, stacks: { ...f.stacks,
+    OrgForgeCloudTrailStack: { state: 'owned', accountKeys: [] } } })).toThrow(/dedicated|CloudTrail/i);
+});

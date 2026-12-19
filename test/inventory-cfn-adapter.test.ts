@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { CloudFormationClient } from '@aws-sdk/client-cloudformation';
-import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';
+import { createInventoryReader, readCloudTrailStack } from '../lib/inventory/cfn-adapter.js';
 
 test('reads original templates and all physical resource pages', async () => {
   const requests: { command: string; input: any }[] = [];
@@ -46,4 +46,45 @@ test('only precise missing-stack error becomes null, never access denial', async
   expect(await createInventoryReader(missing as unknown as CloudFormationClient).readStack('missing')).toBeNull();
   const denied = { async send() { throw Object.assign(new Error('denied'), { name: 'AccessDeniedException' }); } };
   await expect(createInventoryReader(denied as unknown as CloudFormationClient).readStack('missing')).rejects.toThrow('denied');
+});
+
+test('management discovery skips only the exact dedicated trail name before DescribeStacks', async () => {
+  const examined: string[] = [];
+  const client = { async send(command: any) {
+    if (command.constructor.name === 'ListStacksCommand') return { StackSummaries: [
+      { StackName: 'OrgForgeCloudTrailStack', StackId: 'dedicated-arn' },
+      { StackName: 'OrgForgeCloudTrailStackOther', StackId: 'lookalike-arn' },
+      { StackName: 'OrgForgeCloudTrailArchiveStack', StackId: 'archive-namesake-arn' },
+    ] };
+    if (command.constructor.name !== 'DescribeStacksCommand') throw new Error('unexpected command');
+    examined.push(command.input.StackName);
+    return { Stacks: [{ Tags: [{ Key: 'org-forge:installation', Value: 'installation' }] }] };
+  } } as unknown as CloudFormationClient;
+  expect(await createInventoryReader(client).listOwnedStackNames('installation'))
+    .toEqual(['OrgForgeCloudTrailArchiveStack', 'OrgForgeCloudTrailStackOther']);
+  expect(examined).toEqual(['lookalike-arn', 'archive-namesake-arn']);
+});
+
+const trailName = 'OrgForgeCloudTrailStack';
+const trailStackId = `arn:aws:cloudformation:us-west-2:111111111111:stack/${trailName}/one`;
+
+test('dedicated CloudTrail review checks only the pinned stack before evidence is available', async () => {
+  const requests: string[] = [];
+  const client = { async send(command: any) {
+    requests.push(command.constructor.name);
+    expect(command.input).toEqual({ StackName: trailStackId });
+    return { Stacks: [{ StackName: trailName, StackId: trailStackId, StackStatus: 'REVIEW_IN_PROGRESS' }] };
+  } } as unknown as CloudFormationClient;
+  expect(await readCloudTrailStack(client, trailStackId)).toEqual({ stackName: trailName, stackId: trailStackId, status: 'REVIEW_IN_PROGRESS', tags: {} });
+  expect(requests).toEqual(['DescribeStacksCommand']);
+});
+
+test('the scoped CloudTrail adapter refuses a native service role before reading evidence', async () => {
+  const requests: string[] = [];
+  const client = { async send(command: any) {
+    requests.push(command.constructor.name);
+    return { Stacks: [{ StackName: trailName, StackId: trailStackId, StackStatus: 'CREATE_COMPLETE', RoleARN: 'arn:aws:iam::111111111111:role/foreign' }] };
+  } } as unknown as CloudFormationClient;
+  await expect(readCloudTrailStack(client, trailStackId)).rejects.toThrow(/RoleARN.*recovery/);
+  expect(requests).toEqual(['DescribeStacksCommand']);
 });

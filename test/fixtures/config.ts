@@ -18,6 +18,7 @@ const config = {
   },
   dns: { parentDomains: ['example.com'] },
   security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', scps: [] },
+  audit: { cloudTrail: { enabled: false } },
   billing: { alertEmails: ['aws-billing@example.com'] },
   projects: [{ key: 'example', templateVersion: '1.0', repository: 'example', scps: [], environments: {
     beta: { accountName: 'example-beta', email: 'aws+example-beta@example.com', enabled: true },

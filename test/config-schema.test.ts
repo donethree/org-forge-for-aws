@@ -16,6 +16,7 @@ function betaProdConfig(overrides: Record<string, unknown> = {}) {
     identity: structuredClone(example.identity),
     dns: { parentDomains: ['example.com'] },
     security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', scps: [] },
+    audit: { cloudTrail: { enabled: false } },
     billing: { alertEmails: ['aws-billing@example.com'] },
     projects: [
       {

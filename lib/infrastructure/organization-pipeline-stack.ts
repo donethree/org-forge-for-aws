@@ -66,10 +66,10 @@ export class OrganizationPipelineStack extends Stack {
     const approval = new pipelines.ManualApprovalStep('ApproveFoundation');
     const writer = props.publishProjectAccess ? createProjectAccessWriter(this, binding) : undefined;
     const reconcile = new pipelines.CodeBuildStep('Reconcile', {
-      input: source, role: deployRole, installCommands, commands: [writer ? 'pnpm exec tsx bin/reconcile-project-access.ts' : 'pnpm exec tsx bin/phase2.ts'],
-      env: { ORG_FORGE_MANAGEMENT_ACCOUNT_ID: binding.managementAccountId, ...(writer ? {
+      input: source, role: deployRole, installCommands, commands: [writer ? 'pnpm exec tsx bin/reconcile-project-access.ts' : 'pnpm exec tsx bin/reconcile-foundation.ts'],
+      env: { ORG_FORGE_MANAGEMENT_ACCOUNT_ID: binding.managementAccountId, ORG_FORGE_ACCESS_REVISION: source.sourceAttribute('CommitId'), ...(writer ? {
         ORG_FORGE_PIPELINE_BINDING: JSON.stringify(binding), ORG_FORGE_ORGANIZATION_NAME: props.organizationName,
-        ORG_FORGE_ACCESS_REVISION: source.sourceAttribute('CommitId'), ORG_FORGE_PROJECT_ACCESS_VERSION: writer.functionArn,
+        ORG_FORGE_PROJECT_ACCESS_VERSION: writer.functionArn,
       } : {}) },
     });
     reconcile.addStepDependency(approval);

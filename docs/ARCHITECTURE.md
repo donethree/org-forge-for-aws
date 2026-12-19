@@ -242,7 +242,7 @@ constraints below and [Recovery](RECOVERY.md) for deployment and maintenance lim
 
 ## Cost discipline
 
-No NAT, database, Config, GuardDuty, Security Hub or CloudTrail by default. Budgets
+No NAT, database, Config, GuardDuty, or Security Hub by default. Budgets
 email subscribers directly. Route 53, builds/pipelines, S3/KMS and project-owned
 ECR incur usage costs. Optional S3 encryption-header denial is default-off;
 bucket-default encryption alone does not satisfy the explicit upload-header requirement.

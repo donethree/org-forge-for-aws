@@ -5,6 +5,7 @@ import { DIAGNOSTICS_GROUP, DIAGNOSTICS_PERMISSION_SET } from '../access/diagnos
 import { importedAccountsSchema } from '../imports/contracts.js';
 import { aliasPattern } from '../project-access/model.cjs';
 import { checkScpGuardrails, scpListSchema, scpSecuritySchema } from '../policies/catalog/contracts.js';
+import { auditConfigSchema } from '../cloudtrail/config.js';
 
 export function canonicalDomain(value: string): string {
   const domain = value.toLowerCase().replace(/\.$/, '');
@@ -132,6 +133,7 @@ export const OrganizationConfig = z
       })
       .strict(),
     security: scpSecuritySchema,
+    audit: auditConfigSchema,
     billing: z
       .object({
         alertEmails: z.array(z.string().email()).min(1),

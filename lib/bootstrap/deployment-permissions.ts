@@ -25,10 +25,17 @@ const requirements = {
   'preflight': ['organizations:DescribeOrganization', 'organizations:ListRoots', 'organizations:ListAccounts', 'organizations:DescribeAccount', 'organizations:ListDelegatedAdministrators'],
   'scp-evidence-read': ['organizations:ListPoliciesForTarget'],
   'identity-discovery': ['sso:ListInstances'],
+  'identity-region-read': ['sso:ListRegions'],
   'permission-set-list': ['sso:ListPermissionSets'],
   'identitystore-read': ['identitystore:DescribeGroup', 'identitystore:GetGroupId', 'identitystore:ListGroups'],
   'organization-topology': ['organizations:CreateOrganizationalUnit', 'organizations:DescribeOrganizationalUnit', 'organizations:UpdateOrganizationalUnit', 'organizations:DeleteOrganizationalUnit', 'organizations:ListParents', 'organizations:ListChildren', 'organizations:ListOrganizationalUnitsForParent', 'organizations:ListAccountsForParent', 'organizations:ListTagsForResource', 'organizations:TagResource', 'organizations:UntagResource', 'organizations:CreateAccount', 'organizations:DescribeCreateAccountStatus', 'organizations:MoveAccount', 'organizations:ListPolicies', 'organizations:DescribePolicy', 'organizations:CreatePolicy', 'organizations:UpdatePolicy', 'organizations:DeletePolicy', 'organizations:AttachPolicy', 'organizations:DetachPolicy', 'organizations:ListTargetsForPolicy', 'organizations:EnablePolicyType'],
   'member-assumption': ['sts:AssumeRole'],
+  'cloudtrail-trail': ['cloudtrail:CreateTrail', 'cloudtrail:UpdateTrail', 'cloudtrail:StartLogging', 'cloudtrail:PutEventSelectors',
+    'cloudtrail:GetTrail', 'cloudtrail:GetTrailStatus', 'cloudtrail:GetEventSelectors', 'cloudtrail:AddTags', 'cloudtrail:RemoveTags', 'cloudtrail:ListTags'],
+  'cloudtrail-provider-read': ['cloudtrail:GetEventConfiguration', 'cloudtrail:GetInsightSelectors'],
+  'cloudtrail-provider-describe': ['cloudtrail:DescribeTrails'],
+  'cloudtrail-service-role-read': ['iam:GetRole'],
+  'cloudtrail-trusted-access-read': ['organizations:ListAWSServiceAccessForOrganization'],
 } satisfies Record<string, readonly string[]>;
 
 /** Same operation groups construct the real policy, not a test-only action mirror. */
@@ -42,6 +49,10 @@ export function managementPermissionStatements(input: { partition: string; accou
   const actions = (...groups: (keyof typeof requirements)[]) => [...new Set(groups.flatMap((name) => requirements[name]))];
   const grant = (groups: (keyof typeof requirements)[], resources: string[]) => new iam.PolicyStatement({ actions: actions(...groups), resources });
   const stack = `arn:${partition}:cloudformation:${region}:${accountId}:stack`;
+  const trail = `arn:${partition}:cloudtrail:${region}:${accountId}:trail/OrgForgeOrganizationTrail`;
+  const cloudTrailService = 'cloudtrail.amazonaws.com';
+  const serviceRole = `arn:${partition}:iam::${accountId}:role/aws-service-role`;
+  const cloudTrailRole = `${serviceRole}/${cloudTrailService}/AWSServiceRoleForCloudTrail`;
   const instanceAndSets = [`arn:${partition}:sso:::instance/*`, `arn:${partition}:sso:::permissionSet/*/*`];
   const reservedRoles = [
     `arn:${partition}:iam::${accountId}:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_*`,
@@ -54,6 +65,9 @@ export function managementPermissionStatements(input: { partition: string; accou
     grant(['inventory-list'], ['*']),
     grant(['assignment-stack-delete'], [`${stack}/${MGMT_ASSIGNMENTS_STACK}/*`]),
     grant(['identity-discovery'], ['*']),
+    // Confirm the Identity Center primary Region before excepting the archive admin role path.
+    new iam.PolicyStatement({ actions: actions('identity-region-read'), resources: [`arn:${partition}:sso:::instance/*`],
+      conditions: { StringEquals: { 'aws:RequestedRegion': region } } }),
     grant(['permission-set-list'], [`arn:${partition}:sso:::instance/*`]),
     grant(['permission-set-create', 'permission-set-read', 'permission-set-update', 'permission-set-delete'], instanceAndSets),
     // Sets provisioned in management require management execution for ALL
@@ -72,5 +86,14 @@ export function managementPermissionStatements(input: { partition: string; accou
     grant(['billing-view-read'], [`arn:${partition}:billing::${accountId}:billingview/*`]),
     grant(['identitystore-read'], ['*']),
     grant(['member-assumption'], [`arn:${partition}:iam::*:role/OrganizationAccountAccessRole`]),
+    grant(['cloudtrail-trail', 'cloudtrail-provider-read'], [trail]),
+    // Only the native CloudFormation provider needs DescribeTrails; the application uses exact GetTrail.
+    grant(['cloudtrail-provider-describe', 'cloudtrail-trusted-access-read'], ['*']),
+    grant(['cloudtrail-service-role-read'], [`${serviceRole}/organizations.amazonaws.com/AWSServiceRoleForOrganizations`, cloudTrailRole]),
+    new iam.PolicyStatement({ actions: ['organizations:EnableAWSServiceAccess'], resources: ['*'],
+      conditions: { StringEquals: { 'organizations:ServicePrincipal': cloudTrailService } } }),
+    new iam.PolicyStatement({ actions: ['iam:CreateServiceLinkedRole'],
+      resources: [cloudTrailRole],
+      conditions: { StringEquals: { 'iam:AWSServiceName': cloudTrailService } } }),
   ];
 }
