@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { parseGeneratedConfig, resolveConfig, selectRootId } from '../lib/config/generate.js';
-import generatedPlaceholder from '../config/organization.generated.js';
+import checkoutGenerated from '../config/organization.generated.js';
 import example from './fixtures/config.js';
 
 function validGenerated() {
@@ -15,8 +15,8 @@ function validGenerated() {
   };
 }
 
-test('placeholder file parses', () => {
-  expect(() => parseGeneratedConfig(generatedPlaceholder)).not.toThrow();
+test('checked-out generated config parses', () => {
+  expect(() => parseGeneratedConfig(checkoutGenerated)).not.toThrow();
 });
 
 test('resolve without generated (bootstrap path)', () => {
@@ -44,8 +44,9 @@ test('caller mismatch fails closed', () => {
 });
 
 test('empty-string account IDs throw when generated required', () => {
+  const generated = { ...validGenerated(), accountIds: { orgInfra: '', source: '' } };
   expect(() =>
-    resolveConfig(example, generatedPlaceholder, { allowMissingGenerated: false }),
+    resolveConfig(example, generated, { allowMissingGenerated: false }),
   ).toThrow(/incomplete/i);
 });
 
@@ -72,8 +73,8 @@ test('writeDiscoveredGenerated writes parseable pre-deploy file', async () => {
 });
 
 test('selectRootId falls back loudly on missing or empty root', () => {
-  for (const g of [null, generatedPlaceholder]) {
-    const selected = selectRootId(g as never);
+  for (const generated of [null, { ...validGenerated(), rootId: '' }]) {
+    const selected = selectRootId(generated);
     expect(selected.usedPlaceholder).toBe(true);
     expect(selected.rootId).toBe('r-placeholder');
   }
