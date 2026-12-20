@@ -38,6 +38,23 @@ const statusDeadlineMs = 10_000;
 const isError = (error: unknown, name: string) => error instanceof Error && error.name === name;
 class TrailUnreadableError extends Error {}
 
+function parseLiveArchivePolicy(policy: string): unknown {
+  const document = JSON.parse(policy) as { Statement?: {
+    Sid?: string;
+    Condition?: { ArnNotLike?: Record<string, unknown> };
+  }[] } | null;
+  if (Array.isArray(document?.Statement)) {
+    for (const statement of document.Statement) {
+      // S3 returns these singleton condition arrays as scalars. Keep all other policy checks exact.
+      if (statement?.Sid !== 'DenyArchiveObjectReads' && statement?.Sid !== 'DenyArchiveListingsAndExports') continue;
+      const condition = statement.Condition?.ArnNotLike;
+      const principal = condition?.['aws:PrincipalArn'];
+      if (condition && typeof principal === 'string') condition['aws:PrincipalArn'] = [principal];
+    }
+  }
+  return document;
+}
+
 /** Existing callers are account/Region-verified by approved Reconcile. New SDK clients are lazy and Region-bound. */
 export function createCloudTrailAwsAdapter(options: CloudTrailAwsAdapterOptions): CloudTrailReconcileDeps {
   const target = { ...options.target };
@@ -128,7 +145,7 @@ export function createCloudTrailAwsAdapter(options: CloudTrailAwsAdapterOptions)
     let actual: unknown;
     try {
       const { Policy } = await getBucketPolicy(bucket);
-      actual = Policy && JSON.parse(Policy);
+      actual = Policy && parseLiveArchivePolicy(Policy);
     } catch {
       throw new Error(`CloudTrail archive bucket policy unreadable for s3://${bucket}; operator recovery required`);
     }

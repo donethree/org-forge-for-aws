@@ -626,3 +626,37 @@ test('fails closed without logging bucket policy text when the live archive poli
   expect(f.writes).toEqual([]);
   expect(JSON.stringify(f.report.mock.calls)).not.toContain('sensitive-contents');
 });
+
+// S3's observed GetBucketPolicy representation differs only at these two values.
+function archivePolicyAsReturnedByS3(f: ReturnType<typeof fixture>, principalArn: string) {
+  const policy = structuredClone(f.archive.template.Resources.AuditBucketPolicy.Properties?.PolicyDocument) as {
+    Statement: { Sid: string; Condition?: { ArnNotLike?: Record<string, string | string[]> } }[];
+  };
+  for (const sid of ['DenyArchiveObjectReads', 'DenyArchiveListingsAndExports']) {
+    policy.Statement.find(statement => statement.Sid === sid)!.Condition!.ArnNotLike!['aws:PrincipalArn'] = principalArn;
+  }
+  return policy;
+}
+
+const s3AdminArn = 'arn:aws:iam::222222222222:role/aws-reserved/sso.amazonaws.com/eu-west-1/AWSReservedSSO_OrganizationAdmin_????????????????';
+
+test('accepts S3 singleton admin conditions without updating the owned archive', async () => {
+  const f = fixture();
+  f.s3.mockResolvedValue({ Policy: JSON.stringify(archivePolicyAsReturnedByS3(f, s3AdminArn)) });
+  await expect(reconcileCloudTrail(enabled, f.deps)).resolves.toBe('unchanged');
+  expect(f.writes).toEqual([]);
+});
+
+test.each(['changed admin ARN', 'missing deny', 'changed multi-principal condition'] as const)(
+  'rejects a normalized live archive policy with %s', async drift => {
+    const f = fixture();
+    const policy = archivePolicyAsReturnedByS3(f, drift === 'changed admin ARN' ? s3AdminArn.replace('222222222222', '333333333333') : s3AdminArn);
+    if (drift === 'missing deny') policy.Statement = policy.Statement.filter(s => s.Sid !== 'DenyArchiveObjectReads');
+    if (drift === 'changed multi-principal condition') {
+      policy.Statement.find(s => s.Sid === 'DenyArchiveListings')!.Condition!.ArnNotLike!['aws:PrincipalArn'] = s3AdminArn;
+    }
+    f.s3.mockResolvedValue({ Policy: JSON.stringify(policy) });
+    await expect(reconcileCloudTrail(enabled, f.deps)).rejects.toThrow(/archive bucket policy does not match/);
+    expect(f.writes).toEqual([]);
+  },
+);
