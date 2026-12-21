@@ -240,7 +240,7 @@ export async function runPhase2Command(env: NodeJS.ProcessEnv, options: { profil
     await reconcileCloudTrail(config.audit.cloudTrail, createCloudTrailAwsAdapter({
       target: { partition, organizationId, managementAccountId, orgInfraAccountId, homeRegion, identityCenterRegion },
       revision: cloudTrailRevision,
-      management: { cloudFormation: cfn, organizations: orgs, cloudTrail: { credentials } },
+      management: { cloudFormation: cfn, organizations: orgs, cloudTrail: { credentials }, iam: { credentials } },
       archive: { cloudFormation: archive.cfn, s3: { credentials: archiveCredentials } },
       ownership: {
         async readOwnership() {

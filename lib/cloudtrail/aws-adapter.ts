@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { CloudFormationClient } from '@aws-sdk/client-cloudformation';
 import { CloudTrailClient, GetEventSelectorsCommand, GetTrailCommand, GetTrailStatusCommand,
   type CloudTrailClientConfig, type Trail } from '@aws-sdk/client-cloudtrail';
+import { IAMClient, type IAMClientConfig } from '@aws-sdk/client-iam';
 import { DescribeOrganizationCommand, EnableAWSServiceAccessCommand, ListAWSServiceAccessForOrganizationCommand,
   type OrganizationsClient } from '@aws-sdk/client-organizations';
 import { GetBucketPolicyCommand, S3Client, type S3ClientConfig } from '@aws-sdk/client-s3';
@@ -10,6 +11,7 @@ import { applyOwnedCloudTrailStack, assertCloudTrailStackPreflight, CloudTrailNa
   type CloudTrailNativeDeps, type CloudTrailNativePreflight, type CloudTrailStackIntent } from './native-deploy.js';
 import { cloudFormationStackPartition } from './ownership.js';
 import type { CloudTrailReconcileDeps } from './reconcile.js';
+import { ensureCloudTrailServiceLinkedRole } from './service-linked-role.js';
 import { renderArchiveTemplate, renderTrailTemplate } from './templates.js';
 
 type ClientSource<Client extends { send: unknown }, Credentials> = { sender: Pick<Client, 'send'> } | { credentials: NonNullable<Credentials> };
@@ -24,6 +26,7 @@ export interface CloudTrailAwsAdapterOptions {
     cloudFormation: Pick<CloudFormationClient, 'send'>;
     organizations: Pick<OrganizationsClient, 'send'>;
     cloudTrail: ClientSource<CloudTrailClient, CloudTrailClientConfig['credentials']>;
+    iam: ClientSource<IAMClient, IAMClientConfig['credentials']>;
   };
   archive: {
     cloudFormation: Pick<CloudFormationClient, 'send'>;
@@ -63,9 +66,12 @@ export function createCloudTrailAwsAdapter(options: CloudTrailAwsAdapterOptions)
   const archiveNative = { ...ownership, now, driver: createCloudTrailNativeDriver(archive.cloudFormation) };
   const trailNative = { ...ownership, now, driver: createCloudTrailNativeDriver(management.cloudFormation) };
   let ct: Pick<CloudTrailClient, 'send'> | undefined;
+  let iam: Pick<IAMClient, 'send'> | undefined;
   let s3: Pick<S3Client, 'send'> | undefined;
   const cloudTrailClient = () => ct ??= ('sender' in management.cloudTrail ? management.cloudTrail.sender :
     new CloudTrailClient({ region: target.homeRegion, credentials: management.cloudTrail.credentials, maxAttempts: 1 }));
+  const iamClient = () => iam ??= ('sender' in management.iam ? management.iam.sender :
+    new IAMClient({ region: target.homeRegion, credentials: management.iam.credentials, maxAttempts: 1 }));
   const s3Client = () => s3 ??= ('sender' in archive.s3 ? archive.s3.sender :
     new S3Client({ region: target.homeRegion, credentials: archive.s3.credentials }));
 
@@ -271,6 +277,7 @@ export function createCloudTrailAwsAdapter(options: CloudTrailAwsAdapterOptions)
     async applyTrail({ target: runTarget, archiveBucket }) {
       const { trail } = pinnedForDeployment(runTarget);
       const names = cloudTrailNames(target);
+      if (!trail.physicalExists) await ensureCloudTrailServiceLinkedRole(iamClient(), target, () => recheckTrail(trail));
       // Native evidence can lead or lag CloudTrail's exact response; check both before a CREATE write.
       return (await applyOwnedCloudTrailStack(trailIntent(names, archiveBucket), trailNative,
         { expected: trail, beforeFirstMutation: () => confirmTrailStillAbsent(names, trail) })).changed;

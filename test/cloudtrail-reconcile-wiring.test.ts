@@ -1,6 +1,7 @@
 import { App } from 'aws-cdk-lib';
 import { CloudFormationClient } from '@aws-sdk/client-cloudformation';
 import { CloudTrailClient } from '@aws-sdk/client-cloudtrail';
+import { IAMClient, type Role } from '@aws-sdk/client-iam';
 import { IdentitystoreClient } from '@aws-sdk/client-identitystore';
 import { OrganizationsClient } from '@aws-sdk/client-organizations';
 import { S3Client } from '@aws-sdk/client-s3';
@@ -30,12 +31,16 @@ vi.mock('../lib/inventory/live-reader.js', () => ({ loadLiveInventory: fakes.loa
 vi.mock('../lib/pipeline/phase2.js', () => ({ runPhase2: fakes.phase2 }));
 vi.mock('../lib/pipeline/deploy-topology.js', () => ({ deployTemplate: fakes.deploy }));
 vi.mock('../lib/project-access/invocation.js', () => ({ runProjectAccessFromHandoff: fakes.publish }));
-vi.mock('../lib/bootstrap/credentials.js', async (original) => ({
-  ...await original<typeof import('../lib/bootstrap/credentials.js')>(),
-  createCredentialProvider: (chain: { roles: { roleArn: string }[] }) => async () => ({
-    accessKeyId: chain.roles.at(-1)?.roleArn.split(':')[4] ?? 'fixture-base', secretAccessKey: 'fixture',
-  }),
-}));
+vi.mock('../lib/bootstrap/credentials.js', async (original) => {
+  let provider = 0;
+  return {
+    ...await original<typeof import('../lib/bootstrap/credentials.js')>(),
+    createCredentialProvider: (chain: { roles: { roleArn: string }[] }) => {
+      const sessionToken = `fixture-provider-${++provider}`;
+      return async () => ({ accessKeyId: chain.roles.at(-1)?.roleArn.split(':')[4] ?? 'fixture-base', secretAccessKey: 'fixture', sessionToken });
+    },
+  };
+});
 
 const revision = 'a'.repeat(40);
 const management = '111111111111';
@@ -52,6 +57,9 @@ const archiveName = 'OrgForgeCloudTrailArchiveStack';
 const trailName = 'OrgForgeCloudTrailStack';
 const bucket = 'org-forge-cloudtrail-222222222222-us-west-2';
 const trailArn = 'arn:aws:cloudtrail:us-west-2:111111111111:trail/OrgForgeOrganizationTrail';
+const serviceRole: Role = { RoleName: 'AWSServiceRoleForCloudTrail', Path: '/aws-service-role/cloudtrail.amazonaws.com/',
+  Arn: 'arn:aws:iam::111111111111:role/aws-service-role/cloudtrail.amazonaws.com/AWSServiceRoleForCloudTrail',
+  RoleId: 'AROAFIXTURESERVICEROLE', CreateDate: new Date('2026-12-18T12:00:00.000Z') };
 const instance = 'arn:aws:sso:::instance/ssoins-1234567890123456';
 const set = 'arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-1234567890123456';
 const store = 'd-1234567890';
@@ -241,9 +249,11 @@ function fixture(options: { admin?: 'bound' | 'wrong-account' | 'extra-assignmen
       default: throw new Error(`unexpected CloudFormation ${sdk} ${name}`);
     }
   }) as never);
+  const connection = async ({ config }: CloudTrailClient | IAMClient) => ({ credentials: await config.credentials(), region: await config.region() });
+  let cloudTrailConnection: Awaited<ReturnType<typeof connection>> | undefined;
   vi.spyOn(CloudTrailClient.prototype, 'send').mockImplementation((async function (this: CloudTrailClient, command: { constructor: { name: string }; input: unknown }) {
-    expect(await this.config.credentials()).toMatchObject({ accessKeyId: management });
-    expect(await this.config.region()).toBe(region);
+    cloudTrailConnection = await connection(this);
+    expect(cloudTrailConnection).toMatchObject({ credentials: { accessKeyId: management }, region });
     expect(command.input).toEqual(command.constructor.name === 'GetEventSelectorsCommand' ? { TrailName: trailArn } : { Name: trailArn });
     events.push(command.constructor.name);
     switch (command.constructor.name) {
@@ -256,6 +266,23 @@ function fixture(options: { admin?: 'bound' | 'wrong-account' | 'extra-assignmen
       default: throw new Error(`unexpected CloudTrail ${command.constructor.name}`);
     }
   }) as never);
+  const iam = vi.spyOn(IAMClient.prototype, 'send').mockImplementation((async function (this: IAMClient, command: { constructor: { name: string }; input: unknown }) {
+    expect(await connection(this)).toEqual(cloudTrailConnection);
+    expect(await this.config.maxAttempts()).toBe(1);
+    events.push(command.constructor.name);
+    switch (command.constructor.name) {
+      case 'ListRolesCommand':
+        expect(command.input).toEqual({ PathPrefix: serviceRole.Path });
+        return { Roles: [], IsTruncated: false };
+      case 'CreateServiceLinkedRoleCommand':
+        expect(command.input).toEqual({ AWSServiceName: 'cloudtrail.amazonaws.com' });
+        return { Role: serviceRole };
+      case 'GetRoleCommand':
+        expect(command.input).toEqual({ RoleName: serviceRole.RoleName });
+        return { Role: serviceRole };
+      default: throw new Error(`unexpected IAM ${command.constructor.name}`);
+    }
+  }) as never);
   vi.spyOn(S3Client.prototype, 'send').mockImplementation((async function (this: S3Client, command: { constructor: { name: string }; input: unknown }) {
     expect(await this.config.credentials()).toMatchObject({ accessKeyId: infra });
     expect(await this.config.region()).toBe(region);
@@ -265,7 +292,7 @@ function fixture(options: { admin?: 'bound' | 'wrong-account' | 'extra-assignmen
     if (stages.get(archive) !== 'CREATE_COMPLETE') throw notFound('NoSuchBucket');
     return { Policy: JSON.stringify(archive.template.Resources.AuditBucketPolicy.Properties?.PolicyDocument) };
   }) as never);
-  return { events, writes, root, archive, current, disable: () => { raw.audit.cloudTrail.enabled = false; },
+  return { events, writes, root, archive, current, iam, disable: () => { raw.audit.cloudTrail.enabled = false; },
     removeDedicatedStacks: () => { stages.set(archive, 'missing'); stages.set(trail, 'missing'); },
     editDuringCreate: () => { editNative = 'prepare-archive'; }, editBeforeRootExecute: () => { editNative = 'before-root-execute'; },
     discardRootWrite: () => { skipRootApply = true; }, changeRootAccountResource: () => { changeRootAccountResource = true; },
@@ -293,6 +320,7 @@ test.each([false, true])('approved enabled Reconcile checks exact status after r
     expect(f.events.at(-1)).toBe('publish');
   }
   expect(f.events.some((name) => /CreateChangeSet|ExecuteChangeSet|DeleteStack/.test(name))).toBe(false);
+  expect(f.iam).not.toHaveBeenCalled();
   expect(f.writes).toEqual([]);
 });
 
@@ -302,6 +330,7 @@ test.each([false, true])('disabling an installed feature after manual removal le
   f.disable(); f.removeDedicatedStacks();
   await approved(publisher);
   expect(f.events).toEqual(publisher ? ['ready', 'handoff', 'publish'] : ['ready']);
+  expect(f.iam).not.toHaveBeenCalled();
   expect(f.root.template).toEqual(before);
   expect(f.writes).toEqual([]);
 });
@@ -316,10 +345,11 @@ test('a stopped owned trail fails Reconcile before any archive changes or projec
   expect(fakes.publish).not.toHaveBeenCalled();
 });
 
-test('standalone Phase2 does not inspect an enabled archive or trail', async () => {
+test('standalone Phase2 does not inspect IAM, the archive, or the trail when enabled', async () => {
   const f = fixture();
   await runPhase2Command({});
   expect(f.events).toEqual(['ready']);
+  expect(f.iam).not.toHaveBeenCalled();
   expect(f.writes).toEqual([]);
 });
 
@@ -385,10 +415,11 @@ test('the default first enable journals both native CREATEs before execution and
   const f = fixture({ empty: true });
   f.root.template.Description = 'unrelated native root content';
   await approved(true);
-  expect(f.events.filter((event) => /bucket-policy|ChangeSetCommand:|persist:|enable-trust|GetTrailStatusCommand|publish/.test(event) &&
+  expect(f.events.filter((event) => /bucket-policy|ChangeSetCommand:|persist:|enable-trust|ListRolesCommand|CreateServiceLinkedRoleCommand|GetRoleCommand|GetTrailStatusCommand|publish/.test(event) &&
       !event.startsWith('DescribeChangeSetCommand:'))).toEqual([
     'bucket-policy', `CreateChangeSetCommand:${archiveName}`, 'persist:pending/none', `ExecuteChangeSetCommand:${archiveName}`,
-    'persist:owned/none', 'bucket-policy', 'enable-trust', `CreateChangeSetCommand:${trailName}`, 'persist:owned/pending',
+    'persist:owned/none', 'bucket-policy', 'enable-trust', 'ListRolesCommand', 'CreateServiceLinkedRoleCommand', 'GetRoleCommand',
+    `CreateChangeSetCommand:${trailName}`, 'persist:owned/pending',
     `ExecuteChangeSetCommand:${trailName}`, 'persist:owned/owned', 'GetTrailStatusCommand', 'publish',
   ]);
   expect(f.root.template.Description).toBe('unrelated native root content');
