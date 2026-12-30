@@ -1,0 +1,24 @@
+{
+  "name": "portal-infra",
+  "projectType": "library",
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "vitest run --project portal-infra" }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": ["@portal/common-constructs:compile"],
+      "options": { "command": "tsc --project infra/tsconfig.json" }
+    },
+    "bundle-auth": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "outputs": ["{workspaceRoot}/dist/auth"],
+      "options": { "command": "pnpm run build:auth" }
+    },
+    "build": { "dependsOn": ["test", "typecheck", "bundle-auth"] }
+  }
+}

@@ -28,6 +28,7 @@ const config = {
   dns: { parentDomains: ['example.com'] },
   security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', scps: [] },
   audit: { cloudTrail: { enabled: true, retentionDays: 180 } },
+  portal: { enabled: false },
   billing: { alertEmails: ['aws-billing@example.com'] },
   // A project may optionally register an already-installed pipeline:
   // pipelineDiagnostics: { pipelines: [{ name: 'actual-pipeline-name', stackName: 'ActualPipelineStack' }] }

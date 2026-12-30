@@ -1,0 +1,214 @@
+{
+  "name": "portal.portal_api",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "packages/portal-api/portal_api",
+  "release": {
+    "version": {
+      "versionActions": "@nxlv/python/release/version-actions"
+    }
+  },
+  "tags": [],
+  "metadata": {
+    "generator": "py#fast-api",
+    "ports": [8000],
+    "apiName": "portal-api",
+    "apiType": "fast-api",
+    "auth": "custom",
+    "iac": "cdk"
+  },
+  "targets": {
+    "add": {
+      "executor": "@nxlv/python:add",
+      "options": {}
+    },
+    "assemble": {
+      "dependsOn": ["compile", "bundle", "openapi"]
+    },
+    "build": {
+      "dependsOn": [
+        "lint",
+        "compile",
+        "test",
+        "typecheck",
+        "bundle",
+        "openapi"
+      ],
+      "inputs": ["default", "^production"],
+      "options": {
+        "outputPath": "{workspaceRoot}/dist/{projectRoot}"
+      }
+    },
+    "bundle": {
+      "dependsOn": ["bundle-x86"]
+    },
+    "bundle-x86": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["compile"],
+      "cache": true,
+      "inputs": [
+        "production",
+        "^production",
+        "{workspaceRoot}/uv.lock",
+        "{workspaceRoot}/pyproject.toml",
+        "{workspaceRoot}/.python-version"
+      ],
+      "outputs": ["{workspaceRoot}/dist/{projectRoot}/bundle-x86"],
+      "options": {
+        "commands": [
+          "uv export --quiet --locked --no-dev --no-emit-workspace --project {projectRoot} --package portal-portal-api -o dist/{projectRoot}/bundle-x86/requirements.txt",
+          "uv pip install -n --require-hashes --no-deps --no-installer-metadata --no-compile-bytecode --python-platform x86_64-manylinux_2_28 --python-version 3.14 --target dist/{projectRoot}/bundle-x86 -r dist/{projectRoot}/bundle-x86/requirements.txt",
+          "uv pip install --offline -n --no-deps --no-installer-metadata --no-compile-bytecode --target dist/{projectRoot}/bundle-x86 dist/{projectRoot}/build/*.whl",
+          "shx cp {projectRoot}/run.sh dist/{projectRoot}/bundle-x86/run.sh",
+          "shx chmod +x dist/{projectRoot}/bundle-x86/run.sh"
+        ],
+        "parallel": false
+      }
+    },
+    "compile": {
+      "executor": "nx:run-commands",
+      "outputs": ["{workspaceRoot}/dist/{projectRoot}/build"],
+      "cache": true,
+      "inputs": [
+        "production",
+        "^production",
+        "{workspaceRoot}/uv.lock",
+        "{workspaceRoot}/pyproject.toml",
+        "{workspaceRoot}/.python-version"
+      ],
+      "options": {
+        "commands": [
+          {
+            "command": "uv lock --check",
+            "forwardAllArgs": false
+          },
+          {
+            "command": "uv build --clear --package portal-portal-api --out-dir dist/{projectRoot}/build",
+            "forwardAllArgs": false
+          }
+        ],
+        "parallel": false
+      }
+    },
+    "dev": {
+      "executor": "@nxlv/python:run-commands",
+      "continuous": true,
+      "options": {
+        "command": "uv run --locked uvicorn portal_api.main:app --reload --host 127.0.0.1 --port 8000",
+        "cwd": "{projectRoot}",
+        "env": {
+          "LOCAL_DEV": "true"
+        }
+      }
+    },
+    "format": {
+      "executor": "@nxlv/python:ruff-format",
+      "outputs": [],
+      "cache": true,
+      "inputs": ["default", "^production"],
+      "options": {
+        "filePatterns": ["portal_api", "tests"],
+        "check": true
+      },
+      "configurations": {
+        "fix": {
+          "check": false
+        },
+        "skip-lint": {
+          "check": false
+        }
+      }
+    },
+    "install": {
+      "executor": "@nxlv/python:install",
+      "options": {
+        "silent": false,
+        "args": "",
+        "verbose": false,
+        "debug": false
+      }
+    },
+    "lint": {
+      "executor": "@nxlv/python:ruff-check",
+      "dependsOn": ["format"],
+      "cache": true,
+      "inputs": ["default", "^production"],
+      "outputs": [],
+      "options": {
+        "lintFilePatterns": ["portal_api", "tests"]
+      },
+      "configurations": {
+        "fix": {
+          "fix": true
+        },
+        "skip-lint": {
+          "exitZero": true
+        }
+      }
+    },
+    "lock": {
+      "executor": "@nxlv/python:lock",
+      "options": {
+        "update": false
+      }
+    },
+    "openapi": {
+      "cache": true,
+      "inputs": [
+        "production",
+        "^production",
+        "{workspaceRoot}/uv.lock",
+        "{workspaceRoot}/pyproject.toml",
+        "{workspaceRoot}/.python-version"
+      ],
+      "executor": "nx:run-commands",
+      "outputs": ["{workspaceRoot}/dist/{projectRoot}/openapi"],
+      "options": {
+        "commands": [
+          "uv run --locked python {projectRoot}/scripts/generate_open_api.py \"dist/{projectRoot}/openapi/openapi.json\""
+        ]
+      }
+    },
+    "remove": {
+      "executor": "@nxlv/python:remove",
+      "options": {}
+    },
+    "serve": {
+      "executor": "@nxlv/python:run-commands",
+      "continuous": true,
+      "options": {
+        "command": "uv run --locked uvicorn portal_api.main:app --reload --host 127.0.0.1 --port 8000",
+        "cwd": "{projectRoot}"
+      }
+    },
+    "sync": {
+      "executor": "@nxlv/python:sync",
+      "options": {}
+    },
+    "test": {
+      "executor": "@nxlv/python:run-commands",
+      "outputs": [
+        "{workspaceRoot}/reports/{projectRoot}/unittests",
+        "{workspaceRoot}/coverage/{projectRoot}"
+      ],
+      "cache": true,
+      "options": {
+        "command": "uv run --locked pytest tests/",
+        "cwd": "{projectRoot}"
+      }
+    },
+    "typecheck": {
+      "cache": true,
+      "inputs": ["default", "^production"],
+      "executor": "@nxlv/python:run-commands",
+      "options": {
+        "command": "uv run --locked ty check",
+        "cwd": "{projectRoot}"
+      }
+    },
+    "update": {
+      "executor": "@nxlv/python:update",
+      "options": {}
+    }
+  }
+}

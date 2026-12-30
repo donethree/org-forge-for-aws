@@ -6,6 +6,7 @@ import { importedAccountsSchema } from '../imports/contracts.js';
 import { aliasPattern } from '../project-access/model.cjs';
 import { checkScpGuardrails, scpListSchema, scpSecuritySchema } from '../policies/catalog/contracts.js';
 import { auditConfigSchema } from '../cloudtrail/config.js';
+import { portalConfigSchema } from './portal.js';
 
 export function canonicalDomain(value: string): string {
   const domain = value.toLowerCase().replace(/\.$/, '');
@@ -134,6 +135,7 @@ export const OrganizationConfig = z
       .strict(),
     security: scpSecuritySchema,
     audit: auditConfigSchema,
+    portal: portalConfigSchema,
     billing: z
       .object({
         alertEmails: z.array(z.string().email()).min(1),
@@ -152,6 +154,9 @@ export const OrganizationConfig = z
   .superRefine((cfg, ctx) => {
     checkScpGuardrails(cfg, ctx);
     if (cfg.identity.permissions.diagnostics.enabled && !cfg.identity.enabled) ctx.addIssue({ code: 'custom', message: 'diagnostics requires identity.enabled' });
+    if (cfg.portal.enabled && !cfg.portal.suspended && !cfg.identity.enabled) {
+      ctx.addIssue({ code: 'custom', path: ['portal', 'enabled'], message: 'an active portal requires identity.enabled' });
+    }
     if (!cfg.identity.permissions.diagnostics.enabled && cfg.projects.some((p) => p.pipelineDiagnostics?.pipelines.length)) {
       ctx.addIssue({ code: 'custom', message: 'project pipeline registrations require diagnostics enabled' });
     }

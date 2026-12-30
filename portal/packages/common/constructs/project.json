@@ -1,0 +1,88 @@
+{
+  "name": "@portal/common-constructs",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/common/constructs/src",
+  "projectType": "library",
+  "tags": [],
+  "metadata": {
+    "generator": "ts#project"
+  },
+  "targets": {
+    "assemble": {
+      "dependsOn": [
+        "compile",
+        "@portal/portal-web:assemble",
+        "portal.portal_api:assemble"
+      ]
+    },
+    "build": {
+      "dependsOn": [
+        "lint",
+        "compile",
+        "test",
+        "@portal/portal-web:build",
+        "portal.portal_api:build"
+      ]
+    },
+    "compile": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["generate:portal-api-metadata"],
+      "outputs": ["{workspaceRoot}/dist/{projectRoot}/tsc"],
+      "options": {
+        "command": "tsc --build tsconfig.lib.json",
+        "cwd": "{projectRoot}"
+      }
+    },
+    "format": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["biome"],
+      "options": {
+        "command": "biome format {projectRoot}"
+      },
+      "configurations": {
+        "fix": {
+          "command": "biome format --write {projectRoot}"
+        },
+        "skip-lint": {
+          "command": "node -e \"\""
+        }
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "inputs": ["biome"],
+      "dependsOn": ["format"],
+      "options": {
+        "command": "biome lint {projectRoot}"
+      },
+      "configurations": {
+        "fix": {
+          "command": "biome check --write {projectRoot}"
+        },
+        "skip-lint": {
+          "command": "node -e \"\""
+        }
+      }
+    },
+    "generate:portal-api-metadata": {
+      "executor": "@aws/nx-plugin:open-api-codegen",
+      "dependsOn": ["portal.portal_api:openapi"],
+      "cache": true,
+      "inputs": [
+        {
+          "dependentTasksOutputFiles": "**/*.json"
+        }
+      ],
+      "outputs": [
+        "{workspaceRoot}/packages/common/constructs/src/generated/portal-api"
+      ],
+      "options": {
+        "generator": "ts-metadata",
+        "openApiSpecPath": "dist/packages/portal-api/openapi/openapi.json",
+        "outputPath": "packages/common/constructs/src/generated/portal-api"
+      }
+    }
+  }
+}

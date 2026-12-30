@@ -1,0 +1,41 @@
+autoInstallPeers: true
+allowBuilds:
+  nx: true
+  '@aws/nx-plugin': false
+  '@swc/core': true
+  esbuild: true
+  sharp: true
+packages:
+  - packages/*
+  - packages/common/*
+onlyBuiltDependencies:
+  - '@swc/core'
+  - esbuild
+  - nx
+  - sharp
+catalogMode: strict
+catalog:
+  '@aws/nx-plugin': 1.22.0
+  nx: 24.1.1
+  '@nx/js': 24.1.1
+  '@nx/workspace': 24.1.1
+  typescript: ~6.0.3
+  '@biomejs/biome': 2.6.11
+  '@types/node': 26.6.12
+  vite: 8.4.4
+  vitest: 5.1.2
+  '@vitest/coverage-v8': 5.1.2
+  jsdom: 29.1.1
+  '@nx/vitest': 24.1.1
+  '@aws-sdk/client-appconfig': 3.1194.0
+  tsx: 4.23.16
+  constructs: 10.8.1
+  aws-cdk-lib: 2.279.0
+  react: 19.3.1
+  react-dom: 19.3.1
+  '@nx/react': 24.1.1
+  '@vitest/ui': 5.1.2
+  '@nxlv/python': 23.6.0
+  shx: 0.4.0
+  '@aws-sdk/client-api-gateway': 3.1194.0
+  '@aws-sdk/client-iam': 3.1194.0

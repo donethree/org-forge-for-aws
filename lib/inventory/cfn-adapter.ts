@@ -68,7 +68,7 @@ function nextPage(token: string | undefined, seen: Set<string>): string | undefi
   return token;
 }
 
-export function createInventoryReader(client: CloudFormationClient,
+export function createInventoryReader(client: Sender,
   verifyScpCreateReview?: (intent: PendingScpCreate, stackId: string) => Promise<void>): InventoryReader {
   return {
     async readStack(name, pendingScpCreate): Promise<OwnedStackSnapshot | null> {
