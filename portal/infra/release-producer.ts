@@ -18,6 +18,10 @@ import type {
   PortalReleaseManifest,
 } from '../../lib/portal/contracts.js';
 import {
+  type PortalProducerDigestExport,
+  writePortalProducerEnvelope,
+} from '../../lib/portal/producer-envelope.js';
+import {
   PORTAL_BASE_TEMPLATES,
   PORTAL_CUSTOM_TEMPLATES,
   PORTAL_ZIP_PATHS,
@@ -99,7 +103,10 @@ export function writePortalRelease(
   output: string,
   templateBytes: ReadonlyMap<string, Buffer>,
   zipBytes: ReadonlyMap<string, Buffer>,
-): PortalReleaseManifest {
+): {
+  manifest: PortalReleaseManifest;
+  digestExport: PortalProducerDigestExport<'release'>;
+} {
   const templates = {
     ...PORTAL_BASE_TEMPLATES,
     ...(portal.hostname !== undefined
@@ -126,12 +133,12 @@ export function writePortalRelease(
   for (const dir of ['templates', 'assets']) mkdirSync(join(output, dir));
   for (const path of paths)
     writeFileSync(join(output, path), files.get(path)!, { flag: 'wx' });
-  writeFileSync(
-    join(output, 'release.json'),
-    `${JSON.stringify(manifest, null, 2)}\n`,
-    { flag: 'wx' },
+  const digestExport = writePortalProducerEnvelope(
+    'release',
+    output,
+    Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8'),
   );
-  return manifest;
+  return { manifest, digestExport };
 }
 
 const portalWorkspace = fileURLToPath(new URL('../', import.meta.url));
@@ -139,7 +146,7 @@ const portalWorkspace = fileURLToPath(new URL('../', import.meta.url));
 export function runPortalReleaseCli(
   args: string[],
   portalRoot = portalWorkspace,
-): void {
+): PortalProducerDigestExport<'release'> {
   const { values, tokens } = parseArgs({
     args,
     strict: true,
@@ -201,12 +208,12 @@ export function runPortalReleaseCli(
   try {
     const phases = definePortalReleasePhases(request, roots, scratch);
     const assembly = phases.app.synth();
-    writePortalRelease(
+    return writePortalRelease(
       request,
       output,
       readPortalPhaseBytes(phases, assembly.directory),
       files,
-    );
+    ).digestExport;
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

@@ -1,5 +1,6 @@
 import { crc32 } from 'node:zlib';
 import { PORTAL_ZIP_PATHS } from './release.js';
+import { portalStaticCss, portalStaticJs, verifyPortalStaticIndex } from './static-layout.js';
 
 type AssetZipPath = typeof PORTAL_ZIP_PATHS[keyof typeof PORTAL_ZIP_PATHS];
 
@@ -11,6 +12,21 @@ const maxTreeEntries = 20_000;
 
 /** Validate the current writer's canonical ZIP32 STORE layout. Never extract or expose member bytes. */
 export function assertPortalStoreZip(path: AssetZipPath, bytes: Uint8Array): void {
+  parsePortalStoreZip(path, bytes);
+}
+
+/** In-memory only. Call with the bounded copy of the retained static ZIP, never a second reader. */
+export function copyPortalStaticMembers(bytes: Uint8Array) {
+  const { members, zip } = parsePortalStoreZip(PORTAL_ZIP_PATHS.static, bytes);
+  const files = [...members].map(([name, { start, end }]) => ({ name, bytes: zip.subarray(start, end) }));
+  const [js, css] = verifyPortalStaticIndex(files);
+  return [js, css, 'favicon.ico', 'index.html'].map(name => {
+    const { start, end } = members.get(name)!;
+    return { name, bytes: Buffer.from(zip.subarray(start, end)) };
+  });
+}
+
+function parsePortalStoreZip(path: AssetZipPath, bytes: Uint8Array) {
   const zip = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const fail = (): never => { throw new Error(`invalid portal ZIP: ${path}`); };
   const u16 = (offset: number) => zip.readUInt16LE(offset);
@@ -26,7 +42,7 @@ export function assertPortalStoreZip(path: AssetZipPath, bytes: Uint8Array): voi
   let previous = '';
   const directories = new Map<string, string>();
   const seen = new Set<string>();
-  const sizes = new Map<string, number>();
+  const members = new Map<string, { start: number; end: number }>();
   for (let i = 0; i < count; i++) {
     // Bounds before reading any header fields; cursors force contiguous, non-overlapping records.
     if (local + 30 > start || central + 46 > end || u32(local) !== 0x04034b50 || u32(central) !== 0x02014b50 ||
@@ -69,26 +85,30 @@ export function assertPortalStoreZip(path: AssetZipPath, bytes: Uint8Array): voi
 
     const mode = (name === 'run.sh' ? 0o100755 : 0o100644) * 0x10000;
     if (u32(central + 38) !== mode || crc32(zip.subarray(dataStart, dataEnd)) !== u32(local + 14)) fail();
-    sizes.set(name, size);
+    members.set(name, { start: dataStart, end: dataEnd });
     local = dataEnd;
     central = next;
   }
   if (local !== start || central !== end) fail();
 
-  const nonempty = (name: string) => (sizes.get(name) ?? 0) > 0;
+  const nonempty = (name: string) => {
+    const member = members.get(name);
+    return member !== undefined && member.end > member.start;
+  };
   switch (path) {
     case PORTAL_ZIP_PATHS.auth:
-      if (sizes.size !== 1 || !nonempty('index.cjs')) fail();
+      if (members.size !== 1 || !nonempty('index.cjs')) fail();
       break;
     case PORTAL_ZIP_PATHS.static: {
-      const names = [...sizes.keys()];
+      const names = [...members.keys()];
       if (names.length !== 4 || !nonempty('index.html') || !nonempty('favicon.ico') ||
-          !names.some((name) => /^assets\/index-[A-Za-z0-9_-]+\.js$/.test(name) && nonempty(name)) ||
-          !names.some((name) => /^assets\/index-[A-Za-z0-9_-]+\.css$/.test(name) && nonempty(name))) fail();
+          !names.some((name) => portalStaticJs.test(name) && nonempty(name)) ||
+          !names.some((name) => portalStaticCss.test(name) && nonempty(name))) fail();
       break;
     }
     case PORTAL_ZIP_PATHS.python:
       if (!pythonEntrypoints.every(nonempty)) fail();
       break;
   }
+  return { members, zip };
 }

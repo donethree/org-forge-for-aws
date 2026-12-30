@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   DescribeStacksCommand, GetTemplateCommand, ListStackResourcesCommand, ListStacksCommand,
   type ListStackResourcesOutput, type ListStacksOutput,
@@ -6,7 +9,7 @@ import {
 import { DescribeAccountCommand, DescribeOrganizationCommand } from '@aws-sdk/client-organizations';
 import { GetCallerIdentityCommand } from '@aws-sdk/client-sts';
 import { describe, expect, it, vi } from 'vitest';
-import { produceClosedPortalBindings, type PortalNativeClients } from '../lib/portal/native-evidence.js';
+import { produceClosedPortalBindings, writeClosedPortalBindings, type PortalNativeClients } from '../lib/portal/native-evidence.js';
 import { PORTAL_BASE_TEMPLATES, PORTAL_ZIP_PATHS, verifyPortalRelease } from '../lib/portal/release.js';
 import type { OwnedStackSnapshot } from '../lib/inventory/types.js';
 import { portalNativeFixture } from './fixtures/portal-native.js';
@@ -103,6 +106,52 @@ function releaseFixture() {
 }
 
 describe('read-only native evidence and closed binding artifact', () => {
+  it('writes only the previous exact binding bytes and returns their fixed digest export', async () => {
+    const f = fixture();
+    const root = mkdtempSync(join(tmpdir(), 'portal-bindings-test-'));
+    try {
+      const output = join(root, 'bindings');
+      const result = await writeClosedPortalBindings(f.input, f.clients, output);
+      const file = readFileSync(join(output, 'bindings.json'));
+      expect(readdirSync(output)).toEqual(['bindings.json']);
+      expect(file).toEqual(await produceClosedPortalBindings(f.input, f.clients));
+      expect(result).toEqual({ name: 'ORG_FORGE_PORTAL_BINDINGS_SHA256', value: createHash('sha256').update(file).digest('hex') });
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it('does not return a digest or create an artifact on evidence failure', async () => {
+    const f = fixture();
+    f.state.deny = true;
+    const root = mkdtempSync(join(tmpdir(), 'portal-bindings-test-'));
+    try {
+      const output = join(root, 'bindings');
+      await expect(writeClosedPortalBindings(f.input, f.clients, output)).rejects.toThrow(/^portal native foundation evidence is unavailable$/);
+      expect(existsSync(output)).toBe(false);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it('never reads or relabels a previous output as the current binding', async () => {
+    const f = fixture();
+    const root = mkdtempSync(join(tmpdir(), 'portal-bindings-test-'));
+    try {
+      const existing = join(root, 'existing');
+      mkdirSync(existing);
+      writeFileSync(join(existing, 'bindings.json'), 'old binding');
+      const link = join(root, 'link');
+      symlinkSync(existing, link);
+      for (const output of [existing, link]) {
+        await expect(writeClosedPortalBindings(f.input, f.clients, output)).rejects.toThrow(/^portal bindings artifact write failed$/);
+      }
+      expect(readFileSync(join(existing, 'bindings.json'), 'utf8')).toBe('old binding');
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   it('serializes only verified foundation data for the exact source revision, with no app/runtime or browser proof', async () => {
     const f = fixture();
     const bytes = await produceClosedPortalBindings(f.input, f.clients);

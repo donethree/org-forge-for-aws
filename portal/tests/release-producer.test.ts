@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Template } from 'aws-cdk-lib/assertions';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { PortalDeploymentBindings } from '../../lib/portal/contracts.js';
@@ -466,9 +467,14 @@ it.each([undefined, 'Portal.example.org'])(
     const root = fixture();
     const { inputs, phases, files, templates } = renderFixture(root, hostname);
     const outDir = join(root, 'release');
-    writePortalRelease(inputs, outDir, templates, files);
+    const result = writePortalRelease(inputs, outDir, templates, files);
     const manifestBytes = readFileSync(join(outDir, 'release.json'));
     const manifest = JSON.parse(manifestBytes.toString('utf8'));
+    expect(result.manifest).toEqual(manifest);
+    expect(result.digestExport).toEqual({
+      name: 'ORG_FORGE_PORTAL_RELEASE_SHA256',
+      value: createHash('sha256').update(manifestBytes).digest('hex'),
+    });
     const emitted = new Map([['release.json', manifestBytes]]);
     const expectedNames = [
       ...baseAssets,
@@ -656,6 +662,35 @@ it('does not overwrite an existing release directory', () => {
   expect(readFileSync(join(output, 'release.json'), 'utf8')).toBe(
     'previous bytes',
   );
+});
+
+it('the digest-only Build entrypoint emits nothing on a producer failure', () => {
+  const portalDir = fileURLToPath(new URL('../', import.meta.url));
+  const root = tempDir();
+  const output = join(root, 'release');
+  const run = spawnSync(
+    'pnpm',
+    [
+      '--config.verify-deps-before-run=false',
+      'exec',
+      'tsx',
+      'infra/release-export.ts',
+      '--input',
+      join(root, 'private-input.json'),
+      '--approved-revision',
+      revision,
+      '--source-revision',
+      revision,
+      '--out-dir',
+      output,
+    ],
+    { cwd: portalDir, encoding: 'utf8' },
+  );
+  expect(run.error).toBeUndefined();
+  expect(run.status).toBe(1);
+  expect(run.stdout).toBe('');
+  expect(run.stderr).toBe('Portal release digest producer failed\n');
+  expect(existsSync(output)).toBe(false);
 });
 
 it('keeps all template and manifest bytes stable across independent fixture builds', () => {

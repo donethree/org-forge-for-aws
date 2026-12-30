@@ -1,12 +1,16 @@
 import { z } from 'zod';
 import type { PortalDeploymentBindings } from './contracts.js';
 import { assertPortalStoreZip } from './release-store-zip.js';
-import { assertPortalArtifactDigest, PORTAL_ZIP_PATHS, portalReleaseExpectedSchema, validatePortalReleaseEnvelopes } from './release.js';
+import {
+  assertPortalArtifactDigest, PORTAL_BASE_TEMPLATES, PORTAL_CUSTOM_TEMPLATES, PORTAL_ZIP_PATHS,
+  portalReleaseExpectedSchema, validatePortalReleaseEnvelopes,
+} from './release.js';
 
-const immutableId = z.string().max(512).regex(/^[\x21-\x7e]+$/).refine((value) => value.toLowerCase() !== 'null');
-const readerMetadata = z.strictObject({ kind: z.enum(['build', 'bindings']), immutableId });
+export const portalDeployReadScopeId = z.string().min(1).max(512)
+  .refine((value) => !/[^\x21-\x7e]/.test(value) && value.toLowerCase() !== 'null');
+const readerMetadata = z.strictObject({ kind: z.enum(['build', 'bindings']), immutableId: portalDeployReadScopeId });
 const invocation = portalReleaseExpectedSchema.extend({
-  customTemplates: z.boolean(), buildArtifactId: immutableId, bindingsArtifactId: immutableId,
+  customTemplates: z.boolean(), buildArtifactId: portalDeployReadScopeId, bindingsArtifactId: portalDeployReadScopeId,
 });
 
 /** Only a trusted adapter can associate this metadata with a specific immutable artifact instance. */
@@ -23,9 +27,19 @@ export type VerifiedPortalDeployInput = Readonly<{
 }>;
 
 const MiB = 1024 * 1024;
-const buildLimits = new Map([
-  ['release.json', 16 * 1024], ['assets/auth.zip', 8 * MiB], ['assets/static.zip', 16 * MiB], ['assets/python.zip', 64 * MiB],
+const buildLimits = new Map<string, number>([
+  ['release.json', 16 * 1024], [PORTAL_ZIP_PATHS.auth, 8 * MiB], [PORTAL_ZIP_PATHS.static, 16 * MiB], [PORTAL_ZIP_PATHS.python, 64 * MiB],
+  ...Object.values(PORTAL_BASE_TEMPLATES).map((path) => [path, MiB] as const),
 ]);
+const customBuildPaths = new Set<string>(Object.values(PORTAL_CUSTOM_TEMPLATES));
+
+/** Exact registry; never normalize a member name or deduce a limit from its suffix. */
+export function portalDeployArtifactSizeLimit(
+  kind: PortalDeployArtifactReader['metadata']['kind'], path: string, customTemplates: boolean,
+): number | undefined {
+  if (kind === 'bindings') return path === 'bindings.json' ? MiB : undefined;
+  return buildLimits.get(path) ?? (customTemplates && customBuildPaths.has(path) ? MiB : undefined);
+}
 
 async function snapshot(reader: PortalDeployArtifactReader, path: string, maxBytes: number): Promise<Uint8Array> {
   let bytes: Uint8Array | undefined;
@@ -65,8 +79,8 @@ export async function verifyPortalDeployInput(
     throw new Error('portal artifact identity mismatch');
   }
 
-  const releaseFile = await snapshot(build, 'release.json', buildLimits.get('release.json')!);
-  const bindingsFile = await snapshot(bound, 'bindings.json', MiB);
+  const releaseFile = await snapshot(build, 'release.json', portalDeployArtifactSizeLimit('build', 'release.json', customTemplates)!);
+  const bindingsFile = await snapshot(bound, 'bindings.json', portalDeployArtifactSizeLimit('bindings', 'bindings.json', customTemplates)!);
   const { manifest, bindings } = validatePortalReleaseEnvelopes(
     parseJson(releaseFile, 'release.json'), parseJson(bindingsFile, 'bindings.json'), releaseExpected,
   );
@@ -74,7 +88,9 @@ export async function verifyPortalDeployInput(
 
   const files = new Map([['release.json', releaseFile]]);
   for (const { path, sha256 } of manifest.artifacts) {
-    const bytes = await snapshot(build, path, buildLimits.get(path) ?? MiB);
+    const limit = portalDeployArtifactSizeLimit('build', path, customTemplates);
+    if (limit === undefined) throw new Error('unexpected portal artifact path');
+    const bytes = await snapshot(build, path, limit);
     assertPortalArtifactDigest(path, sha256, bytes);
     if (path === PORTAL_ZIP_PATHS.auth || path === PORTAL_ZIP_PATHS.python || path === PORTAL_ZIP_PATHS.static) {
       assertPortalStoreZip(path, bytes);

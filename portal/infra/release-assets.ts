@@ -10,6 +10,7 @@ import {
 import { join, resolve } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { PORTAL_ZIP_PATHS } from '../../lib/portal/release.js';
+import { portalStaticCss as css, portalStaticJs as js, verifyPortalStaticIndex } from '../../lib/portal/static-layout.js';
 
 const outputRoots = {
   authAssetPath: 'dist/auth',
@@ -91,50 +92,6 @@ const pythonPackages = new Set([
   'wrapt',
   'wrapt-stubs',
 ]);
-const js = /^assets\/index-[A-Za-z0-9_-]+\.js$/;
-const css = /^assets\/index-[A-Za-z0-9_-]+\.css$/;
-
-// The Nx/Vite build emits this fixed shell, not arbitrary HTML. Match the
-// whole document so comments, extra tags/attributes and a different base URL
-// cannot masquerade as the approved entrypoints. Hashes come from the build.
-const staticIndexShape = new RegExp(
-  [
-    /^<!DOCTYPE html>/,
-    /<html lang="[a-zA-Z0-9-]+">/,
-    /<head>/,
-    /<meta charset="utf-8"\s*\/?>/,
-    /<title>[^<>]*<\/title>/,
-    /<base href="\/"\s*\/?>/,
-    /<meta name="viewport" content="[^"<>]*"\s*\/?>/,
-    /<link rel="icon" type="image\/x-icon" href="\/favicon\.ico"\s*\/?>/,
-    /<script type="module"(?:\s+crossorigin)? src="\/([^"<>]+)"><\/script>/,
-    /<link rel="stylesheet"(?:\s+crossorigin)? href="\/([^"<>]+)"\s*\/?>/,
-    /<\/head>/,
-    /<body>/,
-    /<div id="root"><\/div>/,
-    /<\/body>/,
-    /<\/html>$/,
-  ]
-    .map((part) => part.source)
-    .join('\\s*'),
-);
-
-function verifyStaticIndex(files: readonly File[]): void {
-  const index = files.find(({ name }) => name === 'index.html')!;
-  const match = staticIndexShape.exec(index.bytes.toString('utf8').trim());
-  if (!match || !js.test(match[1]) || !css.test(match[2])) {
-    throw new Error('Unexpected static index or asset reference');
-  }
-  if (
-    files.length !== 4 ||
-    ![match[1], match[2]].every((asset) =>
-      files.some(({ name, bytes }) => name === asset && bytes.length > 0),
-    )
-  ) {
-    throw new Error('Static index does not match the packaged assets');
-  }
-}
-
 function approvedDirectory(root: string, relative: string): string {
   let path = root;
   for (const segment of ['', ...relative.split('/')]) {
@@ -279,7 +236,7 @@ function readTree(root: string, kind: AssetKind): File[] {
     if (!files.some((file) => file.name === name && file.bytes.length > 0))
       throw new Error(`Missing or empty ${kind} asset: ${name}`);
   }
-  if (kind === 'static') verifyStaticIndex(files);
+  if (kind === 'static') verifyPortalStaticIndex(files);
   return files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 

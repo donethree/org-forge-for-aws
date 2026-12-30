@@ -7,6 +7,7 @@ import { createInventoryReader } from '../inventory/cfn-adapter.js';
 import { installationIdentity } from '../inventory/types.js';
 import { readPortalFoundationData } from './bindings.js';
 import type { PortalDeploymentBindings } from './contracts.js';
+import { writePrivatePortalBindingsEnvelope, type PortalProducerDigestExport } from './producer-envelope.js';
 import { portalReleaseRevisionSchema } from './release.js';
 
 /** Privileged code supplies these already scoped clients separately from source input. No default clients, credentials or fallback roles. */
@@ -61,4 +62,12 @@ export async function produceClosedPortalBindings(source: unknown, clients: Port
     // Never include SDK errors, raw outputs, policies, user data, or pagination tokens in diagnostics.
     throw new Error('portal native foundation evidence is unavailable');
   }
+}
+
+/** Write the private artifact into a fresh directory under a trusted parent. No output or export on failed evidence. */
+export async function writeClosedPortalBindings(
+  source: unknown, clients: PortalNativeClients, output: string,
+): Promise<PortalProducerDigestExport<'bindings'>> {
+  const bytes = await produceClosedPortalBindings(source, clients);
+  return writePrivatePortalBindingsEnvelope(output, bytes);
 }
