@@ -47,6 +47,9 @@ importers:
       '@aws-sdk/client-organizations':
         specifier: ^3
         version: 3.1149.0
+      '@aws-sdk/client-pricing-plan-manager':
+        specifier: 3.1149.0
+        version: 3.1149.0
       '@aws-sdk/client-s3':
         specifier: 3.1149.0
         version: 3.1149.0
@@ -169,6 +172,10 @@ packages:
 
   '@aws-sdk/client-organizations@3.1149.0':
     resolution: {integrity: sha512-RP1IJVkQtZ0ySsTrbZnCdOUthcFjhJPD6XikTNrOzVO9pFAebbgvWWFLBvtRy5eohMZ4VSPwsWMCS4dn6RhUnw==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-pricing-plan-manager@3.1149.0':
+    resolution: {integrity: sha512-MLz2W2g9jdem4cw/Xpvu0uJafy55CoSvQNusXn9LGhfgQNbsWYn7+IDD2xagjhsdMU0UCdn06rwrJQLfwbQvCQ==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-s3@3.1149.0':
@@ -1027,6 +1034,17 @@ snapshots:
       tslib: 2.8.1
 
   '@aws-sdk/client-organizations@3.1149.0':
+    dependencies:
+      '@aws-sdk/core': 3.978.2
+      '@aws-sdk/credential-provider-node': 3.972.85
+      '@aws-sdk/types': 3.974.6
+      '@smithy/core': 3.35.2
+      '@smithy/fetch-http-handler': 5.8.0
+      '@smithy/node-http-handler': 4.12.1
+      '@smithy/types': 4.19.0
+      tslib: 2.8.1
+
+  '@aws-sdk/client-pricing-plan-manager@3.1149.0':
     dependencies:
       '@aws-sdk/core': 3.978.2
       '@aws-sdk/credential-provider-node': 3.972.85

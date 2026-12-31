@@ -15,6 +15,7 @@ const customTemplates = {
 function fixture() {
   const templates = {
     regionalClosed: 'templates/regional-closed.json', regionalBoundClosed: 'templates/regional-bound-closed.json',
+    regionalPayerClosed: 'templates/regional-payer-closed.json',
     regionalDefault: 'templates/regional-default.json', edgeDefault: 'templates/edge-default.json',
     managementReaders: 'templates/management-readers.json',
   };
@@ -48,6 +49,7 @@ describe('portal release package preflight (not deployment authorization)', () =
     expect(read.mock.calls.map(([path]) => path).sort()).toEqual([
       'assets/auth.zip', 'assets/python.zip', 'assets/static.zip', 'templates/edge-default.json',
       'templates/management-readers.json', 'templates/regional-bound-closed.json', 'templates/regional-closed.json', 'templates/regional-default.json',
+      'templates/regional-payer-closed.json',
     ]);
   });
 
@@ -104,14 +106,24 @@ describe('portal release package preflight (not deployment authorization)', () =
     expect(read).not.toHaveBeenCalled();
   });
 
-  it('reads all thirteen artifacts when the optional custom registry is complete', () => {
+  it('reads all fourteen artifacts when the optional custom registry is complete', () => {
     const { release, bindings, read } = customFixture();
     expect(verifyPortalRelease(release, bindings, expected, read)).toEqual(bindings);
     const paths = read.mock.calls.map(([path]) => path);
-    expect(paths).toHaveLength(13);
+    expect(paths).toHaveLength(14);
     expect(paths).toEqual(expect.arrayContaining([
       'templates/zone.json', 'templates/certificate.json', 'templates/edge-staged.json', 'templates/edge-active.json', 'templates/regional-custom.json',
     ]));
+  });
+
+  it('rejects legacy, missing, or substituted payer-closed registrations before reading bytes', () => {
+    const { release, bindings, read } = fixture();
+    const { regionalPayerClosed, ...legacy } = release.templates;
+    const withoutPayer = release.artifacts.filter(({ path }) => path !== regionalPayerClosed);
+    expect(() => verifyPortalRelease({ ...release, templates: legacy, artifacts: withoutPayer }, bindings, expected, read)).toThrow(/template registry/i);
+    expect(() => verifyPortalRelease({ ...release, artifacts: withoutPayer }, bindings, expected, read)).toThrow(/missing required portal artifacts/i);
+    expect(() => verifyPortalRelease({ ...release, templates: { ...legacy, regionalPayerClosed: legacy.regionalBoundClosed } }, bindings, expected, read)).toThrow(/template registry/i);
+    expect(read).not.toHaveBeenCalled();
   });
 
   it('rejects a partial custom template registry or any missing custom artifact before reading bytes', () => {

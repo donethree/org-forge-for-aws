@@ -98,7 +98,7 @@ describe('portal transition planning over pinned readback (no operations)', () =
   it.each([
     undefined,
     { outcome: 'missing' }, { outcome: 'failed' }, { outcome: 'quota' }, { outcome: 'region-denied' },
-    { ...free, status: 'SYNC_IN_PROGRESS' }, { ...free, currentTier: 'PRO' }, { ...free, region: 'us-west-2' },
+    { ...free, status: 'SYNC_IN_PROGRESS' }, { ...free, status: 'FAILED' }, { ...free, currentTier: 'PRO' }, { ...free, region: 'us-west-2' },
     { ...free, arn: `${free.arn}-different` },
     { ...free, resourceArns: [edge.distributionArn, `${edge.webAclArn}-different`] },
     { ...free, resourceArns: [...free.resourceArns, free.resourceArns[1]] },
@@ -106,6 +106,13 @@ describe('portal transition planning over pinned readback (no operations)', () =
     const live = installed();
     const ingress = { mode: 'closed' as const, boundDistributionArn: edge.distributionArn, canonicalHistory: { state: 'never-opened' as const } };
     expect(planPortalTransition(plain, { ...live, ingress, subscription })).toBe('close');
+  });
+
+  it('cannot open with a matching but regionless subscription ARN', () => {
+    const live = installed();
+    const arn = free.arn.replace('us-east-1', '');
+    const ingress = { mode: 'closed' as const, boundDistributionArn: edge.distributionArn, canonicalHistory: { state: 'never-opened' as const } };
+    expect(planPortalTransition(plain, { ...live, ingress, edge: { ...edge, subscriptionArn: arn }, subscription: { ...free, arn } })).toBe('close');
   });
 
   it('does not activate on a staged alias with pending or misbound subscription zone', () => {

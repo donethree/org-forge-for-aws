@@ -49,6 +49,7 @@ const baseTemplates = [
   'regional-bound-closed',
   'regional-closed',
   'regional-default',
+  'regional-payer-closed',
 ];
 const customTemplates = [
   'certificate',
@@ -638,6 +639,154 @@ it.each([undefined, 'Portal.example.org'])(
   },
 );
 
+it('publishes the same isolated payer version before either regional opening without changing the closed ingress', () => {
+  const { templates } = renderFixture(fixture(), 'portal.example.org');
+  function read(name: string) {
+    const bytes = templates.get(`templates/${name}.json`);
+    expect(bytes, name).toBeDefined();
+    return Template.fromJSON(JSON.parse(bytes!.toString('utf8')));
+  }
+  const initial = read('regional-closed');
+  const bound = read('regional-bound-closed');
+  const payer = read('regional-payer-closed');
+  const versionId = 'PortalPayerReaderVersion';
+  const policyId = 'PortalPayerRoleAssumption';
+  const billingParameter = 'PortalBillingMetricsReaderRoleArn';
+  const hashParameter = 'PortalPythonZipCodeSha256';
+  const outputId = 'PortalPayerReaderVersionArn';
+  const reader = (template: Template) =>
+    template.findResources('AWS::Lambda::Function', {
+      Properties: { FunctionName: 'OrgForgePortalPayerReader' },
+    });
+  const [readerId] = Object.keys(reader(payer));
+  const config = reader(payer)[readerId].Properties;
+  const roleId = config.Role['Fn::GetAtt'][0];
+  expect(config).toMatchObject({
+    Runtime: 'python3.14',
+    Handler: 'portal_api.cost_reader.lambda_handler',
+  });
+  expect(config.Environment.Variables).toEqual({
+    PORTAL_BILLING_METRICS_ROLE_ARN: { Ref: billingParameter },
+  });
+  expect(config.Code).toEqual({
+    S3Bucket: { Ref: 'LambdaAssetBucket' },
+    S3Key: { Ref: 'LambdaAssetKey' },
+    S3ObjectVersion: { Ref: 'LambdaAssetObjectVersion' },
+  });
+  payer.resourceCountIs('AWS::Lambda::Version', 1);
+  payer.resourceCountIs('AWS::Lambda::Alias', 0);
+  payer.hasResourceProperties('AWS::Lambda::Version', {
+    FunctionName: { Ref: readerId },
+    CodeSha256: { Ref: hashParameter },
+  });
+  const staged = payer.toJSON();
+  expect(staged.Resources[versionId].DependsOn).toContain(readerId);
+  expect(staged.Outputs[outputId]).toEqual({ Value: { Ref: versionId } });
+  expect(payer.findResources('AWS::IAM::Policy')).toEqual({
+    [policyId]: {
+      Type: 'AWS::IAM::Policy',
+      Properties: {
+        PolicyName: policyId,
+        Roles: [{ Ref: roleId }],
+        PolicyDocument: {
+          Version: '2012-10-17',
+          Statement: [
+            {
+              Effect: 'Allow',
+              Action: 'sts:AssumeRole',
+              Resource: { Ref: billingParameter },
+            },
+          ],
+        },
+      },
+    },
+  });
+  for (const [id, { Properties }] of Object.entries(
+    payer.findResources('AWS::Lambda::Function'),
+  )) {
+    if (id !== readerId) {
+      expect(Properties.Environment.Variables).toMatchObject({
+        PORTAL_ACCESS_MODE: 'closed',
+      });
+      expect(JSON.stringify(Properties.Environment.Variables)).not.toMatch(
+        /PORTAL_(?:PAYER_READER_VERSION_ARN|BILLING_METRICS_ROLE_ARN|SAML_|BINDING_|IDENTITY_STORE_ID)/,
+      );
+    }
+  }
+  expect(
+    JSON.stringify(payer.findResources('AWS::Lambda::Permission')),
+  ).not.toContain(readerId);
+  for (const closed of [initial, bound]) {
+    closed.resourceCountIs('AWS::Lambda::Version', 0);
+    expect(JSON.stringify(closed.toJSON())).not.toMatch(
+      /PortalBillingMetricsReaderRoleArn|PortalPythonZipCodeSha256|PortalPayerRoleAssumption/,
+    );
+    expect(reader(closed)[readerId].Properties.Environment).toBeUndefined();
+  }
+
+  // A whole-template comparison pins the closed API and compliance settings.
+  // CDK includes the outer stack's construct ID in authorizer display names
+  // and generated permission IDs; compare those permissions by full body.
+  function closedIngress(template: ReturnType<Template['toJSON']>) {
+    const copy = structuredClone(template);
+    const permissions: string[] = [];
+    for (const [id, resource] of Object.entries<{
+      Type: string;
+      Properties: Record<string, unknown>;
+    }>(copy.Resources)) {
+      if (resource.Type === 'AWS::Lambda::Permission') {
+        permissions.push(JSON.stringify(resource));
+        delete copy.Resources[id];
+      } else if (resource.Type === 'AWS::ApiGateway::Authorizer') {
+        delete resource.Properties.Name;
+      }
+    }
+    return { template: copy, permissions: permissions.sort() };
+  }
+  const normalized = structuredClone(staged);
+  delete normalized.Parameters[billingParameter];
+  delete normalized.Parameters[hashParameter];
+  delete normalized.Resources[versionId];
+  delete normalized.Resources[policyId];
+  delete normalized.Resources[readerId].Properties.Environment;
+  delete normalized.Outputs[outputId];
+  expect(closedIngress(normalized)).toEqual(closedIngress(bound.toJSON()));
+
+  for (const phase of ['regional-default', 'regional-custom']) {
+    const active = read(phase);
+    const activeJson = active.toJSON();
+    for (const id of [readerId, roleId, versionId, policyId]) {
+      expect(activeJson.Resources[id]).toEqual(staged.Resources[id]);
+    }
+    for (const id of [
+      billingParameter,
+      hashParameter,
+      'PortalDistributionId',
+      'LambdaAssetObjectVersion',
+    ]) {
+      expect(activeJson.Parameters[id]).toEqual(staged.Parameters[id]);
+    }
+    for (const id of [
+      outputId,
+      'PortalRuntimeRoleArn',
+      'PortalPayerReaderExecutionRoleArn',
+      'SamlAudience',
+      'RestApiId',
+      'BucketName',
+    ]) {
+      expect(activeJson.Outputs[id]).toEqual(staged.Outputs[id]);
+    }
+    expect(active.findResources('AWS::DynamoDB::Table')).toEqual(
+      payer.findResources('AWS::DynamoDB::Table'),
+    );
+    expect(active.findResources('AWS::S3::BucketPolicy')).toEqual(
+      payer.findResources('AWS::S3::BucketPolicy'),
+    );
+    active.resourceCountIs('AWS::Lambda::Version', 1);
+    active.resourceCountIs('AWS::Lambda::Alias', 0);
+  }
+});
+
 it('rejects missing or unexpected artifact paths before creating release output', () => {
   const root = fixture();
   const { inputs, files, templates } = renderFixture(root);
@@ -648,6 +797,17 @@ it('rejects missing or unexpected artifact paths before creating release output'
     /artifact/i,
   );
   expect(existsSync(outDir)).toBe(false);
+});
+
+it('does not emit a release missing the payer-closed phase', () => {
+  const root = fixture();
+  const { inputs, files, templates } = renderFixture(root);
+  templates.delete('templates/regional-payer-closed.json');
+  const output = join(root, 'no-payer-template');
+  expect(() => writePortalRelease(inputs, output, templates, files)).toThrow(
+    /artifact/i,
+  );
+  expect(existsSync(output)).toBe(false);
 });
 
 it('does not overwrite an existing release directory', () => {

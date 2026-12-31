@@ -12,6 +12,7 @@ export const portalReleaseCoordinatesSchema = z.strictObject({
 export const PORTAL_BASE_TEMPLATES = Object.freeze({
   regionalClosed: 'templates/regional-closed.json',
   regionalBoundClosed: 'templates/regional-bound-closed.json',
+  regionalPayerClosed: 'templates/regional-payer-closed.json',
   regionalDefault: 'templates/regional-default.json',
   edgeDefault: 'templates/edge-default.json',
   managementReaders: 'templates/management-readers.json',
@@ -32,6 +33,7 @@ export const PORTAL_ZIP_PATHS = Object.freeze({
 const templates = z.strictObject({
   regionalClosed: z.literal(PORTAL_BASE_TEMPLATES.regionalClosed),
   regionalBoundClosed: z.literal(PORTAL_BASE_TEMPLATES.regionalBoundClosed),
+  regionalPayerClosed: z.literal(PORTAL_BASE_TEMPLATES.regionalPayerClosed),
   regionalDefault: z.literal(PORTAL_BASE_TEMPLATES.regionalDefault),
   edgeDefault: z.literal(PORTAL_BASE_TEMPLATES.edgeDefault),
   managementReaders: z.literal(PORTAL_BASE_TEMPLATES.managementReaders),
@@ -43,7 +45,8 @@ const templates = z.strictObject({
     regionalCustom: z.literal(PORTAL_CUSTOM_TEMPLATES.regionalCustom),
   }).optional(),
 });
-const entries = z.array(z.strictObject({ path: z.string(), sha256: z.string().regex(/^[0-9a-f]{64}$/) })).max(13);
+const maxArtifacts = Object.keys(PORTAL_BASE_TEMPLATES).length + Object.keys(PORTAL_CUSTOM_TEMPLATES).length + Object.keys(PORTAL_ZIP_PATHS).length;
+const entries = z.array(z.strictObject({ path: z.string(), sha256: z.string().regex(/^[0-9a-f]{64}$/) })).max(maxArtifacts);
 const releaseSchema = portalReleaseCoordinatesSchema.extend({ version: z.literal(1), revision: portalReleaseRevisionSchema, templates, artifacts: entries });
 const bindingsSchema = portalReleaseCoordinatesSchema.extend({
   version: z.literal(1), revision: portalReleaseRevisionSchema, mode: z.literal('closed'), ownedStacks: z.strictObject({}),

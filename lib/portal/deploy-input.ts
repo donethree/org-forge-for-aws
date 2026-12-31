@@ -27,6 +27,7 @@ export type VerifiedPortalDeployInput = Readonly<{
 }>;
 
 const MiB = 1024 * 1024;
+// Every base phase, including payer-closed, is required and keeps the same per-template limit.
 const buildLimits = new Map<string, number>([
   ['release.json', 16 * 1024], [PORTAL_ZIP_PATHS.auth, 8 * MiB], [PORTAL_ZIP_PATHS.static, 16 * MiB], [PORTAL_ZIP_PATHS.python, 64 * MiB],
   ...Object.values(PORTAL_BASE_TEMPLATES).map((path) => [path, MiB] as const),

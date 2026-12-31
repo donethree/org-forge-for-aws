@@ -82,6 +82,7 @@ function zip(entries: Iterable<readonly [string, Buffer]> = files) {
 async function retainedBuild() {
   const templates = {
     regionalClosed: 'templates/regional-closed.json', regionalBoundClosed: 'templates/regional-bound-closed.json',
+    regionalPayerClosed: 'templates/regional-payer-closed.json',
     regionalDefault: 'templates/regional-default.json', edgeDefault: 'templates/edge-default.json',
     managementReaders: 'templates/management-readers.json',
   };

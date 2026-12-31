@@ -7,6 +7,7 @@ const coordinates = { installationId: 'org-forge:111111111111:o-fixture', orgInf
 const revision = '1'.repeat(40);
 const base = {
   regionalClosed: 'templates/regional-closed.json', regionalBoundClosed: 'templates/regional-bound-closed.json',
+  regionalPayerClosed: 'templates/regional-payer-closed.json',
   regionalDefault: 'templates/regional-default.json', edgeDefault: 'templates/edge-default.json',
   managementReaders: 'templates/management-readers.json',
 };
@@ -151,7 +152,7 @@ describe('portal deploy input handoff', () => {
   );
 
   it.each(['bad coordinates', 'foreign coordinates', 'different source', 'different build', 'different bindings', 'missing data',
-    'foreign data', 'active binding', 'asserted ownership', 'embedded identity', 'partial registry', 'foreign path', 'unexpected custom', 'missing custom'])(
+    'foreign data', 'active binding', 'asserted ownership', 'embedded identity', 'partial registry', 'foreign path', 'unexpected custom', 'missing custom', 'legacy release', 'missing payer template artifact'])(
     'rejects %s before any template or ZIP read', async (bad) => {
       const { expected, build, bound, bindings, release, buildReads } = fixture(bad === 'unexpected custom' || bad === 'partial registry');
       const manifest = release();
@@ -169,13 +170,18 @@ describe('portal deploy input handoff', () => {
       if (bad === 'asserted ownership') bindings.ownedStacks = { forged: 'owner' };
       if (bad === 'embedded identity') changedBindings = { ...bindings, immutableId: expected.bindingsArtifactId };
       if (bad === 'partial registry') delete (manifest.templates.custom as Partial<typeof custom>).zone;
+      if (bad === 'legacy release') delete (manifest.templates as Partial<typeof base>).regionalPayerClosed;
+      if (bad === 'legacy release' || bad === 'missing payer template artifact') {
+        manifest.artifacts = manifest.artifacts.filter(({ path }) => path !== base.regionalPayerClosed);
+      }
       if (bad === 'foreign path') manifest.artifacts[0].path = 'templates/../release.json';
       if (bad === 'unexpected custom') expected.customTemplates = false;
       if (bad === 'missing custom') expected.customTemplates = true;
       const readBuild = build.readFile;
       build.readFile = (path, maxBytes) => path === 'release.json' ? Promise.resolve(json(manifest)) : readBuild(path, maxBytes);
       bound.readFile = async () => json(changedBindings);
-      await expect(verifyPortalDeployInput(expected, build, bound)).rejects.toThrow(/coordinates|coordinate|revision|closed|registry|artifact path/i);
+      await expect(verifyPortalDeployInput(expected, build, bound)).rejects.toThrow(bad === 'missing payer template artifact'
+        ? /missing required portal artifacts/i : /coordinates|coordinate|revision|closed|registry|artifact path/i);
       expect(buildReads).toEqual([]);
     },
   );
@@ -183,6 +189,7 @@ describe('portal deploy input handoff', () => {
   it.each([
     ['build', 'release.json', 16 * 1024], ['bindings', 'bindings.json', 1024 * 1024],
     ['build', 'templates/regional-closed.json', 1024 * 1024], ['build', 'assets/auth.zip', 8 * 1024 * 1024],
+    ['build', 'templates/regional-payer-closed.json', 1024 * 1024],
     ['build', 'assets/static.zip', 16 * 1024 * 1024], ['build', 'assets/python.zip', 64 * 1024 * 1024],
   ] as const)('caps the %s read of %s before private copying', async (scope, target, limit) => {
     const { expected, build, bound } = fixture();
@@ -198,7 +205,7 @@ describe('portal deploy input handoff', () => {
     expect(requested).toBe(limit);
   });
 
-  it.each(['unavailable last asset', 'digest mismatch', 'malformed template', 'malformed UTF-8', 'non-object template'])(
+  it.each(['unavailable last asset', 'digest mismatch', 'payer template digest mismatch', 'malformed template', 'malformed UTF-8', 'non-object template'])(
     'returns no handoff on %s and does not echo provider/payload details', async (bad) => {
       const { expected, build, bound, files } = fixture();
       const lastPath = 'assets/python.zip';
@@ -210,6 +217,7 @@ describe('portal deploy input handoff', () => {
       build.readFile = async (path, maxBytes) => {
         if (path === lastPath && bad === 'unavailable last asset') throw new Error(detail);
         if (path === lastPath && bad === 'digest mismatch') return zip([...pythonFiles, 'forged.py']);
+        if (path === base.regionalPayerClosed && bad === 'payer template digest mismatch') return Buffer.from('private provider diagnostic');
         return read(path, maxBytes);
       };
       const verification = verifyPortalDeployInput(expected, build, bound);

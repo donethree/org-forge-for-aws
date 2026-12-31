@@ -49,6 +49,15 @@ export function definePortalReleasePhases(
       }),
     ],
     [
+      base.regionalPayerClosed,
+      new PortalHostingStack(app, 'RegionalPayerClosed', {
+        ...regional,
+        accessMode: 'closed',
+        bindDistribution: true,
+        stagePayerReader: true,
+      }),
+    ],
+    [
       base.regionalDefault,
       new PortalHostingStack(app, 'RegionalDefault', {
         ...regional,

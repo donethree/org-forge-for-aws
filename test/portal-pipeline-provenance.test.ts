@@ -678,9 +678,12 @@ function contentFixture() {
   const coordinates = { installationId: pin.installationId, orgInfraAccountId: pin.orgInfraAccountId, homeRegion: pin.homeRegion };
   const templates = {
     regionalClosed: 'templates/regional-closed.json', regionalBoundClosed: 'templates/regional-bound-closed.json',
+    regionalPayerClosed: 'templates/regional-payer-closed.json',
     regionalDefault: 'templates/regional-default.json', edgeDefault: 'templates/edge-default.json', managementReaders: 'templates/management-readers.json',
   };
-  const files = new Map(Object.values(templates).map((path) => [path, jsonBytes({ Resources: { Fixture: { Type: 'AWS::CloudFormation::WaitConditionHandle' } } })]));
+  const files = new Map(Object.values(templates).map((path) => [path, jsonBytes({ Description: path,
+    Resources: { Fixture: { Type: 'AWS::CloudFormation::WaitConditionHandle' } },
+  })]));
   files.set('assets/auth.zip', storeZip(['index.cjs']));
   files.set('assets/static.zip', storeZip(['assets/index-Ab1.css', 'assets/index-Ab1.js', 'favicon.ico', 'index.html']));
   files.set('assets/python.zip', storeZip(['portal_api/__init__.py', 'portal_api/cost_reader.py', 'portal_api/init.py', 'portal_api/main.py',
@@ -822,7 +825,7 @@ describe('portal local Deploy handoff (real roots, fake native senders)', () => 
 });
 
 describe('portal pipeline producer content binding', () => {
-  it.each(['assets/auth.zip', 'templates/regional-closed.json', 'bindings.json'])('publishes the exact retained %s without consulting the readers again', async (path) => {
+  it.each(['assets/auth.zip', 'templates/regional-closed.json', 'templates/regional-payer-closed.json', 'bindings.json'])('publishes the exact retained %s without consulting the readers again', async (path) => {
     const f = contentFixture();
     const verified = await f.verify();
     const expected = (path === 'bindings.json' ? f.bindingFiles : f.files).get(path)!;

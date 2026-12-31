@@ -40,6 +40,8 @@ export interface PortalHostingStackInputs extends HostingInputs {
   homeRegion: string;
   /** Build the OAC-bound phase; deployment supplies the verified edge distribution ID. */
   bindDistribution?: boolean;
+  /** Publish the payer reader version while the distribution-bound portal is still closed. */
+  stagePayerReader?: boolean;
   /** Absolute paths to the approved, prebuilt Nx artifacts. Never module-relative. */
   staticAssetPath: string;
   lambdaAssetPath: string;
@@ -221,14 +223,14 @@ function portalReadBinding(stack: Stack) {
   };
 }
 
-function payerReader(stack: Stack, code: Code, active: boolean) {
+function payerReader(stack: Stack, code: Code, publish: boolean) {
   const role = new Role(stack, 'PortalPayerReaderExecutionRole', {
     assumedBy: new ServicePrincipal('lambda.amazonaws.com'),
   });
   new CfnOutput(stack, 'PortalPayerReaderExecutionRoleArn', {
     value: role.roleArn,
   });
-  const payerRole = active
+  const payerRole = publish
     ? new CfnParameter(stack, 'PortalBillingMetricsReaderRoleArn', {
         type: 'String',
         description:
@@ -299,6 +301,7 @@ export class PortalHostingStack extends Stack {
       homeRegion,
       accessMode,
       bindDistribution,
+      stagePayerReader,
       staticAssetPath,
       lambdaAssetPath,
       authAssetPath,
@@ -313,6 +316,10 @@ export class PortalHostingStack extends Stack {
       throw new Error('Activation requires the distribution-bound phase');
     if (accessMode !== 'active' && accessMode !== 'closed')
       throw new Error('Unknown portal access mode');
+    if (stagePayerReader && (accessMode !== 'closed' || !bindDistribution))
+      throw new Error(
+        'Payer staging requires the distribution-bound closed phase',
+      );
     const canonicalHost =
       inputs.canonicalHost !== undefined
         ? portalHostname(inputs.canonicalHost)
@@ -383,8 +390,10 @@ export class PortalHostingStack extends Stack {
     const payerVersionArn = payerReader(
       this,
       config.code,
-      accessMode === 'active',
+      accessMode === 'active' || stagePayerReader === true,
     );
+    const runtimePayerVersionArn =
+      accessMode === 'active' ? payerVersionArn : undefined;
     const gateway = new PortalApi(this, 'PortalApi', {
       ...config,
       environment: {
@@ -393,8 +402,8 @@ export class PortalHostingStack extends Stack {
           ? { PORTAL_IDENTITY_STORE_ID: identityStoreId }
           : {}),
         ...binding?.environment,
-        ...(payerVersionArn
-          ? { PORTAL_PAYER_READER_VERSION_ARN: payerVersionArn }
+        ...(runtimePayerVersionArn
+          ? { PORTAL_PAYER_READER_VERSION_ARN: runtimePayerVersionArn }
           : {}),
       },
       authorizers,
@@ -404,7 +413,7 @@ export class PortalHostingStack extends Stack {
     const runtimeRole = gateway.runtime.role;
     if (!runtimeRole) throw new Error('Portal runtime role not configured');
     binding?.grant(runtimeRole);
-    if (payerVersionArn) {
+    if (runtimePayerVersionArn) {
       new CfnPolicy(this, 'PortalInvokePayerReader', {
         policyName: 'PortalInvokePayerReader',
         roles: [runtimeRole.roleName],
@@ -414,7 +423,7 @@ export class PortalHostingStack extends Stack {
             {
               Effect: 'Allow',
               Action: 'lambda:InvokeFunction',
-              Resource: payerVersionArn,
+              Resource: runtimePayerVersionArn,
             },
           ],
         },

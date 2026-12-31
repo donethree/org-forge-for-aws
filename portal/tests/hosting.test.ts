@@ -801,6 +801,12 @@ it('changes the version replacement description for a reader timeout-only update
   expect(afterVersion.Description).not.toEqual(beforeVersion.Description);
 });
 
+it('cannot stage the payer on an unbound regional stack', () => {
+  expect(() => hosting({ stagePayerReader: true })).toThrow(
+    /payer.*distribution-bound/i,
+  );
+});
+
 it('keeps the version replacement properties stable on an unchanged redeployment', () => {
   const active = { accessMode: 'active', bindDistribution: true } as const;
   const before = hosting(active);

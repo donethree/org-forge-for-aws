@@ -40,7 +40,7 @@ function hasOwnedBinding(live: Installed): boolean {
   if (!edge || !/^\d{12}$/.test(id) || !/^[a-z]{2}(?:-[a-z0-9]+)+-[0-9]+$/.test(live.homeRegion)) return false;
   return new RegExp(`^arn:aws:cloudfront::${id}:distribution/E[A-Z0-9]{1,31}$`).test(edge.distributionArn) &&
     new RegExp(`^arn:aws:wafv2:${EDGE_REGION}:${id}:global/webacl/[A-Za-z0-9_-]{1,128}/${idSuffix}$`).test(edge.webAclArn) &&
-    new RegExp(`^arn:aws:pricingplanmanager:(?:${EDGE_REGION})?:${id}:subscription/[A-Za-z0-9-]+$`).test(edge.subscriptionArn) &&
+    new RegExp(`^arn:aws:pricingplanmanager:${EDGE_REGION}:${id}:subscription/[A-Za-z0-9-]{1,128}$`).test(edge.subscriptionArn) &&
     /^d[a-z0-9]{1,62}\.cloudfront\.net$/.test(edge.defaultHost) && ingress.boundDistributionArn === edge.distributionArn;
 }
 
