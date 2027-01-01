@@ -1,5 +1,7 @@
-import { App } from 'aws-cdk-lib';
+import { App, TreeInspector, type CfnResource, type IInspectable } from 'aws-cdk-lib';
+import { CfnProject } from 'aws-cdk-lib/aws-codebuild';
 import { CfnPipeline } from 'aws-cdk-lib/aws-codepipeline';
+import { CfnManagedPolicy, CfnPolicy, CfnRole } from 'aws-cdk-lib/aws-iam';
 import { CodeBuildStep, CodePipeline, ManualApprovalStep } from 'aws-cdk-lib/pipelines';
 import { readFileSync } from 'node:fs';
 import { expect, test, vi } from 'vitest';
@@ -8,9 +10,13 @@ import { assertPipelineWiring } from '../lib/pipeline/readiness-adapter.js';
 import { pipelineBinding } from './fixtures/pipeline.js';
 
 // Only the publisher's asset bundling is stubbed; build the actual pipeline construct without synthesis.
+const writer = vi.hoisted(() => ({
+  version: 1,
+  arn: (version: number) => `arn:aws:lambda:us-west-2:222222222222:function:OrgForgeProjectAccessWriter:${version}`,
+}));
 vi.mock('../lib/infrastructure/project-access-function.js', async (original) => ({
   ...await original<typeof import('../lib/infrastructure/project-access-function.js')>(),
-  createProjectAccessWriter: () => ({ functionArn: 'arn:aws:lambda:us-west-2:222222222222:function:OrgForgeProjectAccessWriter:1' }),
+  createProjectAccessWriter: () => ({ functionArn: writer.arn(writer.version) }),
 }));
 
 test.each([
@@ -31,6 +37,7 @@ test.each([
     expect(pipeline).toMatchObject({ name: 'OrgForgeOrganizationPipeline', pipelineType: 'V2', executionMode: 'QUEUED' });
 
     const stages = stack.resolve(pipeline.stages) as CfnPipeline.StageDeclarationProperty[];
+    expect(stages.map(({ name }) => name)).toEqual(['Source', 'Build', 'UpdatePipeline', 'Foundation']);
     const actions = (name: string): CfnPipeline.ActionDeclarationProperty[] => stack.resolve(stages.find((stage) => stage.name === name)?.actions);
     const [sourceAction] = actions('Source');
     expect(sourceAction).toMatchObject({
@@ -47,6 +54,20 @@ test.each([
     } else expect(importAction).toBeUndefined();
 
     const delivery = stack.node.findChild('Delivery') as CodePipeline;
+    const mutationProject = delivery.selfMutationProject.node.defaultChild as CfnProject;
+    const mutationRole = delivery.selfMutationProject.role?.node.defaultChild as CfnRole;
+    expect(mutationRole.roleName).toBe('OrgForgePipelineSelfMutationRole');
+    expect(stack.resolve(mutationProject.serviceRole)).toEqual({ 'Fn::GetAtt': [stack.resolve(mutationRole.logicalId), 'Arn'] });
+    const [synthAction] = actions('Build');
+    expect(synthAction.name).toBe('Synth');
+    expect(synthAction.outputArtifacts).toHaveLength(1);
+    expect(actions('UpdatePipeline')).toEqual([expect.objectContaining({
+      name: 'SelfMutate', runOrder: 1,
+      actionTypeId: { category: 'Build', owner: 'AWS', provider: 'CodeBuild', version: '1' },
+      inputArtifacts: synthAction.outputArtifacts,
+      configuration: expect.objectContaining({ ProjectName: { Ref: stack.resolve(mutationProject.logicalId) } }),
+    })]);
+
     const synth = delivery.synth as CodeBuildStep;
     const wave = addWave.mock.results[0].value;
     expect(wave.id).toBe('Foundation');
@@ -67,6 +88,60 @@ test.each([
     expect(synth.env).not.toHaveProperty('ORG_FORGE_ACCESS_REVISION');
     expect(synth.commands.join(' ')).not.toMatch(/phase2|reconcile-(?:foundation|project-access)|cloudtrail/i);
   } finally { addWave.mockRestore(); }
+});
+
+test('changing the qualified writer version only updates the Reconcile project and its invoke grant', () => {
+  const capture = (version: number) => {
+    writer.version = version;
+    const stack = new OrganizationPipelineStack(new App({ autoSynth: false }), 'Pipeline', { binding: pipelineBinding,
+      organizationName: 'example-org', artifactBucketName: organizationArtifactBucketName('example-org'), publishProjectAccess: true,
+      importedAccounts: [{ key: 'legacy', accountId: '123456789012', ouName: 'Legacy' }] });
+    const nodes = stack.node.findAll();
+    function properties<Props>(resources: (CfnResource & IInspectable)[]): Record<string, Props> {
+      return Object.fromEntries(resources.map((resource) => {
+        const inspector = new TreeInspector();
+        resource.inspect(inspector);
+        return [stack.resolve(resource.logicalId), stack.resolve(inspector.attributes['aws:cdk:cloudformation:props'])];
+      }));
+    }
+    return {
+      pipelines: properties<{ stages: { name: string; actions: { name: string; configuration: { ProjectName: { Ref: string } } }[] }[] }>(
+        nodes.filter((node) => node instanceof CfnPipeline)),
+      projects: properties<{ serviceRole: unknown; environment: { environmentVariables: { name: string; type: string; value: string }[] } }>(
+        nodes.filter((node) => node instanceof CfnProject)),
+      roles: properties<{ roleName: string }>(nodes.filter((node) => node instanceof CfnRole)),
+      policies: properties<{ policyName: string; roles: { Ref: string }[]; policyDocument: { Statement: { Action: string; Resource: unknown }[] } }>(
+        nodes.filter((node) => node instanceof CfnPolicy)),
+      managedPolicies: properties(nodes.filter((node) => node instanceof CfnManagedPolicy)),
+    };
+  };
+
+  const originalVersion = writer.version;
+  try {
+    const expected = capture(1);
+    const [pipeline] = Object.values(expected.pipelines);
+    const reconcile = pipeline.stages.find((stage) => stage.name === 'Foundation')!.actions.find((action) => action.name === 'Reconcile')!;
+    const projectId = reconcile.configuration.ProjectName.Ref;
+    const project = expected.projects[projectId];
+    const versions = project.environment.environmentVariables.filter(({ name }) => name === 'ORG_FORGE_PROJECT_ACCESS_VERSION');
+    expect(versions).toEqual([{ name: 'ORG_FORGE_PROJECT_ACCESS_VERSION', type: 'PLAINTEXT', value: writer.arn(1) }]);
+
+    const policy = Object.values(expected.policies).find(({ policyName }) => policyName === 'OrgForgeProjectAccessReconcile')!;
+    expect(policy.roles).toEqual([{ Ref: expect.any(String) }]);
+    const roleId = policy.roles[0].Ref;
+    expect(expected.roles[roleId].roleName).toBe('OrgForgeDeployBuildRole');
+    expect(project.serviceRole).toEqual({ 'Fn::GetAtt': [roleId, 'Arn'] });
+    const invokes = policy.policyDocument.Statement.filter(({ Action }) => Action === 'lambda:InvokeFunction');
+    expect(invokes).toEqual([{
+      Action: 'lambda:InvokeFunction', Effect: 'Allow', Resource: writer.arn(1),
+      Condition: { ArnEquals: { 'codebuild:ProjectArn': { 'Fn::GetAtt': [projectId, 'Arn'] } } },
+    }]);
+
+    // Change just the two expected references; compare all inspected properties without filtering any role or policy.
+    versions[0].value = writer.arn(2);
+    invokes[0].Resource = writer.arn(2);
+    expect(capture(2)).toEqual(expected);
+  } finally { writer.version = originalVersion; }
 });
 
 test('bootstrap and pipeline self-mutation entrypoints do not invoke approved foundation reconciliation', () => {
