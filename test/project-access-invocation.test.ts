@@ -127,6 +127,25 @@ test('a missing exact environment binding late in the batch prevents pin creatio
   expectNoEffects(deps);
 });
 
+test.each([true, false])('a grant-bearing project with no account binding rejects the whole handoff (owned OU: %s)', async (owned) => {
+  const { handoffPath, env } = buildHandoff();
+  const configWithLedger = validateOrganizationConfig({ ...config, projects: [...config.projects, {
+    key: 'ledger', templateVersion: '1.0', scps: [], environments: { beta: { enabled: true, accountName: 'ledger-beta', email: 'ledger@example.com' } },
+  }] });
+  const batchContext = structuredClone(context);
+  if (owned) {
+    const name = projectStackName('ledger');
+    batchContext.inventory.manifest.stacks[name] = { state: 'owned', templateVersion: '1.0', accountKeys: [] };
+    batchContext.inventory.stacks[name] = { ...historicalStack, stackName: name, stackId: historicalStack.stackId.replace(historicalName, name),
+      template: { Resources: { ProjectOU: { Type: 'AWS::Organizations::OrganizationalUnit' } } }, outputs: {}, physicalIds: { ProjectOU: 'ou-ledger' } };
+  }
+  batchContext.generated = generatedFromInventory({ config: configWithLedger, inventory: batchContext.inventory, identityCenter: context.generated.identityCenter });
+  await prepareProjectAccessHandoff(env)!(batchContext);
+  const deps = depsForRun();
+  await expect(runProjectAccessFromHandoff({ ...input, config: configWithLedger, handoffPath }, deps)).rejects.toThrow(/missing verified account binding for ledger\/beta/);
+  expectNoEffects(deps);
+});
+
 test.each(['$LATEST', 'approved-alias', '18:extra'])('a handoff does not authorize a non-version qualifier: %s', async (qualifier) => {
   const { handoffPath, env } = buildHandoff();
   await prepareProjectAccessHandoff(env)!(context);

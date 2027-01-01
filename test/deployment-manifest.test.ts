@@ -94,6 +94,7 @@ test.each([
   ['baseline', 'AppReposStack', '222222222222'],
   ['baseline', 'OfP000000000000-AuthorBridge', '666666666666'],
   ['baseline', 'OfP000000000000-Foundation', '222222222222'],
+  ['baseline', 'OfP0123456789ab-Pipeline', '666666666666'],
   ['delivery-source', 'OrgForgeDelivery0123456789abSource', '333333333333'],
   ['delivery-target', 'OrgForgeDelivery0123456789abTarget', '666666666666'],
 ])('an inactive %s draft record cannot become native deployment authority', (purpose, stackName, accountId) => {

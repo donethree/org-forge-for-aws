@@ -17,7 +17,7 @@ export const deploymentTargetSchema = z.object({
     ctx.addIssue({ code: 'custom', message: 'only the organization pipeline is platform-owned; external project pipelines cannot be native mutation targets' });
   }
   if (target.updateOwner === 'cdk-self-mutation' && (target.purpose !== 'pipeline' || target.kind !== 'member' || !['deploy', 'preserve'].includes(target.action))) ctx.addIssue({ code: 'custom', message: 'self-mutation ownership is limited to the active organization pipeline' });
-  if (target.stackName === 'AppReposStack' || /^OfP[a-f0-9]{12}-(?:Foundation|AuthorBridge)$/.test(target.stackName)) {
+  if (target.stackName === 'AppReposStack' || /^OfP[a-f0-9]{12}-(?:Foundation|AuthorBridge|Pipeline)$/.test(target.stackName)) {
     ctx.addIssue({ code: 'custom', message: 'removed project repository or delivery stack is not a native target' });
   }
   if ((target.stackName === 'OrganizationSourceStack') !== (target.purpose === 'source') ||

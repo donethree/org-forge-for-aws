@@ -17,6 +17,7 @@ import { verifyManifestStacks } from './verify.js';
 import { defaultSynthStacks, ownershipTemplate, type Phase2TopologyStack } from './phase2-templates.js';
 import { prepareDiagnosticsOwnership, requireDiagnosticsArn, validateDiagnosticsIdentity } from '../access/diagnostics-ownership.js';
 import type { DiagnosticsLogScope } from '../access/diagnostics-log-scope.js';
+import { projectStackName } from '../config/names.js';
 import { projectAccessAlias, projectEnvironments, selectNewProjectAccessKeys, verifyProjectEnrollment } from '../project-access/plan.js';
 import { verifyProjectAccessAliases, type ProjectAccessOwners } from '../project-access/model.cjs';
 import { hasOptionalScps } from '../policies/apply.js';
@@ -62,7 +63,13 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   const initialContext = contextOf(initial, input.previous?.identityCenter ?? { instanceArn: '', identityStoreId: '' });
   const preflight = await deps.preflight(config);
   if (!preflight.ok) throw new Error(`preflight failed: ${preflight.failures.join('; ')} (no changes were made)`);
-  const ownedKeys = selectNewProjectAccessKeys(initial, config.projects.map(({ key }) => key));
+  const ownedKeys = new Set(selectNewProjectAccessKeys(initial, config.projects.map(({ key }) => key)));
+  for (const { key } of config.projects) {
+    const name = projectStackName(key);
+    const registration = initial.manifest.stacks[name];
+    // An owned OU-only project already exists for topology, but has no grants.
+    if (registration?.state === 'owned' && !registration.accountKeys.length && initial.stacks[name]) ownedKeys.add(key);
+  }
   verifyProjectEnrollment(config, ownedKeys);
   // This reconciler runs from an installed control plane. Detect lost/foreign
   // source or pipeline ownership before changing account topology or policy.

@@ -27,6 +27,11 @@ export async function runProjectAccessFromHandoff({ config, handoffPath, revisio
   const binding = parsePipelineBinding(pipelineBinding);
   const context = readProjectAccessHandoff(handoffPath, revision);
   const eligibleProjectKeys = selectNewProjectAccessKeys(context.inventory, config.projects.map(({ key }) => key));
+  // A final handoff cannot silently omit a grant-bearing project from the batch.
+  for (const project of config.projects) {
+    const enabled = projectEnvironments(project).find((env) => env.enabled);
+    if (enabled && !eligibleProjectKeys.has(project.key)) throw new Error(`missing verified account binding for ${project.key}/${enabled.key}`);
+  }
   const plan = buildProjectAccessPlan({ config, generated: context.generated, revision, eligibleProjectKeys });
   if (!plan || !plan.projects.some((project) => project.environments.length)) return;
   const expected = expectedProjectAccessBinding(binding, context);

@@ -5,9 +5,8 @@ administrator login and local tools. This walkthrough assumes those steps are
 complete and uses the `management` AWS profile and `us-west-2` home region.
 
 You can install just the foundation first: **org-infra** hosts the organization
-repository and pipeline, and **source** hosts future project repositories.
-Projects and DNS are optional. You do not need an application or a pilot project
-to get started.
+repository and pipeline. Projects and DNS are optional. You do not need an
+application or a pilot project to get started.
 
 ## 1. Clone and install
 
@@ -175,7 +174,7 @@ git remote get-url --push --all codecommit
 ```
 
 Do not run those two lookups until the remote exists. The organization repository
-is `organization` in **org-infra**, not source. Check URL rewrites too; bootstrap
+is `organization` in **org-infra**. Check URL rewrites too; bootstrap
 does not fully enforce these destination checks for you. Never force-push to
 resolve an unexpected repository history.
 

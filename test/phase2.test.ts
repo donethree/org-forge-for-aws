@@ -2,6 +2,10 @@ import { expect, test } from 'vitest';
 import { runPhase2 } from '../lib/pipeline/phase2.js';
 import { nativePhase2Fixture } from './fixtures/native-phase2.js';
 import { parseLiveContext } from '../lib/config/live-context.js';
+import { projectStackName } from '../lib/config/names.js';
+import { manifestTemplate } from '../lib/inventory/manifest.js';
+import { defaultSynthStacks } from '../lib/pipeline/phase2-templates.js';
+import { App } from 'aws-cdk-lib';
 
 test('native-only phase2 ignores stale generated IDs, persists disposable context and applies the complete target manifest', async () => {
   const f = nativePhase2Fixture();
@@ -15,6 +19,34 @@ test('native-only phase2 ignores stale generated IDs, persists disposable contex
   expect([...f.native.keys()].some((k) => k.includes('CDKToolkit') && k.includes('666666666666'))).toBe(false);
   expect(parseLiveContext(f.persisted.at(-1)).generated.managementAccountId).toBe('111111111111');
   expect(f.writes.at(-1)).toBe('verify');
+});
+
+test('phase2 keeps a registered OU-only legacy key and adds its first environment without replacing the OU', async () => {
+  const f = nativePhase2Fixture(true);
+  const key = 'legacy-key';
+  const name = projectStackName(key);
+  const stackKey = `management/111111111111/us-west-2/${name}`;
+  const config = { ...f.config, projects: [...f.config.projects, {
+    key, accessAlias: 'legacy', templateVersion: '1.0' as const, scps: [], environments: {},
+  }] };
+  const inventory = await f.loadNative();
+  const { templateBody } = defaultSynthStacks(new App({ context: { '@aws-cdk/core:versionReporting': false } }),
+    config, f.context.generated.ouIds).find(({ stackName }) => stackName === name)!;
+  const template = JSON.parse(templateBody);
+  const logicalOu = Object.keys(template.Resources)[0];
+  const stackId = `arn:aws:cloudformation:us-west-2:111111111111:stack/${name}/native`;
+  f.native.set(stackKey, { stackName: name, stackId, status: 'CREATE_COMPLETE', template,
+    tags: { 'org-forge:installation': inventory.manifest.installation.installationId }, outputs: {}, physicalIds: { [logicalOu]: 'ou-fixture-legacy' } });
+  f.root().template = manifestTemplate(f.root().template, { ...inventory.manifest,
+    stacks: { ...inventory.manifest.stacks, [name]: { state: 'owned', accountKeys: [] } },
+  });
+  const run = (projects = config.projects) => runPhase2(f.deps, { config: { ...config, projects }, extraManagementStacks: f.extraManagementStacks });
+  expect((await run()).accountIds.projects?.[key]).toBeUndefined();
+  const withBeta = { ...config.projects.at(-1)!, environments: { beta: { enabled: true, accountName: 'legacy-beta', email: 'legacy-beta@example.com' } } };
+  const result = await run([...f.config.projects, withBeta]);
+  expect(result.accountIds.projects?.[key]).toEqual({ beta: '777777777777' });
+  expect(f.native.get(stackKey)).toMatchObject({ stackId, physicalIds: { [logicalOu]: 'ou-fixture-legacy' } });
+  expect((await f.loadNative()).manifest.stacks[name].accountKeys).toEqual(['project/legacy-key/beta']);
 });
 
 test('missing native or lifecycle wiring refuses before any deployment rather than using generated/Git fallback', async () => {
