@@ -1,0 +1,630 @@
+{
+  "version": "6.0",
+  "nxVersion": "24.1.1",
+  "pathMappings": {
+    "@portal/portal-web": [
+      "./packages/portal-web/src/index.ts"
+    ],
+    "@portal/common-constructs": [
+      "./packages/common/constructs/src/index.ts"
+    ]
+  },
+  "nxJsonPlugins": [
+    {
+      "name": "@nx/js/typescript",
+      "options": {
+        "typecheck": {
+          "targetName": "typecheck"
+        },
+        "build": {
+          "targetName": "compile",
+          "configName": "tsconfig.lib.json",
+          "buildDepsName": "build-deps",
+          "watchDepsName": "watch-deps"
+        }
+      }
+    },
+    {
+      "name": "@nx/vite/plugin",
+      "options": {
+        "buildTargetName": "bundle",
+        "serveTargetName": "serve",
+        "devTargetName": "serve",
+        "previewTargetName": "preview",
+        "serveStaticTargetName": "serve-static",
+        "typecheckTargetName": "vite:typecheck",
+        "buildDepsTargetName": "build-deps",
+        "watchDepsTargetName": "watch-deps"
+      }
+    },
+    {
+      "name": "@nx/vitest",
+      "version": "catalog:",
+      "options": {
+        "testTargetName": "test",
+        "ciTargetName": "test-ci",
+        "testMode": "watch"
+      }
+    },
+    {
+      "name": "@nxlv/python",
+      "version": "catalog:",
+      "options": {
+        "packageManager": "uv"
+      }
+    }
+  ],
+  "fileMap": {
+    "projectFileMap": {
+      "@portal/common-constructs": [
+        {
+          "file": "packages/common/constructs/.gitignore",
+          "hash": "7483782276151616907"
+        },
+        {
+          "file": "packages/common/constructs/README.md",
+          "hash": "4434628332104068214"
+        },
+        {
+          "file": "packages/common/constructs/package.json",
+          "hash": "7602222802565794113",
+          "deps": [
+            "npm:@types/node",
+            "npm:@aws-sdk/client-api-gateway",
+            "npm:@aws-sdk/client-iam",
+            "npm:aws-cdk-lib",
+            "npm:constructs",
+            "npm:tslib"
+          ]
+        },
+        {
+          "file": "packages/common/constructs/project.json",
+          "hash": "16238660632246860543"
+        },
+        {
+          "file": "packages/common/constructs/src/app/apis/index.ts",
+          "hash": "4787518077454258597"
+        },
+        {
+          "file": "packages/common/constructs/src/app/apis/portal-api.ts",
+          "hash": "18104826161350239366",
+          "deps": [
+            "npm:aws-cdk-lib",
+            "npm:constructs"
+          ]
+        },
+        {
+          "file": "packages/common/constructs/src/app/index.ts",
+          "hash": "17933074175907107646"
+        },
+        {
+          "file": "packages/common/constructs/src/app/static-websites/index.ts",
+          "hash": "11162099792135666350"
+        },
+        {
+          "file": "packages/common/constructs/src/app/static-websites/portal-web.ts",
+          "hash": "6009903770995069471",
+          "deps": [
+            "npm:aws-cdk-lib",
+            "npm:constructs"
+          ]
+        },
+        {
+          "file": "packages/common/constructs/src/core/api/api-gateway-account.ts",
+          "hash": "13805449809095817736",
+          "deps": [
+            "npm:constructs",
+            "npm:aws-cdk-lib"
+          ]
+        },
+        {
+          "file": "packages/common/constructs/src/core/api/api-gateway-account/index.js",
+          "hash": "16771772101939606196",
+          "deps": [
+            "npm:@aws-sdk/client-api-gateway",
+            "npm:@aws-sdk/client-iam"
+          ]
+        },
+        {
+          "file": "packages/common/constructs/src/core/api/rest-api.ts",
+          "hash": "4066872627254752621",
+          "deps": [
+            "npm:constructs",
+            "npm:aws-cdk-lib"
+          ]
+        },
+        {
+          "file": "packages/common/constructs/src/core/api/utils.ts",
+          "hash": "7769206184713478210",
+          "deps": [
+            "npm:aws-cdk-lib"
+          ]
+        },
+        {
+          "file": "packages/common/constructs/src/core/app.ts",
+          "hash": "259663211591833889",
+          "deps": [
+            "npm:aws-cdk-lib",
+            "npm:constructs"
+          ]
+        },
+        {
+          "file": "packages/common/constructs/src/core/checkov.ts",
+          "hash": "15736299828508499597",
+          "deps": [
+            "npm:constructs",
+            "npm:aws-cdk-lib"
+          ]
+        },
+        {
+          "file": "packages/common/constructs/src/core/cloudfront.ts",
+          "hash": "13937998517276944480",
+          "deps": [
+            "npm:aws-cdk-lib"
+          ]
+        },
+        {
+          "file": "packages/common/constructs/src/core/index.ts",
+          "hash": "1267160703010627492"
+        },
+        {
+          "file": "packages/common/constructs/src/core/runtime-config.ts",
+          "hash": "8248258006794819296",
+          "deps": [
+            "npm:aws-cdk-lib",
+            "npm:constructs"
+          ]
+        },
+        {
+          "file": "packages/common/constructs/src/core/static-website.ts",
+          "hash": "16193370672706071246",
+          "deps": [
+            "npm:aws-cdk-lib",
+            "npm:constructs"
+          ]
+        },
+        {
+          "file": "packages/common/constructs/src/core/workspace.ts",
+          "hash": "2619739445024250354"
+        },
+        {
+          "file": "packages/common/constructs/src/index.ts",
+          "hash": "13001670081771401598"
+        },
+        {
+          "file": "packages/common/constructs/tests/global-setup.ts",
+          "hash": "3731497361124465323"
+        },
+        {
+          "file": "packages/common/constructs/tests/runtime-config.test.ts",
+          "hash": "6103843094638368272",
+          "deps": [
+            "npm:aws-cdk-lib",
+            "npm:vitest"
+          ]
+        },
+        {
+          "file": "packages/common/constructs/tsconfig.json",
+          "hash": "18052258869649976868"
+        },
+        {
+          "file": "packages/common/constructs/tsconfig.lib.json",
+          "hash": "1381037908743102473"
+        },
+        {
+          "file": "packages/common/constructs/tsconfig.spec.json",
+          "hash": "5984724458057063196"
+        },
+        {
+          "file": "packages/common/constructs/vitest.config.mts",
+          "hash": "15471478961150872096",
+          "deps": [
+            "npm:vitest"
+          ]
+        }
+      ],
+      "portal-infra": [
+        {
+          "file": "infra/auth-resources.ts",
+          "hash": "18169176058211709877",
+          "deps": [
+            "npm:aws-cdk-lib",
+            "@portal/common-constructs"
+          ]
+        },
+        {
+          "file": "infra/domain.ts",
+          "hash": "9561044649895670814",
+          "deps": [
+            "npm:aws-cdk-lib",
+            "npm:constructs"
+          ]
+        },
+        {
+          "file": "infra/edge.ts",
+          "hash": "885518010517430157",
+          "deps": [
+            "npm:aws-cdk-lib",
+            "npm:constructs",
+            "@portal/common-constructs"
+          ]
+        },
+        {
+          "file": "infra/hosting.ts",
+          "hash": "8561878237617330094",
+          "deps": [
+            "npm:aws-cdk-lib",
+            "npm:constructs",
+            "@portal/common-constructs"
+          ]
+        },
+        {
+          "file": "infra/origin-input.ts",
+          "hash": "2106337038631168173",
+          "deps": [
+            "npm:aws-cdk-lib"
+          ]
+        },
+        {
+          "file": "infra/project.json",
+          "hash": "16595948328286089645"
+        },
+        {
+          "file": "infra/release-assets.ts",
+          "hash": "13210834822868291131"
+        },
+        {
+          "file": "infra/release-export.ts",
+          "hash": "13595593658334079979"
+        },
+        {
+          "file": "infra/release-phases.ts",
+          "hash": "7555891907726682472",
+          "deps": [
+            "npm:aws-cdk-lib"
+          ]
+        },
+        {
+          "file": "infra/release-producer.ts",
+          "hash": "2065586931625488809",
+          "deps": [
+            "npm:aws-cdk-lib"
+          ]
+        },
+        {
+          "file": "infra/tsconfig.json",
+          "hash": "7722381115617396706"
+        }
+      ],
+      "portal.portal_api": [
+        {
+          "file": "packages/portal-api/.gitignore",
+          "hash": "18029172900842336589"
+        },
+        {
+          "file": "packages/portal-api/.python-version",
+          "hash": "4112634268047469590"
+        },
+        {
+          "file": "packages/portal-api/README.md",
+          "hash": "2228173185966021062"
+        },
+        {
+          "file": "packages/portal-api/portal_api/__init__.py",
+          "hash": "17960801969217970829"
+        },
+        {
+          "file": "packages/portal-api/portal_api/authorization.py",
+          "hash": "1472102713843737692"
+        },
+        {
+          "file": "packages/portal-api/portal_api/authorizer.py",
+          "hash": "10150921542823249667"
+        },
+        {
+          "file": "packages/portal-api/portal_api/cost.py",
+          "hash": "15657210429537102696"
+        },
+        {
+          "file": "packages/portal-api/portal_api/cost_reader.py",
+          "hash": "12222100640843344565"
+        },
+        {
+          "file": "packages/portal-api/portal_api/init.py",
+          "hash": "18292723120408094368"
+        },
+        {
+          "file": "packages/portal-api/portal_api/inventory.py",
+          "hash": "6912016246944761726"
+        },
+        {
+          "file": "packages/portal-api/portal_api/main.py",
+          "hash": "5247007552438560400"
+        },
+        {
+          "file": "packages/portal-api/portal_api/models.py",
+          "hash": "17586066781640919748"
+        },
+        {
+          "file": "packages/portal-api/portal_api/origin.py",
+          "hash": "17903828025831940123"
+        },
+        {
+          "file": "packages/portal-api/project.json",
+          "hash": "10258324061527192177"
+        },
+        {
+          "file": "packages/portal-api/pyproject.toml",
+          "hash": "11841021396653655365"
+        },
+        {
+          "file": "packages/portal-api/run.sh",
+          "hash": "9759999300972731794"
+        },
+        {
+          "file": "packages/portal-api/scripts/generate_open_api.py",
+          "hash": "2754409878141043876"
+        },
+        {
+          "file": "packages/portal-api/tests/__init__.py",
+          "hash": "462151863455090031"
+        },
+        {
+          "file": "packages/portal-api/tests/conftest.py",
+          "hash": "2560128235187311764"
+        },
+        {
+          "file": "packages/portal-api/tests/test_authorizer.py",
+          "hash": "14669268136539955310"
+        },
+        {
+          "file": "packages/portal-api/tests/test_cost.py",
+          "hash": "16548959994000555308"
+        },
+        {
+          "file": "packages/portal-api/tests/test_ingress.py",
+          "hash": "6691393335333732721"
+        },
+        {
+          "file": "packages/portal-api/tests/test_inventory.py",
+          "hash": "14093292854387789667"
+        },
+        {
+          "file": "packages/portal-api/tests/test_main.py",
+          "hash": "12977885733709604274"
+        }
+      ],
+      "@portal/portal-web": [
+        {
+          "file": "packages/portal-web/index.html",
+          "hash": "12849653588706135101"
+        },
+        {
+          "file": "packages/portal-web/package.json",
+          "hash": "9648594306367523428",
+          "deps": [
+            "npm:@types/node",
+            "npm:vite",
+            "npm:react",
+            "npm:react-dom"
+          ]
+        },
+        {
+          "file": "packages/portal-web/project.json",
+          "hash": "12503818518187312754"
+        },
+        {
+          "file": "packages/portal-web/public/favicon.ico",
+          "hash": "17086641664610896959"
+        },
+        {
+          "file": "packages/portal-web/src/App.test.tsx",
+          "hash": "10025990168480941493",
+          "deps": [
+            "npm:@testing-library/react",
+            "npm:vitest"
+          ]
+        },
+        {
+          "file": "packages/portal-web/src/App.tsx",
+          "hash": "15583313123006941579",
+          "deps": [
+            "npm:react"
+          ]
+        },
+        {
+          "file": "packages/portal-web/src/components/AppLayout/index.tsx",
+          "hash": "15651931283411776626",
+          "deps": [
+            "npm:react"
+          ]
+        },
+        {
+          "file": "packages/portal-web/src/components/alert.tsx",
+          "hash": "17353321578855744900",
+          "deps": [
+            "npm:react"
+          ]
+        },
+        {
+          "file": "packages/portal-web/src/components/spinner.tsx",
+          "hash": "2751224711655433581",
+          "deps": [
+            "npm:react"
+          ]
+        },
+        {
+          "file": "packages/portal-web/src/config.ts",
+          "hash": "904379582638373693"
+        },
+        {
+          "file": "packages/portal-web/src/main.tsx",
+          "hash": "16786440898110291687",
+          "deps": [
+            "npm:react",
+            "npm:react-dom"
+          ]
+        },
+        {
+          "file": "packages/portal-web/src/portal-api.ts",
+          "hash": "7162940956430484658"
+        },
+        {
+          "file": "packages/portal-web/src/styles.css",
+          "hash": "16640926978248215850"
+        },
+        {
+          "file": "packages/portal-web/tsconfig.app.json",
+          "hash": "10100290848867691772"
+        },
+        {
+          "file": "packages/portal-web/tsconfig.json",
+          "hash": "17210680906398443716"
+        },
+        {
+          "file": "packages/portal-web/tsconfig.spec.json",
+          "hash": "5535593306512760996"
+        },
+        {
+          "file": "packages/portal-web/vite.config.mts",
+          "hash": "2533075778591668942",
+          "deps": [
+            "npm:vite",
+            "npm:@vitejs/plugin-react",
+            "npm:@nx/vite"
+          ]
+        }
+      ]
+    },
+    "nonProjectFiles": [
+      {
+        "file": ".coverage",
+        "hash": "9506310700115697750"
+      },
+      {
+        "file": ".editorconfig",
+        "hash": "5443105041930014821"
+      },
+      {
+        "file": ".gitignore",
+        "hash": "2319953013212061068"
+      },
+      {
+        "file": ".python-version",
+        "hash": "4112634268047469590"
+      },
+      {
+        "file": "README.md",
+        "hash": "7123549203116289030"
+      },
+      {
+        "file": "auth/entitlements.ts",
+        "hash": "4230621767726815042"
+      },
+      {
+        "file": "auth/handlers.ts",
+        "hash": "2569191380185032778"
+      },
+      {
+        "file": "auth/saml.ts",
+        "hash": "4860998886439922934"
+      },
+      {
+        "file": "auth/session-store.ts",
+        "hash": "11845341379009639332"
+      },
+      {
+        "file": "aws-nx-plugin.config.mts",
+        "hash": "210426510504392354"
+      },
+      {
+        "file": "biome.json",
+        "hash": "469647830848676610"
+      },
+      {
+        "file": "nx.json",
+        "hash": "15575341862241800215"
+      },
+      {
+        "file": "package.json",
+        "hash": "3302405807420081956"
+      },
+      {
+        "file": "pnpm-lock.yaml",
+        "hash": "10277131391097826320"
+      },
+      {
+        "file": "pnpm-workspace.yaml",
+        "hash": "13974503623222098927"
+      },
+      {
+        "file": "pyproject.toml",
+        "hash": "2022152415487420675"
+      },
+      {
+        "file": "tests/edge.test.ts",
+        "hash": "16447213094398845343"
+      },
+      {
+        "file": "tests/entitlements.test.ts",
+        "hash": "13341777566529798761"
+      },
+      {
+        "file": "tests/hosting.test.ts",
+        "hash": "17842994363644193221"
+      },
+      {
+        "file": "tests/origin-auth.test.ts",
+        "hash": "9908499148168689317"
+      },
+      {
+        "file": "tests/release-producer.test.ts",
+        "hash": "7195099129896813659"
+      },
+      {
+        "file": "tests/saml.test.ts",
+        "hash": "10554495051415164521"
+      },
+      {
+        "file": "tests/session-store.test.ts",
+        "hash": "16391102960631926003"
+      },
+      {
+        "file": "tests/support/auth-fixtures.ts",
+        "hash": "210704104930148005"
+      },
+      {
+        "file": "tests/support/fixtures/TEST-ONLY-saml-cert.pem",
+        "hash": "3322131088648693188"
+      },
+      {
+        "file": "tests/support/fixtures/TEST-ONLY-saml-key.pem",
+        "hash": "8707449204741748856"
+      },
+      {
+        "file": "tests/support/saml-fixture.ts",
+        "hash": "15413145464827365983"
+      },
+      {
+        "file": "tsconfig.base.json",
+        "hash": "2251444073944684712"
+      },
+      {
+        "file": "tsconfig.json",
+        "hash": "14357627197755485144"
+      },
+      {
+        "file": "uv.lock",
+        "hash": "10567241479854002085"
+      },
+      {
+        "file": "vitest.config.mts",
+        "hash": "15798099003161825060"
+      }
+    ]
+  },
+  "externalNodesHash": "5907163375463995817",
+  "lockFileHash": "8006608853711950775",
+  "typescriptResolvable": true,
+  "catalogsHash": "5109687675020260318"
+}

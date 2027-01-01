@@ -1,0 +1,3106 @@
+{
+  "infra": {
+    "root": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets": [
+      "infra/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.test": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.test.dependsOn.0": [
+      "nx.json#targetDefaults.test[0]",
+      "nx/target-defaults"
+    ],
+    "targets.test.dependsOn": [
+      "nx.json#targetDefaults.test[0]",
+      "nx/target-defaults"
+    ],
+    "targets.test.inputs.0": [
+      "nx.json#targetDefaults.test[0]",
+      "nx/target-defaults"
+    ],
+    "targets.test.inputs": [
+      "nx.json#targetDefaults.test[0]",
+      "nx/target-defaults"
+    ],
+    "targets.test.executor": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.test.options.command": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.test.options": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.cache": [
+      "nx.json#targetDefaults.build",
+      "nx/target-defaults"
+    ],
+    "targets.build.inputs.0": [
+      "nx.json#targetDefaults.build",
+      "nx/target-defaults"
+    ],
+    "targets.build.inputs": [
+      "nx.json#targetDefaults.build",
+      "nx/target-defaults"
+    ],
+    "name": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "projectType": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.test.cache": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck.executor": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck.cache": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck.dependsOn.0": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck.dependsOn": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck.options.command": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck.options": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-auth": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-auth.executor": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-auth.cache": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-auth.outputs.0": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-auth.outputs": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-auth.options.command": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-auth.options": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.0": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.1": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.2": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn": [
+      "infra/project.json",
+      "nx/core/project-json"
+    ]
+  },
+  "packages/common/constructs": {
+    "root": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.cache": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.0": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.1": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.2": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.3": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.4": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.5": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.6": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.7": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.8": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.9": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.10": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.11": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.12": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.13": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.14": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.15": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.16": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.17": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.18": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.19": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.20": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.metadata": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs.0": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs.1": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs.2": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs.3": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs.4": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs.5": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs.6": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.dependsOn.0": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.dependsOn.1": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.dependsOn": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.syncGenerators.0": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.syncGenerators": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.executor": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.options.cwd": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.options.command": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.options": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.metadata.technologies": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.metadata.technologies.0": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.metadata.description": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.metadata.help": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.metadata.help.command": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.metadata.help.example": [
+      "packages/common/constructs/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.dependsOn.0": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.dependsOn": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.cache": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.0": [
+      "nx.json#targetDefaults.compile",
+      "nx/target-defaults"
+    ],
+    "targets.compile.inputs.1": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.2": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.3": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.4": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.5": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.6": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.7": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.8": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.9": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.10": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.11": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.12": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.13": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.14": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.15": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.16": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs.17": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.inputs": [
+      "nx.json#targetDefaults.compile",
+      "nx/target-defaults"
+    ],
+    "targets.compile.outputs.0": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.outputs.1": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.outputs": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.syncGenerators.0": [
+      "nx.json#targetDefaults.compile",
+      "nx/target-defaults"
+    ],
+    "targets.compile.syncGenerators": [
+      "nx.json#targetDefaults.compile",
+      "nx/target-defaults"
+    ],
+    "targets.compile.metadata": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.executor": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.options.cwd": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.options.command": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.options": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.metadata.technologies": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.metadata.technologies.0": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.metadata.description": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.metadata.help": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.metadata.help.command": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.compile.metadata.help.example": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.build-deps": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.build-deps.dependsOn.0": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.build-deps.dependsOn": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.watch-deps": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.watch-deps.continuous": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.watch-deps.dependsOn.0": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.watch-deps.dependsOn": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.watch-deps.executor": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.watch-deps.options.command": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "targets.watch-deps.options": [
+      "packages/common/constructs/tsconfig.lib.json",
+      "@nx/js/typescript"
+    ],
+    "metadata.targetGroups": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "metadata.targetGroups.TEST (CI)": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "metadata.targetGroups.TEST (CI).0": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "metadata.targetGroups.TEST (CI).1": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.cache": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.inputs.0": [
+      "nx.json#targetDefaults.test[1]",
+      "nx/target-defaults"
+    ],
+    "targets.test.inputs.1": [
+      "nx.json#targetDefaults.test[1]",
+      "nx/target-defaults"
+    ],
+    "targets.test.inputs.2": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.inputs.3": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.inputs.4": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.inputs.5": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.inputs.6": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.inputs.7": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.inputs": [
+      "nx.json#targetDefaults.test[1]",
+      "nx/target-defaults"
+    ],
+    "targets.test.outputs.0": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.outputs": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.metadata": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.executor": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.options.cwd": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.options.command": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.options": [
+      "nx.json#targetDefaults.test[1]",
+      "nx/target-defaults"
+    ],
+    "targets.test.metadata.technologies": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.metadata.technologies.0": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.metadata.description": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.metadata.help": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.metadata.help.command": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.metadata.help.example": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.cache": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.inputs.0": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.inputs.1": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.inputs.2": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.inputs.3": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.inputs.4": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.inputs.5": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.inputs.6": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.inputs.7": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.inputs": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.outputs.0": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.outputs": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.metadata": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.executor": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.options.cwd": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.options.command": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.options": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.metadata.technologies": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.metadata.technologies.0": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.metadata.description": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.metadata.help": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.metadata.help.command": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.metadata.help.example": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.metadata.testFileDirectives": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--tests/runtime-config.test.ts.metadata.testFileDirectives.file": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.executor": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.cache": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.0": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.1": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.2": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.3": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.4": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.5": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.6": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.7": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.8": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.outputs.0": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.outputs": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.dependsOn.0": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.dependsOn": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata.technologies": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata.technologies.0": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata.description": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata.nonAtomizedTarget": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata.help": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata.help.command": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata.help.example": [
+      "packages/common/constructs/vitest.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.dependsOn.0": [
+      "nx.json#targetDefaults.test[0]",
+      "nx/target-defaults"
+    ],
+    "targets.test.dependsOn": [
+      "nx.json#targetDefaults.test[0]",
+      "nx/target-defaults"
+    ],
+    "targets.test.configurations.update-snapshot.args": [
+      "nx.json#targetDefaults.test[1]",
+      "nx/target-defaults"
+    ],
+    "targets.test.configurations.update-snapshot": [
+      "nx.json#targetDefaults.test[1]",
+      "nx/target-defaults"
+    ],
+    "targets.test.configurations": [
+      "nx.json#targetDefaults.test[1]",
+      "nx/target-defaults"
+    ],
+    "targets.build": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.cache": [
+      "nx.json#targetDefaults.build",
+      "nx/target-defaults"
+    ],
+    "targets.build.inputs.0": [
+      "nx.json#targetDefaults.build",
+      "nx/target-defaults"
+    ],
+    "targets.build.inputs": [
+      "nx.json#targetDefaults.build",
+      "nx/target-defaults"
+    ],
+    "targets.compile.syncGenerators.1": [
+      "nx.json#targetDefaults.compile",
+      "nx/target-defaults"
+    ],
+    "name": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "tags": [
+      "packages/common/constructs/package.json",
+      "nx/core/package-json"
+    ],
+    "tags.npm:private": [
+      "packages/common/constructs/package.json",
+      "nx/core/package-json"
+    ],
+    "metadata.js": [
+      "packages/common/constructs/package.json",
+      "nx/core/package-json"
+    ],
+    "metadata.js.packageName": [
+      "packages/common/constructs/package.json",
+      "nx/core/package-json"
+    ],
+    "metadata.js.packageVersion": [
+      "packages/common/constructs/package.json",
+      "nx/core/package-json"
+    ],
+    "metadata.js.isInPackageManagerWorkspaces": [
+      "packages/common/constructs/package.json",
+      "nx/core/package-json"
+    ],
+    "$schema": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "sourceRoot": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "projectType": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.generator": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.assemble": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.assemble.dependsOn.0": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.assemble.dependsOn.1": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.assemble.dependsOn.2": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.assemble.dependsOn": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.0": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.1": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.2": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.3": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.4": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.executor": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.cache": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.inputs.0": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.inputs": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.options.command": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.options": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations.fix.command": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations.fix": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations.skip-lint.command": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations.skip-lint": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.executor": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.cache": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.inputs.0": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.inputs": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.dependsOn.0": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.dependsOn": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.options.command": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.options": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations.fix.command": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations.fix": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations.skip-lint.command": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations.skip-lint": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.generate:portal-api-metadata": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.generate:portal-api-metadata.executor": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.generate:portal-api-metadata.dependsOn.0": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.generate:portal-api-metadata.dependsOn": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.generate:portal-api-metadata.cache": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.generate:portal-api-metadata.inputs.0": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.generate:portal-api-metadata.inputs": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.generate:portal-api-metadata.outputs.0": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.generate:portal-api-metadata.outputs": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.generate:portal-api-metadata.options.generator": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.generate:portal-api-metadata.options.openApiSpecPath": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.generate:portal-api-metadata.options.outputPath": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.generate:portal-api-metadata.options": [
+      "packages/common/constructs/project.json",
+      "nx/core/project-json"
+    ]
+  },
+  "packages/portal-web": {
+    "root": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.cache": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.0": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.1": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.2": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.3": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.4": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.5": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.6": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.7": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.8": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.9": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.10": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.11": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.12": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.13": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.14": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.15": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.16": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.17": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.18": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.19": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.20": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.21": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.22": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.23": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.24": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs.25": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.inputs": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.metadata": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs.0": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs.1": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs.2": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs.3": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs.4": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs.5": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs.6": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.outputs": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.dependsOn.0": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.dependsOn": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.syncGenerators.0": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.syncGenerators": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.executor": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.options.cwd": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.options.command": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.options": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.metadata.technologies": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.metadata.technologies.0": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.metadata.description": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.metadata.help": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.metadata.help.command": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "targets.typecheck.metadata.help.example": [
+      "packages/portal-web/tsconfig.json",
+      "@nx/js/typescript"
+    ],
+    "projectType": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.cache": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.dependsOn.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.dependsOn": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.inputs.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.inputs.1": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.inputs.2": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.inputs.3": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.inputs": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.outputs.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.outputs": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.metadata": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.syncGenerators.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.syncGenerators": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.executor": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.options.cwd": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.options.command": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.options": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.metadata.technologies": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.metadata.technologies.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.metadata.description": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.metadata.help": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.metadata.help.command": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.bundle.metadata.help.example": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.continuous": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.inputs.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.inputs.1": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.inputs.2": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.inputs": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.readyWhen": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.metadata": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.syncGenerators.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.syncGenerators": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.executor": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.options.cwd": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.options.command": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.options": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.metadata.technologies": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.metadata.technologies.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.metadata.description": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.metadata.help": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.metadata.help.command": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve.metadata.help.example": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.continuous": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.inputs.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.inputs.1": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.inputs.2": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.inputs": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.dependsOn.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.dependsOn": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.readyWhen": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.metadata": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.executor": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.options.cwd": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.options.command": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.options": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.metadata.technologies": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.metadata.technologies.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.metadata.description": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.metadata.help": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.metadata.help.command": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.preview.metadata.help.example": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static.continuous": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static.dependsOn.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static.dependsOn": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static.inputs.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static.inputs.1": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static.inputs.2": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static.inputs": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static.executor": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static.readyWhen": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static.syncGenerators.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static.syncGenerators": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static.options.buildTarget": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static.options.spa": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.serve-static.options": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.build-deps": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.build-deps.dependsOn.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.build-deps.dependsOn": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.watch-deps": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.watch-deps.continuous": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.watch-deps.dependsOn.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.watch-deps.dependsOn": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.watch-deps.executor": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.watch-deps.options.command": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "targets.watch-deps.options": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vite/plugin"
+    ],
+    "metadata.targetGroups": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "metadata.targetGroups.TEST (CI)": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "metadata.targetGroups.TEST (CI).0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "metadata.targetGroups.TEST (CI).1": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.cache": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.inputs.0": [
+      "nx.json#targetDefaults.test[1]",
+      "nx/target-defaults"
+    ],
+    "targets.test.inputs.1": [
+      "nx.json#targetDefaults.test[1]",
+      "nx/target-defaults"
+    ],
+    "targets.test.inputs.2": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.inputs.3": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.inputs.4": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.inputs.5": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.inputs.6": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.inputs.7": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.inputs": [
+      "nx.json#targetDefaults.test[1]",
+      "nx/target-defaults"
+    ],
+    "targets.test.outputs.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.outputs": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.metadata": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.executor": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.options.cwd": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.options.command": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.options": [
+      "nx.json#targetDefaults.test[1]",
+      "nx/target-defaults"
+    ],
+    "targets.test.metadata.technologies": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.metadata.technologies.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.metadata.description": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.metadata.help": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.metadata.help.command": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.metadata.help.example": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.cache": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.inputs.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.inputs.1": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.inputs.2": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.inputs.3": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.inputs.4": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.inputs.5": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.inputs.6": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.inputs.7": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.inputs": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.outputs.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.outputs": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.metadata": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.executor": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.options.cwd": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.options.command": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.options": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.metadata.technologies": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.metadata.technologies.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.metadata.description": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.metadata.help": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.metadata.help.command": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.metadata.help.example": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.metadata.testFileDirectives": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci--src/App.test.tsx.metadata.testFileDirectives.file": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.executor": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.cache": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.1": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.2": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.3": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.4": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.5": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.6": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.7": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs.8": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.inputs": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.outputs.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.outputs": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.dependsOn.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.dependsOn": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata.technologies": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata.technologies.0": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata.description": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata.nonAtomizedTarget": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata.help": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata.help.command": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test-ci.metadata.help.example": [
+      "packages/portal-web/vite.config.mts",
+      "@nx/vitest"
+    ],
+    "targets.test.dependsOn.0": [
+      "nx.json#targetDefaults.test[0]",
+      "nx/target-defaults"
+    ],
+    "targets.test.dependsOn": [
+      "nx.json#targetDefaults.test[0]",
+      "nx/target-defaults"
+    ],
+    "targets.test.configurations.update-snapshot.args": [
+      "nx.json#targetDefaults.test[1]",
+      "nx/target-defaults"
+    ],
+    "targets.test.configurations.update-snapshot": [
+      "nx.json#targetDefaults.test[1]",
+      "nx/target-defaults"
+    ],
+    "targets.test.configurations": [
+      "nx.json#targetDefaults.test[1]",
+      "nx/target-defaults"
+    ],
+    "targets.build": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.cache": [
+      "nx.json#targetDefaults.build",
+      "nx/target-defaults"
+    ],
+    "targets.build.inputs.0": [
+      "nx.json#targetDefaults.build",
+      "nx/target-defaults"
+    ],
+    "targets.build.inputs": [
+      "nx.json#targetDefaults.build",
+      "nx/target-defaults"
+    ],
+    "targets.compile": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.cache": [
+      "nx.json#targetDefaults.compile",
+      "nx/target-defaults"
+    ],
+    "targets.compile.syncGenerators.0": [
+      "nx.json#targetDefaults.compile",
+      "nx/target-defaults"
+    ],
+    "targets.compile.syncGenerators.1": [
+      "nx.json#targetDefaults.compile",
+      "nx/target-defaults"
+    ],
+    "targets.compile.syncGenerators": [
+      "nx.json#targetDefaults.compile",
+      "nx/target-defaults"
+    ],
+    "targets.compile.inputs.0": [
+      "nx.json#targetDefaults.compile",
+      "nx/target-defaults"
+    ],
+    "targets.compile.inputs": [
+      "nx.json#targetDefaults.compile",
+      "nx/target-defaults"
+    ],
+    "targets.compile.executor": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.options.command": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.options": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "name": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "tags": [
+      "packages/portal-web/package.json",
+      "nx/core/package-json"
+    ],
+    "tags.npm:private": [
+      "packages/portal-web/package.json",
+      "nx/core/package-json"
+    ],
+    "metadata.js": [
+      "packages/portal-web/package.json",
+      "nx/core/package-json"
+    ],
+    "metadata.js.packageName": [
+      "packages/portal-web/package.json",
+      "nx/core/package-json"
+    ],
+    "metadata.js.packageVersion": [
+      "packages/portal-web/package.json",
+      "nx/core/package-json"
+    ],
+    "metadata.js.isInPackageManagerWorkspaces": [
+      "packages/portal-web/package.json",
+      "nx/core/package-json"
+    ],
+    "$schema": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "sourceRoot": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.ports": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.ports.0": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.generator": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.ux": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.framework": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.infra": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.tailwind": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.tanstackRouter": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.iac": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.assemble": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.assemble.dependsOn.0": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.assemble.dependsOn.1": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.assemble.dependsOn": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.0": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.1": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.2": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.3": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.dependsOn.0": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.dependsOn": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.outputs.0": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.outputs": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.options.cwd": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.dev": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.dev.executor": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.dev.continuous": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.dev.options.command": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.dev.options.cwd": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.dev.options": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.executor": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.cache": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.inputs.0": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.inputs": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.options.command": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.options": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations.fix.command": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations.fix": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations.skip-lint.command": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations.skip-lint": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.executor": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.cache": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.inputs.0": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.inputs": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.dependsOn.0": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.dependsOn": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.options.command": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.options": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations.fix.command": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations.fix": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations.skip-lint.command": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations.skip-lint": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations": [
+      "packages/portal-web/project.json",
+      "nx/core/project-json"
+    ]
+  },
+  "packages/portal-api": {
+    "root": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets": [
+      "nx.json#targetDefaults.test[0]",
+      "nx/target-defaults"
+    ],
+    "targets.test": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.test.dependsOn.0": [
+      "nx.json#targetDefaults.test[0]",
+      "nx/target-defaults"
+    ],
+    "targets.test.dependsOn": [
+      "nx.json#targetDefaults.test[0]",
+      "nx/target-defaults"
+    ],
+    "targets.test.inputs.0": [
+      "nx.json#targetDefaults.test[0]",
+      "nx/target-defaults"
+    ],
+    "targets.test.inputs": [
+      "nx.json#targetDefaults.test[0]",
+      "nx/target-defaults"
+    ],
+    "targets.test.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.cache": [
+      "nx.json#targetDefaults.build",
+      "nx/target-defaults"
+    ],
+    "targets.build.inputs.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.inputs": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.cache": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.syncGenerators.0": [
+      "nx.json#targetDefaults.compile",
+      "nx/target-defaults"
+    ],
+    "targets.compile.syncGenerators.1": [
+      "nx.json#targetDefaults.compile",
+      "nx/target-defaults"
+    ],
+    "targets.compile.syncGenerators": [
+      "nx.json#targetDefaults.compile",
+      "nx/target-defaults"
+    ],
+    "targets.compile.inputs.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.inputs": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.options.commands.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.options.commands.1": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.options.commands": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "name": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "$schema": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "projectType": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "sourceRoot": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "release": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "tags": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.generator": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.ports": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.ports.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.apiName": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.apiType": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.auth": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "metadata.iac": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.add": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.add.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.add.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.assemble": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.assemble.dependsOn.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.assemble.dependsOn.1": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.assemble.dependsOn.2": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.assemble.dependsOn": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.inputs.1": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.1": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.2": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.3": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.4": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn.5": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.dependsOn": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.options.outputPath": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.build.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle.dependsOn.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle.dependsOn": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.dependsOn.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.dependsOn": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.cache": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.inputs.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.inputs.1": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.inputs.2": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.inputs.3": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.inputs.4": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.inputs": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.outputs.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.outputs": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.options.commands.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.options.commands.1": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.options.commands.2": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.options.commands.3": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.options.commands.4": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.options.commands": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.options.parallel": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.bundle-x86.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.inputs.1": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.inputs.2": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.inputs.3": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.inputs.4": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.outputs.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.outputs": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.compile.options.parallel": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.dev": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.dev.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.dev.continuous": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.dev.options.command": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.dev.options.cwd": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.dev.options.env": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.dev.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.outputs": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.cache": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.inputs.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.inputs.1": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.inputs": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.options.filePatterns.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.options.filePatterns.1": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.options.filePatterns": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.options.check": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations.fix.check": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations.fix": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations.skip-lint.check": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations.skip-lint": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.format.configurations": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.install": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.install.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.install.options.silent": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.install.options.args": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.install.options.verbose": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.install.options.debug": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.install.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.dependsOn.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.dependsOn": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.cache": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.inputs.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.inputs.1": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.inputs": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.outputs": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.options.lintFilePatterns.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.options.lintFilePatterns.1": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.options.lintFilePatterns": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations.fix.fix": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations.fix": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations.skip-lint.exitZero": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations.skip-lint": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lint.configurations": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lock": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lock.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lock.options.update": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.lock.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.openapi": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.openapi.cache": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.openapi.inputs.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.openapi.inputs.1": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.openapi.inputs.2": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.openapi.inputs.3": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.openapi.inputs.4": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.openapi.inputs": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.openapi.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.openapi.outputs.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.openapi.outputs": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.openapi.options.commands.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.openapi.options.commands": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.openapi.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.remove": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.remove.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.remove.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.serve": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.serve.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.serve.continuous": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.serve.options.command": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.serve.options.cwd": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.serve.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.sync": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.sync.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.sync.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.test.outputs.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.test.outputs.1": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.test.outputs": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.test.cache": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.test.options.command": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.test.options.cwd": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.test.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck.cache": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck.inputs.0": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck.inputs.1": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck.inputs": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck.options.command": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck.options.cwd": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.typecheck.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.update": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.update.executor": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ],
+    "targets.update.options": [
+      "packages/portal-api/project.json",
+      "nx/core/project-json"
+    ]
+  }
+}
