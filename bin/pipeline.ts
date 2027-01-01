@@ -5,6 +5,7 @@ import { inspectPipeline, formatPipelineReport, type PipelineInspectionDeps } fr
 import { pipelineRuntime } from './support/pipeline-runtime.js';
 import { localAwsFiles } from './support/native-discovery.js';
 import { parseHelperConfig as validateOrganizationConfig } from './support/organization-model.js';
+import { loadOrganizationConfig } from '../lib/config/load-organization-config.js';
 import { readExecutionLogs, formatLogReport } from './support/pipeline-logs.js';
 
 export const PIPELINE_HELP = `usage: pnpm pipeline status|logs --org [--execution <id>]
@@ -16,7 +17,7 @@ Without --execution, prints the newest execution ID/revision. Logs exclude runti
 export async function runPipeline(raw: string[], deps?: PipelineInspectionDeps): Promise<void> {
   const args = parsePipelineArgs(raw);
   if (args.help) { console.log(PIPELINE_HELP); return; }
-  const runtime = deps ?? pipelineRuntime(validateOrganizationConfig((await import('../config/organization.config.js')).default), localAwsFiles());
+  const runtime = deps ?? pipelineRuntime(validateOrganizationConfig(await loadOrganizationConfig()), localAwsFiles());
   const report = await inspectPipeline(args, runtime);
   console.log(formatPipelineReport(report));
   if (args.command === 'logs' && report.execution) {

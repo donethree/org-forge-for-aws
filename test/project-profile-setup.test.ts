@@ -9,7 +9,9 @@ import { parseAwsConfig } from '../bin/support/aws-config.js';
 import { projectProfileRuntime } from '../bin/support/project-profile-runtime.js';
 import type { DirectProjectProfileDeps } from '../bin/support/project-profile-setup.js';
 
-vi.mock('../config/organization.config.js', () => { throw new Error('direct project setup must not load organization config'); });
+vi.mock('../lib/config/load-organization-config.js', () => ({
+  loadOrganizationConfig() { throw new Error('direct project setup must not load organization config'); },
+}));
 const portalSdk = vi.hoisted(() => ({ listAccounts: vi.fn(), listAccountRoles: vi.fn(), getRoleCredentials: vi.fn() }));
 vi.mock('@aws-sdk/client-sso', () => ({ SSO: class { constructor() { return portalSdk; } } }));
 vi.mock('@aws-sdk/token-providers', () => ({ fromSso: () => async () => ({ token: 'local-test-token' }) }));

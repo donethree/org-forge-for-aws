@@ -339,27 +339,45 @@ git remote get-url --push --all "$STARTER_REMOTE"
 git fetch "$STARTER_REMOTE"
 git log --oneline "HEAD..${STARTER_REMOTE}/main"
 BEFORE_STARTER="$(git rev-parse HEAD)"
-git merge --no-edit "${STARTER_REMOTE}/main"
+git merge --no-ff --no-commit "${STARTER_REMOTE}/main"
 ```
 
 For the bootstrap checkout, change the first line to `STARTER_REMOTE=origin`
-before running it. Stop if a merge conflicts. Preserve organization-specific
-configuration and generated AWS-managed values; do not resolve an uncertain
-generated snapshot by replacing it wholesale. A merge commits automatically
-when no conflicts occur; inspect what it changed:
+before running it. The merge pauses before committing even when there are no
+conflicts. The starter no longer tracks `config/organization.config.ts`, but
+your organization must keep and commit its own file for the pipeline. When
+merging that removal for the first time, Git may report a modify/delete conflict
+or stage a deletion without a conflict. If either happens, restore just your
+pre-merge copy to the index and working tree:
 
 ```bash
-git diff "$BEFORE_STARTER" HEAD -- config/organization.config.ts config/organization.generated.ts
+git restore --source="$BEFORE_STARTER" --staged --worktree -- config/organization.config.ts
+```
+
+Stop and inspect any other conflicts. In particular, preserve generated
+AWS-managed values; do not replace an uncertain generated snapshot wholesale.
+Review the proposed merge against your pre-merge revision and validate:
+
+```bash
+git diff "$BEFORE_STARTER" -- config/organization.config.ts config/organization.generated.ts
 pnpm install --frozen-lockfile
 pnpm config:check
 pnpm exec tsc --noEmit
+git diff --cached --check
 git diff --check
+```
+
+If a merge is still in progress and validation passes, finish it with
+`git commit --no-edit`. Then review the unpublished history:
+
+```bash
 git log --oneline "${ORG_REMOTE}/main..HEAD"
 git diff --stat "${ORG_REMOTE}/main..HEAD"
 ```
 
-For an ordinary source update, the configuration diff should be empty; if it
-isn't, stop and understand why before publishing. Review **all** unpublished
+For an ordinary source update, the organization configuration diff should be
+empty. Review example and schema changes separately before deciding whether to
+edit your own config. Review **all** unpublished
 commits, not just the latest starter commit. Then use the organization push
 command above, record the final full commit ID and follow its pipeline through
 approval and Reconcile. Do not push to the starter or recreate the pipeline.

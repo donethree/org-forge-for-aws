@@ -35,6 +35,7 @@ import { installationIdentity, ROOT_INVENTORY_STACK } from '../lib/inventory/typ
 import { generatedFromInventory } from '../lib/config/live-context.js';
 import { formatGeneratedConfig, writeDiscoveredGenerated, type GeneratedConfig } from '../lib/config/generate.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
+import { loadOrganizationConfig } from '../lib/config/load-organization-config.js';
 
 const USAGE = `usage: pnpm org-forge:bootstrap -- [--profile <name>] [--create-organization]
 
@@ -58,7 +59,7 @@ function credentialError(error: unknown, action: string): Error {
 
 async function main(): Promise<BootstrapOutcome> {
   const expectedSourceFingerprint = await assertBootstrapGitPrerequisites({ run: runCommand }, { workdir: process.cwd() });
-  const { default: input } = await import('../config/organization.config.js');
+  const input = await loadOrganizationConfig();
   const { default: generated } = await import('../config/organization.generated.js');
   const config = validateOrganizationConfig(input);
   const region = config.homeRegion;

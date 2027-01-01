@@ -42,6 +42,7 @@ import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.
 import { runPhase2 } from '../lib/pipeline/phase2.js';
 import { formatGeneratedConfig } from '../lib/config/generate.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
+import { loadOrganizationConfig } from '../lib/config/load-organization-config.js';
 import { resolveProjectPipeline, discoverProjectPipelineLogs, createProjectPipelineReader } from '../lib/access/project-pipeline-logs.js';
 import { collectPages } from '../lib/project-access/handler.cjs';
 import { readProjectAccessOwners, type ListAccessGroups } from '../lib/project-access/ownership-reader.js';
@@ -65,7 +66,7 @@ export async function runPhase2Command(env: NodeJS.ProcessEnv, options: { profil
   if (cloudTrailRevision !== undefined && cloudTrailRevision !== assertApprovedReconcileRevision(env)) {
     throw new Error('CloudTrail requires the checked approved source revision');
   }
-  const { default: input } = await import('../config/organization.config.js');
+  const input = await loadOrganizationConfig();
   const { default: generated } = await import('../config/organization.generated.js');
   const config = validateOrganizationConfig(input); const region = config.homeRegion;
   // In approved foundation-only builds the revision is for CloudTrail, not a request to publish access.

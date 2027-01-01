@@ -24,7 +24,7 @@ import { nativeContext } from './fixtures/native-context.js';
 
 const fakes = vi.hoisted(() => ({ config: undefined as unknown, generated: undefined as unknown,
   load: vi.fn(), phase2: vi.fn(), deploy: vi.fn(), write: vi.fn(), publish: vi.fn() }));
-vi.mock('../config/organization.config.js', () => ({ get default() { return fakes.config; } }));
+vi.mock('../lib/config/load-organization-config.js', () => ({ loadOrganizationConfig: async () => fakes.config }));
 vi.mock('../config/organization.generated.js', () => ({ get default() { return fakes.generated; } }));
 vi.mock('node:fs', async (original) => ({ ...await original<typeof import('node:fs')>(), writeFileSync: fakes.write }));
 vi.mock('../lib/inventory/live-reader.js', () => ({ loadLiveInventory: fakes.load }));

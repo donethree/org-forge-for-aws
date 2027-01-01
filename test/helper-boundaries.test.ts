@@ -23,11 +23,16 @@ const sharedContracts = new Set([
   '../../lib/project-access/model.cjs', '../../lib/config/supported-regions.js',
   '../../lib/policies/catalog/contracts.js', '../../lib/cloudtrail/config.js',
   '../../lib/config/schema.js', '../../lib/inventory/types.js',
+  '../lib/config/load-organization-config.js',
 ]);
 test('local helper runtime is independent of deployment libraries and CDK', () => {
   const violations = ['bin/profiles.ts', 'bin/pipeline.ts', ...files('bin/support')].flatMap((path) => runtimeImports(path)
     .filter((module) => (module.includes('/lib/') && !sharedContracts.has(module)) || module.startsWith('aws-cdk-lib')).map((module) => `${path} -> ${module}`));
   expect(violations).toEqual([]);
+});
+test('the shared local config loader depends only on Node filesystem and path helpers', () => {
+  const builtins = new Set(['node:fs/promises', 'node:path', 'node:url']);
+  expect(runtimeImports('lib/config/load-organization-config.ts').filter((name) => !builtins.has(name))).toEqual([]);
 });
 test('shared config and inventory parsers depend only on data contracts and built-ins', () => {
   const allowed = new Set([

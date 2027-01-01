@@ -10,6 +10,7 @@ import { SSOAdminClient } from '@aws-sdk/client-sso-admin';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { createCredentialProvider, type AwsCredentialIdentityProvider, type CredentialChain } from '../lib/bootstrap/credentials.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
+import { loadOrganizationConfig } from '../lib/config/load-organization-config.js';
 import { parsePipelineBinding } from '../lib/infrastructure/pipeline-binding.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
 import { ROOT_INVENTORY_STACK } from '../lib/inventory/types.js';
@@ -40,7 +41,7 @@ async function invokeSetup(binding: ImportBinding, candidateAccountId: string, c
 }
 
 async function main() {
-  const { default: raw } = await import('../config/organization.config.js');
+  const raw = await loadOrganizationConfig();
   const config = validateOrganizationConfig(raw);
   if (!config.importedAccounts?.length) return;
   const pipeline = parsePipelineBinding(process.env.ORG_FORGE_PIPELINE_BINDING);

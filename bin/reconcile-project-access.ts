@@ -2,14 +2,14 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runPhase2Command } from './phase2.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
+import { loadOrganizationConfig } from '../lib/config/load-organization-config.js';
 import { parsePipelineBinding } from '../lib/infrastructure/pipeline-binding.js';
 import { runProjectAccessFromHandoff } from '../lib/project-access/invocation.js';
 import { runApprovedReconcile } from '../lib/project-access/reconcile-build.js';
 import { createProjectAccessTransport } from '../lib/project-access/transport.js';
 
 export async function runReconcileProjectAccessCommand(env: NodeJS.ProcessEnv): Promise<void> {
-  const { default: input } = await import('../config/organization.config.js');
-  const config = validateOrganizationConfig(input);
+  const config = validateOrganizationConfig(await loadOrganizationConfig());
   const pipelineBinding = parsePipelineBinding(env.ORG_FORGE_PIPELINE_BINDING);
   if (config.homeRegion !== pipelineBinding.homeRegion || config.organizationName !== env.ORG_FORGE_ORGANIZATION_NAME) {
     throw new Error('Reconcile config disagrees with immutable native organization name/home-region binding');

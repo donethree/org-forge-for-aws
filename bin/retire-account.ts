@@ -5,6 +5,7 @@ import { CloudFormationClient, CreateChangeSetCommand, DescribeStacksCommand, Ex
 import { SSOAdminClient } from '@aws-sdk/client-sso-admin';
 import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
+import { loadOrganizationConfig } from '../lib/config/load-organization-config.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
 import { selectActiveAccounts } from '../lib/inventory/reconcile.js';
 import { retireAccount } from '../lib/lifecycle/retire-account.js';
@@ -49,7 +50,7 @@ if (!accountId || !confirmation || !args.includes('--decommissioned') || (args.i
 }
 
 async function main() {
-  const { default: rawConfig } = await import('../config/organization.config.js');
+  const rawConfig = await loadOrganizationConfig();
   const config = validateOrganizationConfig(rawConfig);
   const credentials = fromIni({ profile });
   const region = config.homeRegion;

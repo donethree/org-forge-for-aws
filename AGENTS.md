@@ -18,9 +18,10 @@ human in their own language.
   patch release), pnpm 11.10.0, AWS CDK v2 (`aws-cdk-lib`), AWS SDK for JS v3,
   Zod for configuration validation, Vitest for tests.
 - **Key paths:**
-  - `config/organization.config.ts` — hand-written organization configuration
-    (never commit real IDs; the committed `organization.config.example.ts` has
-    placeholders only).
+  - `config/organization.config.ts` — hand-written config committed by each
+    organization, not by this starter. Copy the committed
+    `config/organization.config.example.ts`; do not hand-enter AWS-assigned
+    foundation IDs.
   - `config/organization.generated.ts` — AWS-assigned identifiers captured from
     the live installation. Never hand-edit; never overwrite organization-generated
     values.
@@ -61,7 +62,8 @@ Run these commands to validate code and inspect state safely:
   ```
 - **Configuration validation (local, no AWS calls):**
   ```bash
-  pnpm config:check
+  pnpm config:check --example   # starter checkout
+  pnpm config:check             # organization checkout with its own config
   ```
 - **Finding facts in a deployed account:**
   ```bash
@@ -94,12 +96,10 @@ Run these commands to validate code and inspect state safely:
     git remote set-url --push origin disabled
     git remote -v   # origin fetch URL intact, push shows "disabled"
     ```
-  - Sync from the starter repository (`org-forge-for-aws`) — merge only, never
-    rebase published commits, never force-push:
-    ```bash
-    git fetch origin
-    git pull --no-rebase origin main
-    ```
+  - Sync from the starter repository (`org-forge-for-aws`) using the merge
+    workflow in `docs/GIT_ACCESS.md`. Preserve the organization's own config
+    when merging the starter's one-time removal. Never rebase published commits
+    or force-push.
   - For operator Git after bootstrap has fully finished, install
     `git-remote-codecommit` with `pip install git-remote-codecommit` and ensure
     its executable is on PATH. Configure the organization's verified remote once

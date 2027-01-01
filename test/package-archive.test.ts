@@ -26,22 +26,21 @@ function fixture() {
   git('add', '-f', '.'); git('commit', '-qm', 'fixture with private local state');
   return { root, repository, git, put, output: join(root, "template 'quoted'.zip") };
 }
-test('a real archive contains committed safe blobs and replacement config, never original account IDs/private email', async () => {
+test('a real archive contains the example and blank generated projection, never a deployment config or private values', async () => {
   const f = fixture();
   try {
     const result = await packageTemplate({ repository: f.repository, revision: 'HEAD', output: f.output });
     const entries = execFileSync('unzip', ['-Z1', result.path], { encoding: 'utf8' }).split('\n').filter((p) => p && !p.endsWith('/'));
-    for (const path of forbidden) if (!path.startsWith('config/organization.')) expect(entries).not.toContain(path);
+    for (const path of forbidden) if (path !== 'config/organization.generated.ts') expect(entries).not.toContain(path);
     expect(entries.sort()).toEqual(result.files.sort());
     const extracted = join(f.root, 'extracted'); mkdirSync(extracted); execFileSync('unzip', ['-q', result.path, '-d', extracted]);
-    for (const path of ['LICENSE', 'README.md', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'config/organization.config.ts', 'config/organization.generated.ts', 'config/organization.config.example.ts']) expect(existsSync(join(extracted, path))).toBe(true);
+    for (const path of ['LICENSE', 'README.md', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'config/organization.generated.ts', 'config/organization.config.example.ts']) expect(existsSync(join(extracted, path))).toBe(true);
     expect(readFileSync(join(extracted, 'LICENSE'), 'utf8')).toContain('Apache License');
     for (const path of result.files) {
       const body = readFileSync(join(extracted, path), 'utf8'); expect(body).not.toContain('987654321098'); expect(body).not.toContain('PRIVATE-ACCOUNT@private.example');
     }
-    expect(readFileSync(join(extracted, 'config/organization.config.ts'), 'utf8')).toContain('organization.config.example');
     expect(readFileSync(join(extracted, 'config/organization.generated.ts'), 'utf8')).toContain("managementAccountId: ''");
-    const imports = ['organization.config.ts', 'organization.generated.ts'].map((name) => `import(${JSON.stringify(pathToFileURL(join(extracted, 'config', name)).href)})`).join(',');
+    const imports = ['organization.config.example.ts', 'organization.generated.ts'].map((name) => `import(${JSON.stringify(pathToFileURL(join(extracted, 'config', name)).href)})`).join(',');
     const loaded = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
       `const [c,g]=await Promise.all([${imports}]);console.log(JSON.stringify({organizationName:c.default.organizationName,foundation:c.default.foundation,projects:c.default.projects,managementAccountId:g.default.managementAccountId,accountIds:g.default.accountIds}));`],
     { encoding: 'utf8', timeout: 30_000 });

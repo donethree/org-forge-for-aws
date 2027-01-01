@@ -5,6 +5,7 @@ import { setupProfiles, type ProfileSetupDeps } from './support/profile-setup.js
 import { localAwsFiles } from './support/native-discovery.js';
 import { profileRuntime } from './support/profile-runtime.js';
 import { parseHelperConfig as validateOrganizationConfig } from './support/organization-model.js';
+import { loadOrganizationConfig } from '../lib/config/load-organization-config.js';
 import { setupDirectProjectProfiles, type DirectProjectProfileDeps } from './support/project-profile-setup.js';
 import { projectProfileRuntime } from './support/project-profile-runtime.js';
 
@@ -33,7 +34,7 @@ export async function runProfiles(raw: string[], deps?: ProfileSetupDeps | { pro
     await setupDirectProjectProfiles(args, deps && 'project' in deps ? deps.project : projectProfileRuntime(localAwsFiles()));
     return;
   }
-  const runtime = deps && !('project' in deps) ? deps : profileRuntime(validateOrganizationConfig((await import('../config/organization.config.js')).default), localAwsFiles());
+  const runtime = deps && !('project' in deps) ? deps : profileRuntime(validateOrganizationConfig(await loadOrganizationConfig()), localAwsFiles());
   await setupProfiles(args, runtime);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

@@ -1,6 +1,6 @@
 import * as cdk from 'aws-cdk-lib';
 import generated from '../config/organization.generated.js';
-import config from '../config/organization.config.js';
+import { loadOrganizationConfig } from '../lib/config/load-organization-config.js';
 import { resolveConfig, selectRootId } from '../lib/config/generate.js';
 import { readLiveContext } from '../lib/config/live-context.js';
 import { OrgForgeBillingStack } from '../lib/management/org-forge-billing-stack.js';
@@ -10,7 +10,7 @@ import { composeMemberStacks } from '../lib/pipeline/member-composition.js';
 
 const app = new cdk.App();
 const liveContext = readLiveContext();
-const resolved = resolveConfig(config, liveContext?.generated ?? generated, { allowMissingGenerated: true });
+const resolved = resolveConfig(await loadOrganizationConfig(), liveContext?.generated ?? generated, { allowMissingGenerated: true });
 const { rootId, usedPlaceholder } = selectRootId(resolved.generated);
 if (usedPlaceholder) console.warn('warning: synthesizing with placeholder root ID (undiscovered organization): deploy forbidden');
 const discovered = resolved.generated?.accountIds.orgInfra ? resolved.generated : null;

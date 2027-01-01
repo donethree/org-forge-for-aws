@@ -9,6 +9,7 @@ import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
 import { generatedFromInventory } from '../lib/config/live-context.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
+import { loadOrganizationConfig } from '../lib/config/load-organization-config.js';
 
 const USAGE = `usage: pnpm org-forge:preflight -- [--profile <name>] [--bootstrap]
 
@@ -23,7 +24,7 @@ catch (error) { console.error(error instanceof Error ? error.message : 'invalid 
 if (options.help) { console.log(USAGE); process.exit(0); }
 
 async function main() {
-  const { default: input } = await import('../config/organization.config.js');
+  const input = await loadOrganizationConfig();
   const { default: generated } = await import('../config/organization.generated.js');
   const config = validateOrganizationConfig(input);
   const credentials = createCredentialProvider({ base: { kind: 'profile', profile: options.profile }, roles: [] });

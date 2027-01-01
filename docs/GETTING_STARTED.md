@@ -11,7 +11,8 @@ application or a pilot project to get started.
 ## 1. Clone and install
 
 Clone the starter repository and disable accidental pushes back to it before
-adding your organization's configuration:
+adding your organization's configuration. The starter ships only the example;
+copy it once in a new checkout, then edit and commit your organization's file.
 
 ```bash
 git clone git@github.com:donethree/org-forge-for-aws.git org-forge
@@ -513,23 +514,25 @@ with a 90-day post-closure window. Nothing in this walkthrough requires teardown
 
 ## Local development and packaging
 
-For local development, with dependencies installed and configuration prepared:
+For local development on a starter checkout, with dependencies installed:
 
 ```bash
-pnpm config:check
+pnpm config:check --example
 pnpm exec tsc --noEmit
 pnpm test
-pnpm synth
 pnpm org-forge:package -- --output dist/org-forge-template.zip
 ```
 
-`pnpm test` uses local fixtures without synthesis. A synth with an undiscovered placeholder root
+`pnpm test` uses local fixtures without deployment synthesis. Plain `pnpm config:check`
+and `pnpm synth` require your own `config/organization.config.ts`; they do not use the
+example in its place. A synth with an undiscovered placeholder root
 is a management-only preview, not a deployable foundation. See
 [placeholder-root synthesis](RECOVERY.md#placeholder-root-synth) for scope
 details. Do not deploy those preview templates manually.
 
 Packaging requires Git/zip, a clean tracked tree and a new output path. It rejects
-selected symlinks and inserts a placeholder configuration without your personal
-organization config or generated IDs. It is not a secrets scan. If starting from
-an extracted archive rather than a clone, initialize Git and configure your author
-before bootstrap; follow the same setup and commit steps above.
+selected symlinks and ships the example and a blank generated file, not an
+organization's config or generated IDs. It is not a secrets scan. If starting
+from an extracted archive rather than a clone, initialize Git and configure your
+author before bootstrap, then copy the example and follow the same setup and commit
+steps above.

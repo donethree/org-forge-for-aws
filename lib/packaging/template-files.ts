@@ -62,11 +62,10 @@ export async function packageTemplate(input: { repository: string; revision: str
       const destination = join(staging, path); mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
       writeFileSync(destination, git('show', `${revision}:${path}`)); chmodSync(destination, byPath.get(path)!.mode === '100755' ? 0o755 : 0o644);
     }
-    writeFileSync(join(staging, 'config/organization.config.ts'), "export { default } from './organization.config.example.js';\n");
     writeFileSync(join(staging, 'config/organization.generated.ts'), generatedPlaceholder);
     const archive = join(temporary, 'template.zip');
     execFileSync('zip', ['-q', '-X', '-r', archive, '.'], { cwd: staging, timeout: 120_000, maxBuffer: 1024 * 1024 });
     mkdirSync(dirname(output), { recursive: true }); copyFileSync(archive, output, constants.COPYFILE_EXCL);
-    return { path: output, files: [...selected, 'config/organization.config.ts', 'config/organization.generated.ts'].sort() };
+    return { path: output, files: [...selected, 'config/organization.generated.ts'].sort() };
   } finally { rmSync(temporary, { recursive: true, force: true }); }
 }
