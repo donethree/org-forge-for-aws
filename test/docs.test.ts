@@ -50,6 +50,16 @@ test('walkthrough retains setup, approval, verification and optional project env
   expect(guide).not.toContain('## Admin-run first install');
 });
 
+test('quickstart configuration does not inherit runtime values from the upstream example', () => {
+  const configure = doc('docs/GETTING_STARTED.md').split('## 2. Configure your organization')[1].split(/^## /m)[0];
+  expect(configure).not.toMatch(/(?:from\s+|import\s*\(\s*|import\s+)['"][^'"]*organization\.config\.example\.[jt]s['"]/);
+});
+
+test('archive setup makes an initial commit of the extracted source before copying the owned config', () => {
+  const archiveSetup = doc('docs/GETTING_STARTED.md').split('## Local development and packaging')[1];
+  expect(archiveSetup).toMatch(/git init[^\n]*\n[\s\S]*git add \.[\s\S]*git diff --cached[\s\S]*git commit[^\n]*\n[\s\S]*cp config\/organization\.config\.example\.ts config\/organization\.config\.ts/);
+});
+
 test('Git Access owns the organization Git workflow and pipeline approvals', () => {
   const git = doc('docs/GIT_ACCESS.md');
   const guide = doc('docs/GETTING_STARTED.md');

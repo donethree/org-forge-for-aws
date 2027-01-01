@@ -13,6 +13,8 @@ application or a pilot project to get started.
 Clone the starter repository and disable accidental pushes back to it before
 adding your organization's configuration. The starter ships only the example;
 copy it once in a new checkout, then edit and commit your organization's file.
+If you downloaded a ZIP instead, follow [Install from a template ZIP](#install-from-a-template-zip),
+then return here to set your home region and confirm your AWS login.
 
 ```bash
 git clone git@github.com:donethree/org-forge-for-aws.git org-forge
@@ -43,30 +45,19 @@ Set `HOME_REGION` again if you open a new terminal.
 
 ## 2. Configure your organization
 
-Open `config/organization.config.ts`. For a foundation-only installation, replace
-its contents with the example below and change **every uppercase placeholder**.
-Choose a unique lowercase organization slug, an email domain you control and a
-working billing inbox:
+Edit the values directly in the copied `config/organization.config.ts`. Don't
+import the example from it: later starter updates should not silently change
+your organization's settings. For a foundation-only installation:
 
-```ts
-import starter from './organization.config.example.js';
-import type { OrganizationConfigInput } from '../lib/config/schema.js';
-
-const config = {
-  ...starter,
-  organizationName: 'YOUR-UNIQUE-LOWERCASE-SLUG',
-  homeRegion: 'us-west-2',
-  accountEmail: { domain: 'YOUR_EMAIL_DOMAIN', localPartPrefix: 'aws' },
-  foundation: { ...starter.foundation, dns: { accountName: 'dns', enabled: false } },
-  dns: { parentDomains: [], createHostedZone: false },
-  security: { ...starter.security, scps: [] },
-  audit: { cloudTrail: { enabled: true, retentionDays: 180 } },
-  billing: { alertEmails: ['YOUR_BILLING_EMAIL'] },
-  projects: [],
-} satisfies OrganizationConfigInput;
-
-export default config;
-```
+- Set `organizationName` to a unique lowercase slug and `homeRegion` to your
+  chosen `HOME_REGION`.
+- Set `accountEmail.domain` to a domain you control and `billing.alertEmails`
+  to your working billing inboxes.
+- Set `foundation.dns.enabled` to `false` and replace the top-level `dns` value
+  with `{ parentDomains: [], createHostedZone: false }`.
+- Leave `projects: []` and `importedAccounts: []`. The copy enables CloudTrail
+  with 180 days of retention; set `audit.cloudTrail.enabled` to `false` if you
+  don't want to provision it.
 
 This creates org-infra, but no DNS, beta, prod or sandbox accounts. Confirm
 `aws+org-infra@YOUR_EMAIL_DOMAIN` reaches your inbox before continuing. Use at
@@ -77,8 +68,7 @@ controls. For an existing config, see the [SCP migration and catalog](SCP_CATALO
 
 Keep the starter's supported Identity Center groups and permission sets. F[ORG]E
 creates these during installation; you will enroll people afterward. If you
-chose not to use Identity Center, override the starter with
-`identity: { ...starter.identity, enabled: false }`.
+chose not to use Identity Center, set `identity.enabled` to `false` in your copy.
 
 ### Include a project now, or add one later
 
@@ -532,7 +522,26 @@ details. Do not deploy those preview templates manually.
 
 Packaging requires Git/zip, a clean tracked tree and a new output path. It rejects
 selected symlinks and ships the example and a blank generated file, not an
-organization's config or generated IDs. It is not a secrets scan. If starting
-from an extracted archive rather than a clone, initialize Git and configure your
-author before bootstrap, then copy the example and follow the same setup and commit
-steps above.
+organization's config or generated IDs. It is not a secrets scan.
+
+### Install from a template ZIP
+
+Extract the archive into a new, empty directory and open it in your terminal.
+Initialize Git and commit the extracted starter source before adding your config.
+Substitute your Git author details and review the staged source before committing;
+do not include secrets or unrelated files.
+
+```bash
+git init -b main
+git config user.name 'Your Name'
+git config user.email 'YOUR_GIT_AUTHOR_EMAIL'
+git add .
+git diff --cached
+git commit -m 'Import Org Forge starter'
+pnpm install --frozen-lockfile
+cp config/organization.config.example.ts config/organization.config.ts
+```
+
+Return to [Clone and install](#1-clone-and-install) at the home-region and AWS
+login check, then configure and commit your organization's file as described above.
+Bootstrap requires both the starter source and your organization config to be committed.
