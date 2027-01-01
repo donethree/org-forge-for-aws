@@ -6,8 +6,9 @@ test('bootstrap journals toolkits and source before seeding, then the org pipeli
   const f = nativePhase2Fixture(false, false);
   let seeds = 0;
   const context = await applyBootstrapTargets({ ...f.deps.deployment, loadInventory: f.loadNative, persistInventory: f.deps.persistInventory,
-    async seedSource() {
+    async seedSource(repository) {
       seeds++;
+      expect(repository).toEqual({ accountId: '222222222222', region: 'us-west-2', repositoryName: 'organization', branch: 'main' });
       const live = await f.loadNative();
       expect(live.manifest.targetStates?.['member/222222222222/us-west-2/OrganizationSourceStack']).toEqual({ state: 'owned' });
       expect(live.manifest.targetStates?.['bootstrap/222222222222/us-west-2/CDKToolkit']).toEqual({ state: 'owned' });

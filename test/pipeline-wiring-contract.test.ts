@@ -1,4 +1,5 @@
 import { App } from 'aws-cdk-lib';
+import { CfnPipeline } from 'aws-cdk-lib/aws-codepipeline';
 import { CodeBuildStep, CodePipeline, ManualApprovalStep } from 'aws-cdk-lib/pipelines';
 import { readFileSync } from 'node:fs';
 import { expect, test, vi } from 'vitest';
@@ -23,6 +24,28 @@ test.each([
     const stack = new OrganizationPipelineStack(new App({ autoSynth: false }), 'Pipeline', { binding: pipelineBinding,
       organizationName: 'example-org', artifactBucketName: organizationArtifactBucketName('example-org'), publishProjectAccess,
       importedAccounts: hasImports ? [{ key: 'legacy', accountId: '123456789012', ouName: 'Legacy' }] : undefined });
+    const pipelines = stack.node.findAll().filter((node): node is CfnPipeline => node instanceof CfnPipeline);
+    expect(pipelines).toHaveLength(1);
+    const [pipeline] = pipelines;
+    expect(stack.resolve(pipeline.logicalId)).toBe('OrganizationPipelineC0DB5B4A');
+    expect(pipeline).toMatchObject({ name: 'OrgForgeOrganizationPipeline', pipelineType: 'V2', executionMode: 'QUEUED' });
+
+    const stages = stack.resolve(pipeline.stages) as CfnPipeline.StageDeclarationProperty[];
+    const actions = (name: string): CfnPipeline.ActionDeclarationProperty[] => stack.resolve(stages.find((stage) => stage.name === name)?.actions);
+    const [sourceAction] = actions('Source');
+    expect(sourceAction).toMatchObject({
+      name: 'organization', actionTypeId: { category: 'Source', owner: 'AWS', provider: 'CodeCommit', version: '1' },
+      configuration: { RepositoryName: 'organization', BranchName: 'main' },
+    });
+    const [approve, reconcileAction, importAction] = actions('Foundation');
+    expect(approve).toMatchObject({ name: 'ApproveFoundation', actionTypeId: { category: 'Approval', owner: 'AWS', provider: 'Manual', version: '1' } });
+    expect(reconcileAction.name).toBe('Reconcile');
+    expect(approve.runOrder).toBeLessThan(reconcileAction.runOrder!);
+    if (hasImports) {
+      expect(importAction.name).toBe('ImportAccounts');
+      expect(reconcileAction.runOrder).toBeLessThan(importAction.runOrder!);
+    } else expect(importAction).toBeUndefined();
+
     const delivery = stack.node.findChild('Delivery') as CodePipeline;
     const synth = delivery.synth as CodeBuildStep;
     const wave = addWave.mock.results[0].value;

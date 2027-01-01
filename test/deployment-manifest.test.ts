@@ -42,6 +42,17 @@ test('fresh disabled identity has no identity work or readiness targets; billing
   expect(manifest.targets.filter((t) => t.stackName === 'CDKToolkit').map((t) => `${t.accountId}/${t.region}`)).toEqual(['222222222222/us-west-2']);
 });
 
+test('the organization repository target stays deployable in org-infra across manifest builds', () => {
+  const f = fixture();
+  const organizationSource: DeploymentTarget = { key: 'member/222222222222/us-west-2/OrganizationSourceStack', kind: 'member', accountId: '222222222222',
+    region: 'us-west-2', stackName: 'OrganizationSourceStack', purpose: 'source', action: 'deploy', updateOwner: 'foundation' };
+  const organizationSources = (targets: DeploymentTarget[]) => targets.filter((t) => t.stackName === 'OrganizationSourceStack');
+  const fresh = buildDeploymentManifest({ ...f, previous: [] });
+  expect(organizationSources(fresh.targets)).toEqual([organizationSource]);
+  const next = buildDeploymentManifest({ ...f, previous: fresh.targets });
+  expect(organizationSources(next.targets)).toEqual([organizationSource]);
+});
+
 test('prior inactive targets get explicit lifecycle actions rather than disappearing from authority', () => {
   const f = fixture({ repository: false });
   const previous: DeploymentTarget[] = [
