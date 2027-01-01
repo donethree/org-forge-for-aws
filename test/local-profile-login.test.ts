@@ -40,7 +40,7 @@ test('separate setup modes hand on-disk SSO tokens to real SDK providers through
     const creds = await this.config.credentials(); const caller = identity.get(creds.accessKeyId)!;
     return { Account: caller.account, Arn: `arn:aws:sts::${caller.account}:assumed-role/${caller.role}/fixture` };
   });
-  const f = nativeContext(true, false); f.config.identity.permissions.diagnostics.enabled = true;
+  const f = nativeContext(true); f.config.identity.permissions.diagnostics.enabled = true;
   const reads: string[] = [];
   const cfn = vi.spyOn(CloudFormationClient.prototype, 'send').mockImplementation(async function (this: any, command: any) {
     const creds = await this.config.credentials(); reads.push(identity.get(creds.accessKeyId)!.role);
@@ -80,10 +80,10 @@ test('separate setup modes hand on-disk SSO tokens to real SDK providers through
   };
   try {
     const setup = (flag: string, dry = false) => setupProfiles(parseProfileArgs(['setup', flag, dry ? '--dry-run' : '--yes']), deps);
-    expect((await setup('--org')).profiles).toEqual(['management', 'org-infra-admin', 'source-admin']);
+    expect((await setup('--org')).profiles).toEqual(['management', 'org-infra-admin']);
     const adminConfig = readFileSync(configFile, 'utf8');
     reads.length = 0;
-    expect((await setup('--org-debug')).profiles).toEqual(['management-debug', 'org-infra-debug', 'source-debug']);
+    expect((await setup('--org-debug')).profiles).toEqual(['management-debug', 'org-infra-debug']);
     expect(reads.length).toBeGreaterThan(0);
     expect(new Set(reads)).toEqual(new Set(['AWSReservedSSO_OrgForgeDiagnostics_1234567890abcdef']));
     expect(readFileSync(configFile, 'utf8').startsWith(adminConfig)).toBe(true);
@@ -93,7 +93,7 @@ test('separate setup modes hand on-disk SSO tokens to real SDK providers through
     await setup('--org', true); await setup('--org-debug', true);
     expect(logins).toEqual(['management', 'management-debug', 'management', 'management-debug']);
     const installed = parseAwsConfig(readFileSync(configFile, 'utf8'));
-    expect(installed.section('profile source-debug')?.sso_account_id).toBe('333333333333');
+    expect(installed.section('profile org-infra-debug')?.sso_account_id).toBe('222222222222');
     expect(installed.section('profile management')?.sso_role_name).toBe('BootstrapAdministrator');
   } finally {
     cfn.mockRestore(); orgs.mockRestore(); sso.mockRestore(); role.mockRestore(); sts.mockRestore(); vi.unstubAllEnvs(); rmSync(home, { recursive: true, force: true });

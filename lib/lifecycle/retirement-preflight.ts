@@ -3,11 +3,9 @@ import type { DeploymentTarget } from '../pipeline/deployment-target.js';
 import { validateDeploymentOwnership } from '../pipeline/deployment-ownership.js';
 import { reconcileTargets } from '../pipeline/reconcile-targets.js';
 import { templateFingerprint } from '../inventory/manifest.js';
-import { verifyRetirementBridgeSourceTrust, type BridgeCutoverDeps } from '../project-access/bridge-cutover.js';
 
 export async function retirementEvidence(inventory: InventorySnapshot, accountId: string,
   read: (target: DeploymentTarget) => Promise<OwnedStackSnapshot | null>,
-  readRole?: BridgeCutoverDeps['readRole'],
 ): Promise<NonNullable<InventoryManifest['retirements']>[string]['targets']> {
   const manifest = inventory.manifest; const evidence: NonNullable<InventoryManifest['retirements']>[string]['targets'] = {};
   const validate = (target: DeploymentTarget, native: OwnedStackSnapshot | null) => {
@@ -28,13 +26,12 @@ export async function retirementEvidence(inventory: InventorySnapshot, accountId
   for (const target of manifest.targets ?? []) {
     if (target.accountId === accountId) {
       const state = manifest.targetStates?.[target.key];
-      if (target.kind !== 'member' || !['baseline', 'author-bridge'].includes(target.purpose) || target.action !== 'deactivate' ||
+      if (target.kind !== 'member' || target.purpose !== 'baseline' || target.action !== 'deactivate' ||
           state?.state !== 'owned' || state.template || state.previousFingerprint) throw new Error(`completed platform deactivation required before retirement: ${target.key}`);
       const native = validate(target, await read(target));
       const dormant = reconcileTargets({ manifest: { installationId: manifest.installation.installationId, targets: [target], identityWork: 'none' },
         previousTemplates: { [target.key]: native.template }, freshTemplates: {} })[0].template!;
       if (templateFingerprint(dormant) !== templateFingerprint(native.template)) throw new Error(`platform target is not deactivated: ${target.key}`);
-      if (target.purpose === 'author-bridge') await verifyRetirementBridgeSourceTrust(inventory, target, { readStack: read, readRole });
       evidence[target.key] = { stackId: native.stackId, templateFingerprint: templateFingerprint(native.template) };
     } else if (target.purpose === 'assignments') {
       const state = manifest.targetStates?.[target.key];

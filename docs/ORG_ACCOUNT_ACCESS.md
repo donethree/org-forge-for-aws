@@ -1,8 +1,8 @@
 # Organization account access
 
 Set up profiles first, then use the [profile/task table](#choose-the-access-path-for-your-task)
-to choose one. This guide covers management, org-infra, source and optional DNS.
-For project environments and project repository/deployment roles, use
+to choose one. This guide covers management, org-infra and optional DNS.
+For project environments, use
 [Project account access](PROJECT_ACCOUNT_ACCESS.md). For standalone invited
 accounts, see [Imported account access](IMPORTED_ACCOUNT_ACCESS.md).
 
@@ -31,7 +31,7 @@ account ID to the management account from your prerequisites, not the first item
 
 | Wizard prompt | What to select |
 | --- | --- |
-| AWS account | Your organization's **management account**, not org-infra, source, DNS or a project account. |
+| AWS account | Your organization's **management account**, not org-infra, DNS or a project account. |
 | IAM role / permission set | **`BootstrapAdministrator`** for initial setup. Preserve an existing deliberately authorized `OrganizationAdmin` selection instead if that is your established profile. Never choose `OrgForgeDiagnostics` here. |
 
 If the account or permission set is missing, cancel and check your user and
@@ -40,8 +40,8 @@ valid profile does not rerun this wizard or switch permission sets; legacy SSO
 and non-SSO sources are not automatically converted.
 
 You do not repeat the wizard for each member account. Setup discovers actual
-account IDs from native CloudFormation inventory, then configures `org-infra-admin`,
-`source-admin` and optional `dns-admin` through management. Their verified caller
+account IDs from native CloudFormation inventory, then configures `org-infra-admin`
+and optional `dns-admin` through management. Their verified caller
 is the member account's `assumed-role/OrganizationAccountAccessRole/`, not management.
 Diagnostics login/assignments are **not** required.
 
@@ -110,7 +110,7 @@ The portal URL/directory region are reused, not the administrator's credentials.
 | --- | --- |
 | Upstream `management-debug` profile | The **management account** that owns your organization, with **`OrgForgeDiagnostics`**. |
 | Browser sign-in | The **separate diagnostics user**, not the management administrator. If the portal asks you to choose account/access, use management → `OrgForgeDiagnostics`, not an administrator permission set. |
-| Other foundation profiles | Setup discovers org-infra, source and optional DNS and selects `OrgForgeDiagnostics` in each automatically; no repeated account wizard. |
+| Other foundation profiles | Setup discovers org-infra and optional DNS and selects `OrgForgeDiagnostics` in each automatically; no repeated account wizard. |
 
 Setup asks you to use the separate diagnostics user, then reuse the
 `management-debug` SSO session across these profiles, or preserve an existing
@@ -122,7 +122,7 @@ printed verification URL in a dedicated diagnostics browser profile or a fresh
 private window without an existing login. Confirm the displayed diagnostics user
 before approving. User/group enumeration is not used to infer identity.
 
-The command creates `management-debug`, `org-infra-debug`, `source-debug` and
+The command creates `management-debug`, `org-infra-debug` and
 optional `dns-debug`. It authenticates and reads native inventory using diagnostics,
 never authenticates management administrator credentials or assumes an administrator
 role, and leaves the management profile/session unchanged. Missing account access
@@ -171,16 +171,14 @@ assignment. Do not substitute an admin profile or an `of-…-debug` profile.
 | --- | --- |
 | `management` | Run the initial organization preflight/bootstrap and discover member accounts for administrator profile setup. Use the organization pipeline for later configuration changes, not manual foundation deployments. |
 | `org-infra-admin` | Pull and push changes in the `organization` repository, or look up its pipeline execution before diagnostics is available. Use this profile in the repository's GRC remote URL after bootstrap finishes. |
-| `source-admin` | Check source-account stacks and troubleshoot platform IAM roles when full account access is authorized. Use the assigned `of-<alias>-git` profile for project Git, not this broad profile. |
 | `dns-admin` | Update parent-zone DNS records in the optional DNS account when authorized. |
 | `management-debug` | Check which organization accounts exist and read management stack status/templates and permitted Identity Center assignment metadata. |
 | `org-infra-debug` | Check whether `OrgForgeOrganizationPipeline` succeeded and read its Synth, self-mutation and Reconcile build/deployment logs. |
-| `source-debug` | Read source stack status/templates and inspect build/deployment output for explicitly registered source-hosted project pipelines. It cannot clone repositories or push code. |
 | `dns-debug` | Read the optional DNS account's CloudFormation stack/template and parent-zone nameserver outputs without changing DNS records. |
 
 Profiles select credentials; they do not grant access. `OrganizationAccountAccessRole`
 exists by default in **new** Organizations member accounts, not automatically in
-invited accounts. Source permissions, destination trust, SCPs and explicit denies
+invited accounts. Caller permissions, destination trust, SCPs and explicit denies
 still apply. Pipeline approval uses a separately authorized console identity,
 not a diagnostics profile; see [approval steps](GIT_ACCESS.md#5-access-review-and-approve-the-organization-pipeline).
 

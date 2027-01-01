@@ -1,14 +1,10 @@
 # Git access
 
-Use the workflow for the repository you intend to change:
+Use the [organization repository](#organization-repository) in **org-infra** to
+change organization configuration deployed by **OrgForgeOrganizationPipeline**.
+Project teams manage their own repositories and delivery.
 
-- [Organization repository](#organization-repository) — organization configuration
-  in **org-infra**, deployed by **OrgForgeOrganizationPipeline**.
-- [Project repositories](#project-repositories) — application source in **source**,
-  with exact-repo Git roles. Any delivery pipeline is optional and project-owned.
-
-[Organization account access](ORG_ACCOUNT_ACCESS.md) and
-[Project account access](PROJECT_ACCOUNT_ACCESS.md) own CLI/SSO profile setup. This guide assumes
+[Organization account access](ORG_ACCOUNT_ACCESS.md) covers CLI/SSO profile setup. This guide assumes
 AWS CLI v2 and Git are installed and the chosen profiles already work. CLI login
 does not switch your browser's account. Verify the account and role separately
 for CLI and console work. Diagnostics profiles grant neither Git access nor
@@ -52,13 +48,11 @@ password, token, account ID or HTTPS endpoint. The profile selects the account.
 | Repository | Account | Git profile |
 | --- | --- | --- |
 | `organization` | org-infra | `org-infra-admin` (administrative) |
-| Actual project repository name | source | Assigned `of-<alias>-git` direct SSO profile |
 
-Configure the profiles first using [organization setup](ORG_ACCOUNT_ACCESS.md#foundation-account-cli-setup)
-or [project setup](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup). Operator
+Configure the profiles first using [organization setup](ORG_ACCOUNT_ACCESS.md#foundation-account-cli-setup). Operator
 role profiles use the upstream `management` SSO session: renew it with
 `aws sso login --profile management --use-device-code --no-browser`, not `aws sso login` against the downstream
-administrator role profile. A project user uses their own SSO session instead.
+administrator role profile.
 GRC resolves the configured profile and obtains
 temporary credentials; it does not grant permissions. Do not export access keys
 or create static Git passwords. Diagnostics profiles cannot push.
@@ -369,192 +363,3 @@ isn't, stop and understand why before publishing. Review **all** unpublished
 commits, not just the latest starter commit. Then use the organization push
 command above, record the final full commit ID and follow its pipeline through
 approval and Reconcile. Do not push to the starter or recreate the pipeline.
-
-## Project repositories
-
-### 1. Verify repository access and clone
-
-The project must have a repository configured; account-only projects do not.
-Use your own SSO and the source account ID to
-[set up the assigned `of-<alias>-git` profile](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup). The Git profile
-allows a push only to `feature/*` and does not grant merge, pipeline approval or deployment.
-
-```bash
-export PROJECT_GIT_PROFILE='of-<alias>-git'
-export REPO_REGION='<project-repository-region>'
-aws sts get-caller-identity --profile "$PROJECT_GIT_PROFILE" --region "$REPO_REGION" --no-cli-pager
-```
-
-Verify the **source** account ID supplied by the operator and the assigned
-`AWSReservedSSO_orgforge-<alias>-git_…` role. Get the exact repository name
-from the operator; it need not equal the project key. For example:
-
-```bash
-PROJECT_REPOSITORY='<actual-project-repository-name>'
-aws codecommit get-repository \
-  --repository-name "$PROJECT_REPOSITORY" \
-  --profile "$PROJECT_GIT_PROFILE" --region "$REPO_REGION" \
-  --query 'repositoryMetadata.repositoryName' --output text --no-cli-pager
-PROJECT_URL="codecommit::${REPO_REGION}://${PROJECT_GIT_PROFILE}@${PROJECT_REPOSITORY}"
-```
-
-Stop on a failed/empty/`None` lookup or wrong repository. Check the intended
-source account, region and URL, then clone into a new local directory:
-
-```bash
-git clone --origin codecommit "$PROJECT_URL" app
-cd app
-git remote get-url --all codecommit
-git remote get-url --push --all codecommit
-git config --show-origin --get-regexp 'url\..*\.(insteadof|pushinsteadof)'
-```
-
-For an existing checkout, open it instead of cloning again. Inspect its remotes
-first. If `codecommit` already names this project repository, update it; if absent,
-add it without replacing an unrelated `origin`:
-
-```bash
-# Existing codecommit remote, after verifying its destination:
-git remote set-url codecommit "$PROJECT_URL"
-# OR, only if codecommit is absent:
-git remote add codecommit "$PROJECT_URL"
-```
-
-Choose **one**, then check all fetch/push URLs using the lookups above and follow
-[existing remote checks](#existing-remote-checks) for explicit push URLs/rewrites.
-The remote must be **this project's source-account CodeCommit repository**, not
-the organization or starter repo. If `origin` already targets the same CodeCommit
-repository, you may instead update that remote and substitute `origin` throughout;
-do not keep using a stale HTTPS `origin` accidentally.
-
-### 2. Check out a branch, change and push
-
-Find the configured **`delivery.branch`** and the project's review rules; do not
-assume it is `main`. Start with a clean working tree. Fetch current history, then
-create a new feature branch from the delivery branch:
-
-```bash
-DELIVERY_BRANCH='<configured-delivery-branch>'
-git fetch --no-tags codecommit
-git branch --all
-git switch -c feature/my-change --no-track "codecommit/$DELIVERY_BRANCH"
-```
-
-Choose an unused feature-branch name. To resume an existing local branch, use
-`git switch <existing-local-branch>` instead of creating it again. If the
-repository is empty or the delivery branch does not exist, ask the project
-owner about initial source setup. The platform does not generate an application
-or pipeline for the repository.
-
-Make the changes, run the project's own tests/validation, and review/stage only
-the intended files. The project's app, lockfile, tests and pipeline are its own;
-do not assume its validation commands match the organization repository.
-
-```bash
-git status --short
-git diff --check
-git diff
-git add <reviewed-paths>
-git diff --cached
-git commit -m "Describe the project change"
-git remote get-url --all codecommit
-git remote get-url --push --all codecommit
-git push --set-upstream codecommit HEAD:refs/heads/feature/my-change
-```
-
-Use your actual feature-branch name consistently. That first push tracks the
-feature branch, **not** the protected delivery branch. Subsequent operations while
-on that feature branch need no credential arguments:
-
-```bash
-git fetch codecommit
-git pull --no-rebase codecommit
-git push codecommit
-```
-
-For an existing shared branch, verify its upstream with `git branch -vv` and pull
-from its intended branch with `--no-rebase` before editing; on a rejection,
-fetch/merge/revalidate instead of force-pushing. Stop on conflicts or unexpected
-remote destinations and preserve unrelated work.
-
-### 3. Review and merge the pull request
-
-Open a pull request from the pushed feature branch to the configured delivery
-branch of the exact bound repository. Check the diff, tests, target branch and
-existing approval rules. A separately assigned maintainer uses `of-<alias>-merge`
-to review, approve and squash-merge only into the configured delivery branch.
-This profile does not grant direct pushes, approval-rule overrides or deployment.
-Do not switch to a broader identity to bypass a denial. Pull request approval is
-not pipeline approval. CLI profile selection does not sign in your browser.
-
-Save the **final delivery-branch commit ID** from the completed merge record.
-A squash merge can produce a different commit from your
-feature branch. The pipeline must consume the intended final source revision,
-not merely a matching feature-branch message. Pipeline triggering depends on the
-project's configured source/branch rules; a feature-branch push alone need not
-start a deployment.
-
-### 4. Find and inspect the project pipeline
-
-F[ORG]E does not install project pipelines. A project does not need a pipeline.
-If it uses one, ask the project owner for its actual name, hosting account and
-Region, and authorized viewing and approval access. Do not use management
-credentials for project work.
-
-The following helpers are **operator-only**, not part of direct project setup.
-An operator can register the pipeline via `pipelineDiagnostics` as described in
-[Project account access](PROJECT_ACCOUNT_ACCESS.md#pipeline-status-and-builddeployment-logs).
-Run the helpers from the **organization checkout** with authorized operator diagnostics.
-
-```bash
-pnpm pipeline status --project <key> --pipeline <actual-name>
-```
-
-Check the caller's expected account/role before interpreting results. Match the
-pipeline, configured source branch and final merge commit ID, then inspect that
-exact execution rather than choosing whichever one is newest:
-
-```bash
-PROJECT_EXECUTION_ID='<matching-project-execution-id>'
-pnpm pipeline status --project <key> --pipeline <actual-name> --execution "$PROJECT_EXECUTION_ID"
-pnpm pipeline logs --project <key> --pipeline <actual-name> --execution "$PROJECT_EXECUTION_ID"
-```
-
-Build/deployment logs are restricted to exact registered groups and that
-execution's real build IDs. Application runtime logs are excluded. Other hosting
-accounts/providers outside the supported registration model use the project's own
-authorized runbook; helpers never search arbitrary accounts or fall back to admin.
-
-Pipeline state is an overview; different stages can show different revisions.
-Use the execution-specific view for the commit you intend to approve. If it
-doesn't appear, check the project's branch/event wiring and whether a newer
-revision superseded it; do not manually release an unrelated revision to hide
-the problem.
-
-### 5. Review and approve project pipeline actions
-
-Use the project's **authorized approver** console identity in the actual pipeline
-account/region. CLI profile selection does not sign the browser into that role.
-The project must supply this access. The project Git, merge and debug profiles
-cannot approve pipeline actions. The platform's ReleaseApprover is only for the
-organization pipeline.
-
-1. Open **CodePipeline → the actual project pipeline → the matching execution**.
-2. Check its source revision against the final delivery-branch commit and review
-   tests, change details, target account/region and environment.
-3. Open the **pending manual approval action's actual stage/action name**, choose
-   **Review**, then **Approve → Submit** only when authorized and satisfied.
-   Reject or leave pending if review is incomplete. Project stage names are not
-   necessarily `Foundation` or `ApproveFoundation`.
-4. Review later pending approvals separately, especially prod approvals. Do not
-   blindly approve every stage or start another execution using **Release change**.
-5. Wait for the **entire intended execution to show Succeeded**, then verify the
-   project's workload/deployment results using its own runbook. A Git push, PR
-   approval or one successful pipeline stage is not deployment completion.
-
-If there is no manual approval action, do not add one or rerun bootstrap just to
-follow this guide. The project may deliberately deploy automatically; confirm
-its intended release process with the owner. For a failure, expired approval or
-superseded execution, inspect that action/revision and follow the project's
-recovery procedure. Do not retry under broader credentials or approve another
-commit to get past a denial.

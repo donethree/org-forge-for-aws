@@ -8,20 +8,16 @@ const config = {
   accountEmail: { domain: 'example.com', localPartPrefix: 'aws' },
   foundation: {
     orgInfra: { accountName: 'org-infra' },
-    source: { accountName: 'source' },
     dns: { accountName: 'dns', enabled: true },
   },
   identity: {
     enabled: true,
     identitySource: 'identity-center-directory',
-    groups: ['OrgAdmins', 'Developers', 'ReleaseApprovers'],
+    groups: ['OrgAdmins', 'ReleaseApprovers'],
     delegatedAdminAccount: 'org-infra',
     permissionSets: {
       OrganizationAdmin: { sessionHours: 1, policies: ['arn:aws:iam::aws:policy/AdministratorAccess'] },
       PlatformOperator: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/ReadOnlyAccess'] },
-      CodeCommitDeveloper: { sessionHours: 8, policies: [] },
-      SandboxDeveloper: { sessionHours: 8, policies: ['arn:aws:iam::aws:policy/PowerUserAccess'] },
-      EnvironmentReadOnly: { sessionHours: 8, policies: ['arn:aws:iam::aws:policy/ReadOnlyAccess'] },
       ReleaseApprover: { sessionHours: 4, policies: ['arn:aws:iam::aws:policy/AWSCodePipelineApproverAccess'] },
     },
   },

@@ -10,13 +10,18 @@ function validGenerated() {
     rootId: 'r-ab12',
     homeRegion: 'us-west-2',
     ouIds: { infrastructure: 'ou-ab12-11111111', applications: 'ou-ab12-22222222' },
-    accountIds: { orgInfra: '222222222222', source: '333333333333' },
+    accountIds: { orgInfra: '222222222222' },
     identityCenter: { instanceArn: '', identityStoreId: '' },
   };
 }
 
 test('checked-out generated config parses', () => {
   expect(() => parseGeneratedConfig(checkoutGenerated)).not.toThrow();
+});
+
+test('a generated source ID is no longer part of the strict projection', () => {
+  const generated = validGenerated();
+  expect(() => parseGeneratedConfig({ ...generated, accountIds: { ...generated.accountIds, source: '333333333333' } })).toThrow(/source/i);
 });
 
 test('resolve without generated (bootstrap path)', () => {
@@ -44,7 +49,7 @@ test('caller mismatch fails closed', () => {
 });
 
 test('empty-string account IDs throw when generated required', () => {
-  const generated = { ...validGenerated(), accountIds: { orgInfra: '', source: '' } };
+  const generated = { ...validGenerated(), accountIds: { orgInfra: '' } };
   expect(() =>
     resolveConfig(example, generated, { allowMissingGenerated: false }),
   ).toThrow(/incomplete/i);
@@ -68,7 +73,7 @@ test('writeDiscoveredGenerated writes parseable pre-deploy file', async () => {
     homeRegion: 'us-west-2',
   });
   expect(written.rootId).toBe('r-ab12');
-  expect(written.accountIds.orgInfra).toBe('');
+  expect(written.accountIds).toEqual({ orgInfra: '' });
   expect(readFileSync(file, 'utf8')).toContain('r-ab12');
 });
 
@@ -92,7 +97,7 @@ test('formatGeneratedConfig round-trips', async () => {
     rootId: 'r-x',
     homeRegion: 'us-west-2',
     ouIds: { infrastructure: 'ou-i', applications: 'ou-a' },
-    accountIds: { orgInfra: '222222222222', source: '333333333333' },
+    accountIds: { orgInfra: '222222222222' },
     identityCenter: { instanceArn: '', identityStoreId: '' },
   });
   expect(text).toContain('do not edit by hand');
@@ -100,5 +105,5 @@ test('formatGeneratedConfig round-trips', async () => {
   writeFileSync(file, text);
   const reparsed = (await import(pathToFileURL(file).href)).default;
   expect(() => parseGeneratedConfig(reparsed)).not.toThrow();
-  expect(reparsed.accountIds.source).toBe('333333333333');
+  expect(reparsed.accountIds).toEqual({ orgInfra: '222222222222' });
 });

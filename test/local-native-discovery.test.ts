@@ -27,13 +27,13 @@ test('caller validation anchors the account and complete role, not substrings', 
 });
 test('native discovery uses actual account outputs and never generated IDs', async () => {
   const f = clients(); const inventory = await readLocalInventory(f.config, f.deps, 'setup');
-  expect(inventory.accounts['foundation/source'].accountId).toBe('333333333333');
-  f.context.inventory.stacks.OrgForgeBootstrapStack.outputs.SourceAccountId = '999999999999';
+  expect(inventory.accounts['foundation/org-infra'].accountId).toBe('222222222222');
+  f.context.inventory.stacks.OrgForgeBootstrapStack.outputs.OrgInfraAccountId = '999999999999';
   await expect(readLocalInventory(f.config, f.deps, 'inspect')).rejects.toThrow(/physical|output/i);
 });
 test('inspection keeps proven installed identities usable during updates while setup stops', async () => {
   const f = clients(); f.context.inventory.stacks.OrgForgeBootstrapStack.status = 'UPDATE_ROLLBACK_FAILED';
-  expect((await readLocalInventory(f.config, f.deps, 'inspect')).accounts['foundation/source'].accountId).toBe('333333333333');
+  expect((await readLocalInventory(f.config, f.deps, 'inspect')).accounts['foundation/org-infra'].accountId).toBe('222222222222');
   await expect(readLocalInventory(f.config, f.deps, 'setup')).rejects.toThrow(/UPDATE_ROLLBACK_FAILED/);
   f.context.inventory.stacks.OrgForgeBootstrapStack.tags['org-forge:installation'] = 'foreign';
   await expect(readLocalInventory(f.config, f.deps, 'inspect')).rejects.toThrow(/ownership|installation/i);
@@ -83,7 +83,7 @@ test.each(['aws_access_key_id = STATIC_FIXTURE\n  aws_secret_access_key = FIXTUR
 
 test('a pending project stack cannot block inspection of proven installed foundation identities', async () => {
   const f = clients(); const inventory = f.context.inventory;
-  f.config.projects.push({ key: 'ledger', templateVersion: '1.0', repository: false, delivery: { enabled: false, branch: 'main' }, scps: [],
+  f.config.projects.push({ key: 'ledger', templateVersion: '1.0', scps: [],
     environments: { beta: { enabled: true, accountName: 'ledger-beta', email: 'ledger@example.com' } } });
   const template = { Resources: { LedgerAccount: { Type: 'AWS::Organizations::Account', Properties: { AccountName: 'ledger-beta', Email: 'ledger@example.com' } } } };
   inventory.manifest.stacks.OrgForgeProjectLedgerStack = { state: 'pending', accountKeys: ['project/ledger/beta'], template };
@@ -93,7 +93,7 @@ test('a pending project stack cannot block inspection of proven installed founda
   inventory.stacks.OrgForgeProjectLedgerStack = { stackName: 'OrgForgeProjectLedgerStack', stackId: 'arn:aws:cloudformation:us-west-2:111111111111:stack/OrgForgeProjectLedgerStack/id',
     status: 'CREATE_IN_PROGRESS', tags: { 'org-forge:installation': 'org-forge:111111111111:o-example' }, physicalIds: {}, outputs: {}, template };
   const result = await readLocalInventory(f.config, f.deps, 'inspect');
-  expect(result.accounts['foundation/source'].accountId).toBe('333333333333');
+  expect(result.accounts['foundation/org-infra'].accountId).toBe('222222222222');
   expect(result.accounts['project/ledger/beta'].accountId).toBeUndefined();
 });
 
@@ -118,12 +118,12 @@ test('an unrelated suspended project is reported but cannot block organization p
 test.each([{ projectKey: 'payments' }, { envKey: 'beta' }, { projectKey: 'payments', envKey: 'beta' }])('foundation native identities reject project classification before routing: %j', async (classification) => {
   const f = clients();
   const root = f.context.inventory.stacks.OrgForgeBootstrapStack.template.Metadata!.OrgForgeInventory as typeof f.context.inventory.manifest;
-  Object.assign(root.accounts['foundation/source'], classification);
+  Object.assign(root.accounts['foundation/org-infra'], classification);
   await expect(readLocalInventory(f.config, f.deps, 'inspect')).rejects.toThrow(/classification|identity/i);
 });
 
 test('account selection independently rejects declaration/native classification disagreement', () => {
-  const f = clients(); f.context.inventory.accounts['foundation/source'].projectKey = 'payments';
-  f.context.inventory.accounts['foundation/source'].envKey = 'beta';
+  const f = clients(); f.context.inventory.accounts['foundation/org-infra'].projectKey = 'payments';
+  f.context.inventory.accounts['foundation/org-infra'].envKey = 'beta';
   expect(() => selectHelperAccounts(f.config, f.context.inventory)).toThrow(/classification|identity/i);
 });

@@ -36,7 +36,6 @@ function minimalTemplate() {
     },
     Outputs: {
       OrgInfraAccountId: { Value: '222222222222' },
-      SourceAccountId: { Value: '333333333333' },
       InfrastructureOuId: { Value: 'ou-infra' },
       ApplicationsOuId: { Value: { Ref: 'ApplicationsOU' } },
     },
@@ -60,7 +59,6 @@ function outputsStack(status = 'CREATE_COMPLETE') {
     EnableTerminationProtection: true,
     Outputs: [
       { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' },
-      { OutputKey: 'SourceAccountId', OutputValue: '333333333333' },
       { OutputKey: 'InfrastructureOuId', OutputValue: 'ou-infra' },
       { OutputKey: 'ApplicationsOuId', OutputValue: 'ou-apps' },
     ],
@@ -80,7 +78,7 @@ test('creates stack when absent and returns outputs', async () => {
     { cfn, run, synthDir: dir },
     { config: exampleConfig, rootId: 'r-ab12' },
   );
-  expect(result).toEqual({ ouIds: { infrastructure: 'ou-infra', applications: 'ou-apps' }, accountIds: { orgInfra: '222222222222', source: '333333333333' } });
+  expect(result).toEqual({ ouIds: { infrastructure: 'ou-infra', applications: 'ou-apps' }, accountIds: { orgInfra: '222222222222' } });
   expect(cfn.createChangeSet).toHaveBeenCalledWith(expect.objectContaining({ ChangeSetType: 'CREATE' }));
   const createdName = cfn.createChangeSet.mock.calls[0][0].ChangeSetName;
   expect(cfn.executeChangeSet).toHaveBeenCalledWith(expect.objectContaining({ ChangeSetName: createdName }));
@@ -120,7 +118,7 @@ test('asynchronous empty change set is a no-op before execution', async () => {
     { cfn, run: fakeRun(), synthDir: dir },
     { config: exampleConfig, rootId: 'r-ab12' },
   );
-  expect(result.accountIds.source).toBe('333333333333');
+  expect(result.accountIds).toEqual({ orgInfra: '222222222222' });
   expect(cfn.executeChangeSet).not.toHaveBeenCalled();
 });
 

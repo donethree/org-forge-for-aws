@@ -15,7 +15,7 @@ test('loads historical identities only from matching native physical IDs and out
   const { reader, manifest } = setup();
   const result = await loadInventory(reader, manifest.installation, 'steady');
   expect(result?.accounts['project/payments/beta'].accountId).toBe('666666666666');
-  expect(result?.accounts['foundation/source'].email).toBe('aws+source@example.com');
+  expect(result?.accounts['foundation/org-infra'].email).toBe('aws+org-infra@example.com');
 });
 
 test('only initial bootstrap may accept an absent root', async () => {

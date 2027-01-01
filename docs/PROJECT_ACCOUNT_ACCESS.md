@@ -3,8 +3,8 @@
 Configure project profiles after the organization pipeline provisions your project,
 then use the [profile/task table](#choose-the-access-path-for-your-task) below.
 Foundation profiles and their initial SSO setup belong in
-[Organization account access](ORG_ACCOUNT_ACCESS.md). For repository workflows,
-use [Project Git access](GIT_ACCESS.md#project-repositories).
+[Organization account access](ORG_ACCOUNT_ACCESS.md). Project teams manage
+their own repositories and delivery.
 
 ## Project account CLI setup
 
@@ -17,35 +17,25 @@ not create assignments.
 
 Enter the project's account IDs on the command line. The operator can find them
 in `ORG_FORGE_PROJECT_PROFILE_BINDING` in the successful **Reconcile** logs for the
-intended commit and share the account IDs, access alias, repository coordinates,
+intended commit and share the environment account IDs, access alias,
 IAM Identity Center Region (`ssoRegion`), and approved AWS access portal URL with
 the user. No JSON file is required. The operator manages group membership separately.
 
-For a repository-only project, pass the source account. If you already have an
-`[sso-session my-sso]` in your local AWS config, use its name. Set `SOURCE_ACCOUNT_ID`
-to the source account ID supplied by your operator, and replace the project key
-and session name with your own:
+Repeat `--env-account` for each environment to configure. Set `BETA_ACCOUNT_ID`
+and `PROD_ACCOUNT_ID` to the IDs supplied by your operator, and replace the
+project key and `[sso-session my-sso]` name with your own:
 
 ```bash
-pnpm profiles setup --project handbook --source-account "$SOURCE_ACCOUNT_ID" --sso-session my-sso
+pnpm profiles setup --project app \
+  --env-account "beta=$BETA_ACCOUNT_ID" --env-account "prod=$PROD_ACCOUNT_ID" --sso-session my-sso
+pnpm profiles setup --project-debug app --env-account "beta=$BETA_ACCOUNT_ID" --sso-session my-sso
 ```
 
 Without an existing session, supply the portal URL and IAM Identity Center Region:
 
 ```bash
-pnpm profiles setup --project handbook --source-account "$SOURCE_ACCOUNT_ID" \
+pnpm profiles setup --project app --env-account "beta=$BETA_ACCOUNT_ID" \
   --sso-start-url https://example.awsapps.com/start --sso-region us-west-2
-```
-
-Replace the examples with your actual values. Repeat `--env-account` for each
-environment to configure, setting `BETA_ACCOUNT_ID` and `PROD_ACCOUNT_ID` to the
-supplied IDs in this example. Omit `--source-account` for account-only projects;
-`--project-debug` accepts only environment accounts:
-
-```bash
-pnpm profiles setup --project app --source-account "$SOURCE_ACCOUNT_ID" \
-  --env-account "beta=$BETA_ACCOUNT_ID" --env-account "prod=$PROD_ACCOUNT_ID" --sso-session my-sso
-pnpm profiles setup --project-debug app --env-account "beta=$BETA_ACCOUNT_ID" --sso-session my-sso
 ```
 
 Use `--alias <alias>` if the project's access alias differs from its key. The
@@ -55,14 +45,13 @@ account mapping from the operator.
 
 | Command | Profiles it can configure if assigned |
 | --- | --- |
-| `--project <key>` | `of-<alias>-git`, `of-<alias>-merge`, `of-<alias>-<env>-admin` |
+| `--project <key>` | `of-<alias>-<env>-admin` |
 | `--project-debug <key>` | `of-<alias>-<env>-debug` |
 
-Ordinary Git writes are limited to `feature/*` on the bound repository.
-Separately enrolled maintainers use the merge profile to review, approve, and
-squash-merge PRs to the configured delivery branch. The merge role does not grant
-direct pushes or pipeline approval. Every environment beginning with `prod`,
-including `prod1` and `prod-2`, requires a production grant.
+For nonproduction, `<alias>-Dev` gives debug and `<alias>-NonProdAdmins` gives
+admin. For production, use `<alias>-ProdDebug` and `<alias>-ProdAdmins`.
+Every environment beginning with `prod`, including `prod1` and `prod-2`,
+requires a production grant.
 
 ### Sign in and verify
 
@@ -82,10 +71,8 @@ installs no profiles if none are assigned or if verification fails. `--dry-run`
 previews candidates offline without checking assignments. `--yes` accepts normal
 changes, not collisions or identity confirmation. Unrelated config stays intact.
 
-Profiles default to the IAM Identity Center Region, which is also the repository
-Region in the supported layout. To use a different client Region for an
+Profiles default to the IAM Identity Center Region. To use a different client Region for an
 environment, specify `--env-account "beta=$BETA_ACCOUNT_ID@us-east-1"`.
-Account-only projects (`repository: false`) have no Git or merge profile.
 Full-admin grants cover only the assigned account, subject to organization
 guardrails. Access setup verifies the account and role, not effective isolation,
 and does not require a project pipeline.
@@ -94,16 +81,10 @@ and does not require a project pipeline.
 
 Direct `of-<alias>-<env>-debug` profiles read status for environment-local
 `orgforge-local-*` pipelines and explicitly named streams in
-`/orgforge/project-debug/` log groups, not logs in shared `source`. Use the exact
+`/orgforge/project-debug/` log groups. Use the exact
 resource name and environment Region with `aws codepipeline get-pipeline-state`
 or `aws logs get-log-events`. The operator helpers below use different grants.
 
-### Source access profiles
-
-For direct access, use `codecommit::<repo-region>://of-<alias>-git@<actual-repository-name>`
-with `git-remote-codecommit`. Get the exact repository name, account and Region
-from the operator, not the project key. Use the separate merge grant for delivery
-branch review, approval and squash merge. Follow [project Git setup](GIT_ACCESS.md#project-repositories).
 Never put management credentials into project code or pipeline configuration.
 
 ## Choose the access path for your task
@@ -114,8 +95,6 @@ Replace `<alias>` with the project's access alias and `<env>` with an assigned e
 
 | Profile | What you can do with it |
 | --- | --- |
-| `of-<alias>-git` | Read the exact repository, push feature branches and open pull requests. |
-| `of-<alias>-merge` | Review, approve and squash-merge into the configured delivery branch. |
 | `of-<alias>-<env>-admin` | Administer only that assigned account, subject to its guardrails. |
 | `of-<alias>-<env>-debug` | Read the permitted environment-local pipeline status and log streams. |
 
@@ -133,11 +112,10 @@ pnpm pipeline status --project <key> --pipeline <actual-name>
 pnpm pipeline logs --project <key> --pipeline <actual-name> --execution <execution-id>
 ```
 
-Helpers select `source-debug` for source-hosted pipelines, or `<key>-<env>-debug`
-for a registered same-project hosting environment. Discovery uses `management-debug`.
+Helpers select `<key>-<env>-debug` for the registered environment of the same
+project. Discovery uses `management-debug`.
 Profiles and regions are automatic; there is no administrator/default/environment
-credential fallback. Source-hosted inspection needs `--org-debug` setup. For an
-environment-hosted pipeline, follow the [operator diagnostics setup](ORG_ACCOUNT_ACCESS.md#operator-diagnostics-for-an-environment-hosted-pipeline).
+credential fallback. Follow the [operator diagnostics setup](ORG_ACCOUNT_ACCESS.md#operator-diagnostics-for-an-environment-hosted-pipeline).
 The direct project debug command does not configure that profile.
 Without `--execution`, the newest execution ID/revision is printed prominently.
 For rollout/approval decisions, select the exact intended execution instead.
@@ -151,7 +129,7 @@ pipelineDiagnostics: {
     name: 'actual-pipeline-name',
     stackName: 'ActualPipelineStack',
     // region: 'eu-west-1', // only when different from homeRegion
-    // account: { environment: 'beta' }, // default is source
+    account: { environment: 'beta' }, // required; use an enabled environment of this project
   }],
 },
 ```

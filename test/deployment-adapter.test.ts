@@ -72,9 +72,9 @@ test('native deploys carry installation tags and deletion is restricted to assig
   expect(f.calls.filter((c) => c.name === 'DeleteStackCommand')).toHaveLength(1);
 });
 
-test('native project foundation change sets carry the project stack tag required by its contract reader', async () => {
-  const f = fixture(); const t = { ...target('333333333333', 'us-west-2', 'OfP000000000000-Foundation', 'source'), projectKey: 'payments' };
-  await f.adapter.deployTarget(t, { Resources: { Author: { Type: 'AWS::IAM::Role' } } }, `arn:aws:cloudformation:us-west-2:333333333333:stack/${t.stackName}/native`);
+test('native project baseline change sets carry the project stack tag', async () => {
+  const f = fixture(); const t = { ...target('666666666666', 'us-west-2', 'OrgForgeMemberBaselineStack', 'baseline'), projectKey: 'payments' };
+  await f.adapter.deployTarget(t, { Resources: { Baseline: { Type: 'AWS::IAM::Role' } } }, `arn:aws:cloudformation:us-west-2:666666666666:stack/${t.stackName}/native`);
   expect(f.calls.find((c) => c.name === 'CreateChangeSetCommand')!.input.Tags).toContainEqual({ Key: 'org-forge:project', Value: 'payments' });
 });
 

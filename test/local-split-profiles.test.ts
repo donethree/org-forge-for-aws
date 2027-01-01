@@ -12,7 +12,7 @@ const initial = '# keep original management configuration\n[profile management]\
 async function fixture(run: (f: { deps: ProfileSetupDeps; file: string; events: string[]; logins: string[][]; config: ReturnType<typeof nativeContext>['config'] }) => Promise<void>, content = initial) {
   const dir = mkdtempSync(join(tmpdir(), 'forge-split-test-')); const file = join(dir, 'config'); const credentialsFile = join(dir, 'credentials');
   writeFileSync(file, content); writeFileSync(credentialsFile, '');
-  const f = nativeContext(true, false); f.config.identity.permissions.diagnostics.enabled = true;
+  const f = nativeContext(true); f.config.identity.permissions.diagnostics.enabled = true;
   const events: string[] = []; const logins: string[][] = [];
   const deps: ProfileSetupDeps = { config: f.config, files: { configFile: file, credentialsFile },
     write(message) { events.push(message); }, async confirm(message) { events.push(`confirm:${message}`); return true; },
@@ -32,7 +32,6 @@ async function fixture(run: (f: { deps: ProfileSetupDeps; file: string; events: 
     },
     async inventory(name) { events.push(`inventory:${name}`); return f.context.inventory; },
     async readRole(account, name) { events.push(`role:${account}`); return { name, arn: `arn:aws:iam::${account}:role/${name}` }; },
-    async readStack() { throw new Error('no project stack reads for organization setup'); },
   };
   try { await run({ deps, file, events, logins, config: f.config }); } finally { rmSync(dir, { recursive: true, force: true }); }
 }
@@ -56,11 +55,9 @@ test.each([true, false])('project management setup needs no diagnostics with dia
   expect(parseAwsConfig(readFileSync(f.file, 'utf8')).section('profile management-debug')).toBeUndefined();
 }));
 
-test.each([true, false])('project diagnostics uses only its custom diagnostics session with delivery enabled=%s', async (delivery) => fixture(async (f) => {
-  f.config.projects[0].repository = 'payments'; f.config.projects[0].delivery.enabled = delivery;
+test('project diagnostics uses only its custom diagnostics session', async () => fixture(async (f) => {
   const before = readFileSync(f.file, 'utf8');
   f.deps.readRole = async () => { throw new Error('administrator role lookup forbidden'); };
-  f.deps.readStack = async () => { throw new Error('delivery administrator discovery forbidden'); };
   const verify = f.deps.verify; f.deps.verify = async (name, files, expected) => {
     if (!name.endsWith('-debug')) throw new Error('administrator authentication forbidden');
     await verify(name, files, expected);
@@ -76,7 +73,7 @@ test.each([true, false])('project diagnostics uses only its custom diagnostics s
   const doc = parseAwsConfig(installed);
   expect(doc.section('profile payments-beta-debug')).toMatchObject({ sso_session: 'custom-debug', sso_account_id: '666666666666', sso_role_name: 'OrgForgeDiagnostics', region: 'eu-west-1' });
   expect(doc.section('profile payments-beta-admin')).toBeUndefined();
-  expect(doc.section('profile payments-source-author')).toBeUndefined();
+  expect(doc.blocks.map(({ header }) => header).filter(Boolean).join('\n')).not.toMatch(/profile .*-(?:source|git|merge|bridge)/);
   expect(f.events).toContain('inventory:management-debug');
 }, diagnosticsSeed()));
 
@@ -143,7 +140,7 @@ test.each(['BootstrapAdministrator', 'OrganizationAdmin'])('admin setup preserve
   expect(installed.startsWith(initial.replaceAll('BootstrapAdministrator', role))).toBe(true);
   expect(f.logins).toEqual([['sso', 'login', '--profile', 'management', '--region', 'us-east-1', '--use-device-code', '--no-browser']]);
   expect(f.events.filter((e) => /verify:.*debug|inventory:.*debug/.test(e))).toEqual([]);
-  expect(parseAwsConfig(installed).section('profile source-debug')).toBeUndefined();
+  expect(parseAwsConfig(installed).section('profile org-infra-debug')).toBeUndefined();
   expect(f.events.findIndex((e) => /confirm:.*management administrator/i.test(e))).toBeLessThan(f.events.indexOf('login:management'));
 }, initial.replaceAll('BootstrapAdministrator', role)));
 

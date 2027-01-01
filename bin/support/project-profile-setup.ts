@@ -27,12 +27,10 @@ export interface DirectProjectProfileDeps {
 }
 
 function projectProfilePlan(args: ProfileArgs, project: string, config: () => AwsConfigDocument) {
-  const { alias = project, sourceAccount, envAccounts, ssoSession, ssoStartUrl, ssoRegion } = args.projectOptions ?? { envAccounts: [] };
+  const { alias = project, envAccounts, ssoSession, ssoStartUrl, ssoRegion } = args.projectOptions ?? { envAccounts: [] };
   const debug = args.access === 'debug';
   if (!aliasPattern.test(alias)) throw new Error(`project access alias must match ${aliasPattern}; supply --alias if it differs from the project key`);
-  if (debug && sourceAccount) throw new Error('--source-account is not valid with --project-debug');
-  if (!sourceAccount && !envAccounts.length) throw new Error(debug ? '--project-debug requires --env-account' : 'specify --source-account or --env-account');
-  if (sourceAccount && !/^\d{12}$/.test(sourceAccount)) throw new Error('--source-account must be 12 digits');
+  if (!envAccounts.length) throw new Error('project setup requires --env-account');
   let startUrl = ssoStartUrl;
   let region = ssoRegion;
   if (ssoSession) {
@@ -50,10 +48,6 @@ function projectProfilePlan(args: ProfileArgs, project: string, config: () => Aw
   const candidates: ProjectProfileCandidate[] = [];
   const accounts = new Set<string>();
   const keys = new Set<string>();
-  if (sourceAccount) accounts.add(sourceAccount);
-  if (sourceAccount) for (const suffix of ['git', 'merge']) candidates.push({
-    name: `of-${alias}-${suffix}`, role: `orgforge-${alias}-${suffix}`, accountId: sourceAccount, region,
-  });
   for (const entry of envAccounts) {
     const match = /^([^=]+)=(\d{12})(?:@([a-z0-9-]+))?$/.exec(entry);
     if (!match || !isProjectKey(match[1])) throw new Error('--env-account requires <environment>=<12-digit account ID>[@<region>]');
@@ -78,7 +72,6 @@ function ownSessionConsumer(name: string | undefined, values: Record<string, str
   if (!match || !/^\d{12}$/.test(values.sso_account_id ?? '') || !values.region || values.output !== 'json' || Object.keys(values).length !== 5) return false;
   const [, alias, suffix] = match;
   if (!aliasPattern.test(alias)) return false;
-  if (suffix === 'git' || suffix === 'merge') return values.sso_role_name === `orgforge-${alias}-${suffix}`;
   const env = /^(.+)-(admin|debug)$/.exec(suffix);
   return !!env && isProjectKey(env[1]) && values.sso_role_name === `OrgForge${isProductionEnv(env[1]) ? 'Prod' : 'NonProd'}${env[2] === 'admin' ? 'Admin' : 'Debug'}`;
 }

@@ -18,11 +18,6 @@ export function inventoryFixture() {
         logicalId: 'OrgInfraAccountA123', outputKey: 'OrgInfraAccountId',
         accountName: 'org-infra', email: 'aws+org-infra@example.com', accountId: '222222222222',
       },
-      'foundation/source': {
-        key: 'foundation/source', kind: 'foundation', stackName: 'OrgForgeBootstrapStack',
-        logicalId: 'SourceAccountB456', outputKey: 'SourceAccountId',
-        accountName: 'source', email: 'aws+source@example.com', accountId: '333333333333',
-      },
       'project/payments/beta': {
         key: 'project/payments/beta', kind: 'project', projectKey: 'payments', envKey: 'beta',
         stackName: 'OrgForgeProjectPaymentsStack', logicalId: 'BetaAccountC789', outputKey: 'BetaAccountId',

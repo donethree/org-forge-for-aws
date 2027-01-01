@@ -31,7 +31,7 @@ export function scpFixture() {
     [projectStackName('manual')]: stack(projectStackName('manual'), 'ProjectOU', 'Manual', manual, applications),
   } };
   const config = validateOrganizationConfig({ ...example, projects: ['payments', 'manual'].map((key) => ({ key, templateVersion: '1.0',
-    scps: ['identity.deny-iam-user-create'], repository: key, environments: {} })) });
+    scps: ['identity.deny-iam-user-create'], environments: {} })) });
   const live: ScpHierarchy = { rootId: root, scpEnabled: true, ous: [
     { id: applications, parentId: root, name: 'Applications' }, { id: payments, parentId: applications, name: 'Payments' },
     { id: manual, parentId: applications, name: 'Manual' }, { id: 'ou-demo-import01', parentId: root, name: 'Imports' },

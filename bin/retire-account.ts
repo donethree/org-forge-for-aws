@@ -3,13 +3,12 @@ import { OrganizationsClient } from '@aws-sdk/client-organizations';
 import { STSClient } from '@aws-sdk/client-sts';
 import { CloudFormationClient, CreateChangeSetCommand, DescribeStacksCommand, ExecuteChangeSetCommand } from '@aws-sdk/client-cloudformation';
 import { SSOAdminClient } from '@aws-sdk/client-sso-admin';
-import { IAMClient } from '@aws-sdk/client-iam';
 import { toCredentialError } from '../lib/bootstrap/credentials-error.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
 import { selectActiveAccounts } from '../lib/inventory/reconcile.js';
 import { retireAccount } from '../lib/lifecycle/retire-account.js';
-import { createRetirementAdapter, readRetirementRole } from '../lib/lifecycle/retirement-adapter.js';
+import { createRetirementAdapter } from '../lib/lifecycle/retirement-adapter.js';
 import { verifyRetirementAssignmentAbsence } from '../lib/lifecycle/retirement-access.js';
 import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';
 import { persistManifest } from '../lib/inventory/manifest.js';
@@ -24,7 +23,7 @@ Explicitly closes a member AWS account. This is DESTRUCTIVE and IRREVERSIBLE
 after the 90-day post-closure window:
 - Decommission workloads, DNS records/zones, and assignments FIRST (see RECOVERY.md).
 - --decommissioned acknowledges that operator work; it does not prove decommissioning automatically.
-- Verify the Identity Center primary Region, and pause and drain grant and relevant legacy bridge writers before using --access-writers-stopped. Keep them stopped until closure is requested.
+- Verify the Identity Center primary Region, and pause and drain access grant writers before using --access-writers-stopped. Keep them stopped until closure is requested.
 - Use --no-organization-identity-center only after confirming no organization instance exists in any Region. Disabled Org Forge identity alone is not proof.
 - Removing an env from organization.config.ts NEVER closes its account; only this command does.
 - Management and foundation accounts are protected and always refused.
@@ -72,7 +71,6 @@ async function main() {
   const memberCredentials = (accountId: string, region: string) => createCredentialProvider({ base: { kind: 'profile', profile }, roles: [
     { roleArn: `arn:aws:iam::${accountId}:role/OrganizationAccountAccessRole`, region, sessionName: 'org-forge-retirement-check' },
   ] });
-  let sourceIam: IAMClient | undefined;
   const result = await retireAccount(
     { ...createRetirementAdapter({ orgs, sts }),
       verifySettledAccess: (accountId) => verifyRetirementAssignmentAbsence(sso, { accountId,
@@ -99,12 +97,6 @@ async function main() {
         if (!members.has(key)) members.set(key, new CloudFormationClient({ region: target.region,
           credentials: memberCredentials(target.accountId, target.region) }));
         return createInventoryReader(members.get(key)!).readStack(target.stackName);
-      },
-      async readRole(arn) {
-        const source = latest.accounts['foundation/source']?.accountId;
-        if (!source || !arn.startsWith(`arn:aws:iam::${source}:role/`)) throw new Error('retirement trust read must target the native source account');
-        sourceIam ??= new IAMClient({ region, credentials: memberCredentials(source, region) });
-        return readRetirementRole(sourceIam, arn);
       },
     },
     { accountId: accountId!, confirmation: confirmation!, decommissioned: true, inventory,

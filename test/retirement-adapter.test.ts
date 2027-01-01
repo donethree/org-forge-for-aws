@@ -2,8 +2,7 @@ import { expect, test } from 'vitest';
 import type { OrganizationsClient } from '@aws-sdk/client-organizations';
 import type { STSClient } from '@aws-sdk/client-sts';
 import type { SSOAdminClient } from '@aws-sdk/client-sso-admin';
-import { GetRoleCommand, type IAMClient } from '@aws-sdk/client-iam';
-import { createRetirementAdapter, readRetirementRole } from '../lib/lifecycle/retirement-adapter.js';
+import { createRetirementAdapter } from '../lib/lifecycle/retirement-adapter.js';
 import { verifyRetirementAssignmentAbsence } from '../lib/lifecycle/retirement-access.js';
 
 test('retirement adapter exhausts membership pages and prefers modern State to legacy Status', async () => {
@@ -27,18 +26,6 @@ test('retirement adapter exhausts membership pages and prefers modern State to l
   expect(await adapter.getOrganizationId()).toBe('o-example');
   await adapter.closeAccount('666666666666');
   expect(requests.find((r) => r.constructor.name === 'CloseAccountCommand').input).toEqual({ AccountId: '666666666666' });
-});
-
-test('retirement decodes trust only from the exact IAM role that was requested', async () => {
-  const arn = 'arn:aws:iam::333333333333:role/OfD0123456789ab-SourceDeploy';
-  const trust = { Version: '2012-10-17', Statement: [] };
-  const read = (returnedArn: string) => readRetirementRole({ async send(command: GetRoleCommand) {
-    expect(command).toBeInstanceOf(GetRoleCommand);
-    expect(command.input).toEqual({ RoleName: 'OfD0123456789ab-SourceDeploy' });
-    return { Role: { Arn: returnedArn, RoleId: 'AROAAAAAAAAAAAAAAAAAA', AssumeRolePolicyDocument: encodeURIComponent(JSON.stringify(trust)) } };
-  } } as unknown as IAMClient, arn);
-  await expect(read(arn)).resolves.toEqual({ arn, roleId: 'AROAAAAAAAAAAAAAAAAAA', trust });
-  await expect(read(arn.replace('333333333333', '777777777777'))).rejects.toThrow(/role identity/);
 });
 
 const accountId = '666666666666';

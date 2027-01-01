@@ -14,7 +14,7 @@ export interface OrgForgeBootstrapStackProps extends cdk.StackProps {
 
 /**
  * First and only toolkit-free management stack: foundational OUs, the
- * `org-infra` + `source` accounts, and the two cross-account roles.
+ * `org-infra` account and the cross-account deployment role.
  * Asset-free by construction (no CDK assets) so it deploys via direct
  * CloudFormation APIs with no CDKToolkit in the management account.
  */
@@ -44,18 +44,10 @@ export class OrgForgeBootstrapStack extends cdk.Stack {
       email: foundationEmailFor(config.foundation.orgInfra.accountName),
       parentIds: [infraOu.ref],
     });
-    const source = new org.CfnAccount(this, 'SourceAccount', {
-      accountName: config.foundation.source.accountName,
-      email: foundationEmailFor(config.foundation.source.accountName),
-      parentIds: [infraOu.ref],
-    });
-    // Account creation is throttled: serialize within the stack.
-    source.addResourceDependency(infra);
     infra.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
-    source.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
 
-    // Late binding (follow-on plan): org-infra does not exist yet, so both
-    // roles initially trust the management account only. A second change set
+    // Org-infra does not exist yet, so the deployment role initially trusts
+    // the management account only. A second change set
     // narrows trust to the exact org-infra CodeBuild role before first use.
     const deploymentRole = new iam.Role(this, 'OrgForgeDeploymentRole', {
       roleName: 'OrgForgeDeploymentRole',
@@ -68,7 +60,6 @@ export class OrgForgeBootstrapStack extends cdk.Stack {
 
     new cdk.CfnOutput(this, 'RootId', { value: rootId });
     new cdk.CfnOutput(this, 'OrgInfraAccountId', { value: infra.attrAccountId });
-    new cdk.CfnOutput(this, 'SourceAccountId', { value: source.attrAccountId });
     new cdk.CfnOutput(this, 'InfrastructureOuId', {
       value: infraOu.ref,
       exportName: 'OrgForge-InfrastructureOuId',

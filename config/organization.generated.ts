@@ -9,7 +9,7 @@ const generated = {
   rootId: '',
   homeRegion: '',
   ouIds: { infrastructure: '', applications: '' },
-  accountIds: { orgInfra: '', source: '' },
+  accountIds: { orgInfra: '' },
   identityCenter: { instanceArn: '', identityStoreId: '' },
 } satisfies GeneratedConfig;
 

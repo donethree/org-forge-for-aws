@@ -10,7 +10,6 @@ function betaProdConfig(overrides: Record<string, unknown> = {}) {
     accountEmail: { domain: 'example.com', localPartPrefix: 'aws' },
     foundation: {
       orgInfra: { accountName: 'org-infra' },
-      source: { accountName: 'source' },
       dns: { accountName: 'dns', enabled: true },
     },
     identity: structuredClone(example.identity),
@@ -23,7 +22,6 @@ function betaProdConfig(overrides: Record<string, unknown> = {}) {
         key: 'payments',
         templateVersion: '1.0',
         scps: [],
-        repository: 'payments',
         environments: {
           beta: { accountName: 'payments-beta', enabled: true, email: 'aws+payments-beta@example.com' },
           prod: { accountName: 'payments-prod', enabled: true, email: 'aws+payments-prod@example.com' },
@@ -49,24 +47,59 @@ test('valid example passes', () => {
   expect(() => validateOrganizationConfig(example)).not.toThrow();
 });
 
+function environmentOnlyConfig() {
+  const config: any = betaProdConfig();
+  config.identity = structuredClone(starter.identity);
+  config.identity.permissions = { diagnostics: { enabled: true } };
+  config.projects[0].pipelineDiagnostics = { pipelines: [{ name: 'payments', stackName: 'PaymentsPipeline', account: { environment: 'beta' } }] };
+  return config;
+}
+
+test('accepts a 1.0 project with explicit environment diagnostics and no repository', () => {
+  expect(validateOrganizationConfig(environmentOnlyConfig()).projects[0]).not.toHaveProperty('repository');
+});
+
+test.each([
+  ['foundation source', (c: any) => { c.foundation.source = { accountName: 'source' }; }],
+  ['old version', (c: any) => { c.projects[0].templateVersion = '0.1'; }],
+  ['repository false', (c: any) => { c.projects[0].repository = false; }],
+  ['repository name', (c: any) => { c.projects[0].repository = 'payments'; }],
+  ['delivery', (c: any) => { c.projects[0].delivery = { enabled: false }; }],
+  ['source diagnostics', (c: any) => { c.projects[0].pipelineDiagnostics.pipelines[0].account = 'source'; }],
+  ['implicit diagnostics account', (c: any) => { delete c.projects[0].pipelineDiagnostics.pipelines[0].account; }],
+  ['disabled diagnostics environment', (c: any) => { c.projects[0].environments.beta.enabled = false; }],
+])('rejects %s independently', (_, mutate) => {
+  const config = environmentOnlyConfig();
+  mutate(config);
+  expect(() => validateOrganizationConfig(config)).toThrow();
+});
+
+test.each([true, false])('rejects legacy identity names with enabled=%s', (enabled) => {
+  for (const name of ['Developers', 'CodeCommitDeveloper', 'SandboxDeveloper', 'EnvironmentReadOnly']) {
+    const config = environmentOnlyConfig();
+    config.identity.enabled = enabled;
+    if (name === 'Developers') config.identity.groups.push(name);
+    else config.identity.permissionSets[name] = { sessionHours: 8, policies: [] };
+    expect(() => validateOrganizationConfig(config)).toThrow();
+  }
+});
+
 test.each([undefined, 0.1, '2.0'])('each project requires a supported string templateVersion, not %j', (templateVersion) => {
   const config = betaProdConfig();
   config.projects[0] = { ...config.projects[0], templateVersion } as typeof config.projects[number];
   expect(() => validateOrganizationConfig(config)).toThrow(/templateVersion/);
 });
 
-test.each(['0.1', '1.0'])('project templateVersion %s is preserved through config validation', (templateVersion) => {
+test('project templateVersion 1.0 is preserved through config validation', () => {
   const config = betaProdConfig();
-  config.projects[0] = { ...config.projects[0], templateVersion } as typeof config.projects[number];
-  expect(validateOrganizationConfig(config).projects[0].templateVersion).toBe(templateVersion);
+  expect(validateOrganizationConfig(config).projects[0].templateVersion).toBe('1.0');
 });
 
-test('fresh starter identity has only platform grants while installed legacy config still validates', () => {
+test('starter identity has exactly the platform grants', () => {
   expect(validateOrganizationConfig(starter).identity.groups).toEqual(['OrgAdmins', 'ReleaseApprovers']);
   expect(Object.keys(validateOrganizationConfig(starter).identity.permissionSets).sort()).toEqual(['OrganizationAdmin', 'PlatformOperator', 'ReleaseApprover']);
-  expect(validateOrganizationConfig(example).identity.groups).toContain('Developers');
   const partial = structuredClone(validateOrganizationConfig(example));
-  delete partial.identity.permissionSets.SandboxDeveloper;
+  delete partial.identity.permissionSets.PlatformOperator;
   expect(() => validateOrganizationConfig(partial)).toThrow(/permission sets/i);
 });
 
@@ -134,7 +167,6 @@ test('separator-heavy project keys are rejected rather than normalized into anot
   const cfg = betaProdConfig() as any;
   const proj = (key: string, email: string, accountName: string) => ({
     key, templateVersion: '1.0', scps: [],
-    repository: false as const,
     environments: { beta: { accountName, enabled: true, email } },
   });
   cfg.projects = [

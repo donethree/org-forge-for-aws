@@ -9,7 +9,7 @@ import type { Phase2Deps } from '../../lib/pipeline/phase2.js';
 
 /** Hand-written native snapshots, NOT CDK output. Exercises checkpoint orchestration only. */
 export function diagnosticsPhase2Fixture() {
-  const f = nativeContext(true, false); const installation = f.context.inventory.manifest.installation;
+  const f = nativeContext(true); const installation = f.context.inventory.manifest.installation;
   const key = (name: string) => `management/111111111111/us-west-2/${name}`;
   const native = new Map<string, OwnedStackSnapshot>(Object.values(f.context.inventory.stacks).map((s) => [key(s.stackName), structuredClone(s)]));
   const root = () => native.get(key('OrgForgeBootstrapStack'))!;

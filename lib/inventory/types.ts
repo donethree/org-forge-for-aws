@@ -7,6 +7,12 @@ import { cloudTrailOwnershipSchema, type CloudTrailOwnershipState } from '../clo
 
 export const ROOT_INVENTORY_STACK = 'OrgForgeBootstrapStack';
 
+export function isOrganizationSourceOwner(target: DeploymentTarget, manifest: Pick<InventoryManifest, 'installation' | 'accounts'>): boolean {
+  const owner = manifest.accounts['foundation/org-infra'];
+  return owner?.stackName === ROOT_INVENTORY_STACK && owner.kind === 'foundation' && owner.accountId === target.accountId &&
+    target.region === manifest.installation.homeRegion;
+}
+
 export interface InstallationIdentity {
   installationId: string;
   managementAccountId: string;
@@ -127,7 +133,7 @@ const identitySchema = z.object({
   accountId: accountId.optional(),
 }).strict().superRefine((value, ctx) => {
   const valid = value.kind === 'foundation'
-    ? /^foundation\/(org-infra|source|dns)$/.test(value.key) && !value.projectKey && !value.envKey
+    ? /^foundation\/(org-infra|dns)$/.test(value.key) && !value.projectKey && !value.envKey
     : !!value.projectKey && !!value.envKey && value.key === `project/${value.projectKey}/${value.envKey}`;
   if (!valid) ctx.addIssue({ code: 'custom', message: 'account identity key and classification disagree' });
 });
@@ -190,6 +196,7 @@ const manifestSchema = z.object({
     targetKeys.add(target.key);
     if (!knownAccounts.has(target.accountId)) issue(`deployment target account is not in native inventory: ${target.key}`);
     if ((target.kind === 'management') !== (target.accountId === manifest.installation.managementAccountId)) issue(`deployment target account/kind mismatch: ${target.key}`);
+    if (target.purpose === 'source' && !isOrganizationSourceOwner(target, manifest)) issue(`organization source target is not in native org-infra: ${target.key}`);
   }
   for (const [key, state] of Object.entries(manifest.targetStates ?? {})) {
     const target = manifest.targets?.find((t) => t.key === key);
@@ -206,7 +213,7 @@ const manifestSchema = z.object({
     if (targets.length !== Object.keys(receipt.targets).length) issue(`retirement evidence must cover historical targets: ${id}`);
     for (const target of targets) {
       const evidence = receipt.targets[target.key]; const state = manifest.targetStates?.[target.key];
-      if (target.kind !== 'member' || !['baseline', 'author-bridge'].includes(target.purpose) || target.action !== 'deactivate' ||
+      if (target.kind !== 'member' || target.purpose !== 'baseline' || target.action !== 'deactivate' ||
           state?.state !== 'owned' || state.template || state.previousFingerprint || !evidence ||
           !evidence.stackId.startsWith(`arn:aws:cloudformation:${target.region}:${id}:stack/${target.stackName}/`)) {
         issue(`retirement needs completed owned deactivation evidence: ${target.key}`);
@@ -227,6 +234,7 @@ const manifestSchema = z.object({
     if (emails.has(identity.email.toLowerCase())) issue(`duplicate account email: ${identity.email}`);
     emails.add(identity.email.toLowerCase());
     if (identity.stackName !== ROOT_INVENTORY_STACK) {
+      if (key === 'foundation/org-infra') issue('org-infra must be bound to the native bootstrap stack');
       const owner = manifest.stacks[identity.stackName];
       if (!owner?.accountKeys.includes(key)) issue(`unregistered account owner/binding: ${key}`);
       if (owner?.state === 'owned' && !identity.accountId) {
@@ -234,7 +242,7 @@ const manifestSchema = z.object({
         if (planned?.Type !== 'AWS::Organizations::Account' || planned.Properties?.Email !== identity.email ||
             planned.Properties?.AccountName !== identity.accountName) issue(`owned account missing physical ID or planned addition: ${key}`);
       }
-    } else if (identity.kind !== 'foundation' || !['foundation/org-infra', 'foundation/source'].includes(key)) {
+    } else if (identity.kind !== 'foundation' || key !== 'foundation/org-infra') {
       issue(`unsupported bootstrap account binding: ${key}`);
     }
   }

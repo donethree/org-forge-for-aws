@@ -11,7 +11,7 @@ security: { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 
 projects: [{ key: 'payments', scps: [] /* other project fields */ }],
 ```
 
-Root selections apply to the organization root and can affect foundation operations, builds, artifact access, and recovery. A project selection applies to its **whole native project OU**, including prod, beta, sandbox, and retained accounts. A repo-only OU can be empty; applying an SCP there does not affect its repository in the shared source account. A root SCP can affect that account. Inherited restrictions intersect with restrictions at a project OU; project selections cannot override root denies.
+Root selections apply to the organization root and can affect foundation operations, builds, artifact access, and recovery. A project selection applies to its **whole native project OU**, including prod, beta, sandbox, and retained accounts. A project OU can be empty. Inherited restrictions intersect with restrictions at a project OU; project selections cannot override root denies.
 
 In `security.scps` or a project's `scps` list, use a string for controls without options and an object with `id` and the named fields for controls with options. For example, a project could select `scps: ['compute.require-imdsv2', { id: 'compute.restrict-instance-types', allowedInstanceTypes: ['t3.micro', 't4g.*'] }]`. In the rows below, add the example fields to the object alongside its `id` and replace the placeholders with your own values.
 

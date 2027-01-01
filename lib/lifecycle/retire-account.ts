@@ -3,7 +3,6 @@ import { parseInventoryManifest, ROOT_INVENTORY_STACK, type InventoryManifest, t
 import { templateFingerprint } from '../inventory/manifest.js';
 import type { DeploymentTarget } from '../pipeline/deployment-target.js';
 import { retirementEvidence } from './retirement-preflight.js';
-import type { BridgeCutoverDeps } from '../project-access/bridge-cutover.js';
 
 export interface RetireOrgs {
   getCallerAccountId(): Promise<string>;
@@ -16,7 +15,7 @@ export interface RetireInput {
   accountId: string;
   confirmation: string;
   decommissioned: boolean;
-  /** Operator has paused and drained grant and relevant bridge writers until closure is requested. */
+  /** Operator has paused and drained access grant writers until closure is requested. */
   accessWritersStopped?: boolean;
   inventory: InventorySnapshot;
   activeAccountIds: string[];
@@ -25,7 +24,6 @@ export interface RetireDeps extends RetireOrgs {
   loadInventory(): Promise<InventorySnapshot>;
   persistInventory(next: InventoryManifest, expectedRootFingerprint: string): Promise<void>;
   readTarget(target: DeploymentTarget): Promise<OwnedStackSnapshot | null>;
-  readRole?: BridgeCutoverDeps['readRole'];
   verifySettledAccess(accountId: string): Promise<void>;
 }
 
@@ -90,7 +88,7 @@ export async function retireAccount(deps: RetireDeps, input: RetireInput): Promi
   if (status !== 'ACTIVE') throw new Error(`account state ${status || 'UNKNOWN'} is not eligible for retirement: inspect Organizations before retrying`);
   if (input.accessWritersStopped !== true) throw new Error('access writers must be stopped and drained before closing this account');
   if (!deps.verifySettledAccess) throw new Error('native pending and live access verification is required before closure');
-  const evidence = await retirementEvidence(live, input.accountId, deps.readTarget, deps.readRole);
+  const evidence = await retirementEvidence(live, input.accountId, deps.readTarget);
   if (receipt && !isDeepStrictEqual(receipt.targets, evidence)) throw new Error('retirement deactivation evidence changed: explicit recovery required');
   await deps.verifySettledAccess(input.accountId);
   receipt ??= { accountKey: target.key, state: 'pending', targets: evidence };

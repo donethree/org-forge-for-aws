@@ -86,12 +86,12 @@ export async function setupProfiles(args: ProfileArgs, deps: ProfileSetupDeps): 
   };
   const managementId = management.sso_account_id;
   if (imported && debugOnly) validateProfileChain(doc, 'management-debug');
-  if (debugOnly && args.scope.org) for (const name of ['org-infra-admin', 'source-admin']) {
+  if (debugOnly && args.scope.org) for (const name of ['org-infra-admin']) {
     if (!doc.section(`profile ${name}`)) throw new Error('run pnpm profiles setup --org before setup --org-debug');
     validateProfileChain(doc, name); // Static validation only: never authenticate admin here.
   }
   if (args.scope.project) {
-    for (const name of debugOnly ? ['management-debug'] : ['source-admin', ...(diagnostics ? ['management-debug', 'org-infra-debug', 'source-debug'] : [])]) {
+    for (const name of debugOnly ? ['management-debug'] : diagnostics ? ['management-debug', 'org-infra-debug'] : []) {
       if (!doc.section(`profile ${name}`)) throw new Error(`run pnpm profiles setup ${name.endsWith('-debug') ? '--org-debug' : '--org'} before project setup`);
       validateProfileChain(doc, name);
     }
@@ -112,7 +112,7 @@ export async function setupProfiles(args: ProfileArgs, deps: ProfileSetupDeps): 
     if (debugOnly) inventory = await deps.inventory('management-debug', selected);
     if (!inventory || inventory.manifest.installation.managementAccountId !== managementId) throw new Error('management SSO profile and native installation account disagree');
     const plan = await planProfiles({ config, inventory, scope: args.scope, access: args.access, management: { name: 'management', values: management }, diagnosticsSession,
-       readRole: deps.readRole, readStack: deps.readStack,
+       readRole: deps.readRole,
        readImport: deps.readImport ? (key) => deps.readImport!(key, inventory!, debugOnly ? 'management-debug' : 'management', selected) : undefined });
     if (imported) for (const profile of plan.profiles) {
       const existingProfile = doc.section(`profile ${profile.name}`);

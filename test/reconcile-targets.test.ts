@@ -44,26 +44,15 @@ test('inactive platform member access keeps role identity but disables trust and
   }
 });
 
-function repos(keys: string[]) {
-  return { Resources: Object.fromEntries(keys.map((key) => [`Repository${key}`, { Type: 'AWS::CodeCommit::Repository', DeletionPolicy: 'Retain', Properties: { RepositoryName: key } }])) };
-}
-test('removing one source project preserves both repositories without changing the active repository', () => {
-  const old = repos(['payments', 'analytics']); const fresh = repos(['payments']);
-  const t = target('AppReposStack', 'source');
-  const next = reconcileTargets({ manifest: manifest(t), previousTemplates: { [t.key]: old }, freshTemplates: { [t.key]: fresh } })[0].template!;
-  const retained = Object.values(next.Resources).filter((r) => r.Type === 'AWS::CodeCommit::Repository');
-  expect(retained).toHaveLength(2);
-  const activeId = Object.keys(fresh.Resources).find((id) => fresh.Resources[id].Properties?.RepositoryName === 'payments')!;
-  expect(next.Resources[activeId]).toEqual(fresh.Resources[activeId]);
-});
-
 test('inactive DNS ownership remains unchanged; never-created empty stacks are skipped and established stacks cannot be erased', () => {
   const dns = target('CentralDomainStack', 'dns', 'preserve');
   const zone: CfnTemplate = { Resources: { Zone: { Type: 'AWS::Route53::HostedZone', DeletionPolicy: 'Retain', Properties: { Name: 'example.com.' } } } };
   expect(reconcileTargets({ manifest: manifest(dns), previousTemplates: { [dns.key]: zone }, freshTemplates: {} })[0].template).toEqual(zone);
-  const source = target('AppReposStack', 'source');
+  const source = target('OrganizationSourceStack', 'source');
   expect(() => reconcileTargets({ manifest: manifest(source), previousTemplates: {}, freshTemplates: {} })).toThrow(/missing|synthes/i);
   expect(reconcileTargets({ manifest: manifest(source), previousTemplates: {}, freshTemplates: { [source.key]: { Resources: {} } } })[0].template).toBeUndefined();
-  expect(() => reconcileTargets({ manifest: manifest(source), previousTemplates: { [source.key]: repos(['payments']) },
+  expect(() => reconcileTargets({ manifest: manifest(source), previousTemplates: { [source.key]: { Resources: {
+    Organization: { Type: 'AWS::CodeCommit::Repository', DeletionPolicy: 'Retain', Properties: { RepositoryName: 'organization' } },
+  } } },
     freshTemplates: { [source.key]: { Resources: {} } } })).toThrow(/empty|erase|deactivat/i);
 });

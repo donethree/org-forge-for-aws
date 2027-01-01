@@ -6,7 +6,6 @@ import { PROJECT_ACCESS_BINDING_PARAMETER } from './model.cjs';
 
 export { PROJECT_ACCESS_BINDING_PARAMETER };
 const coordinatesSchema = z.strictObject({
-  sourceAccountId: z.string().regex(/^\d{12}$/),
   instanceArn: z.string().regex(/^arn:aws:sso:::instance\/(?:sso)?ins-[a-zA-Z0-9]{16}$/),
   identityStoreId: z.string().regex(/^(?:d-[0-9a-f]{10}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/),
 });
@@ -17,7 +16,6 @@ export interface ProjectAccessExecutionBinding {
   managementAccountId: string;
   orgInfraAccountId: string;
   homeRegion: string;
-  sourceAccountId: string;
   instanceArn: string;
   identityStoreId: string;
 }
@@ -38,8 +36,8 @@ export function expectedProjectAccessBinding(binding: OrganizationPipelineBindin
       native.homeRegion !== homeRegion || accountIds.orgInfra !== orgInfraAccountId) {
     throw new Error('final Reconcile context disagrees with the installed pipeline');
   }
-  const coordinates = { sourceAccountId: accountIds.source, instanceArn: identityCenter.instanceArn, identityStoreId: identityCenter.identityStoreId };
-  if ([managementAccountId, orgInfraAccountId].includes(coordinates.sourceAccountId) || !coordinatesSchema.safeParse(coordinates).success) {
+  const coordinates = { instanceArn: identityCenter.instanceArn, identityStoreId: identityCenter.identityStoreId };
+  if (!coordinatesSchema.safeParse(coordinates).success) {
     throw new Error('final Reconcile context lacks valid project access coordinates');
   }
   return { version: 1, installationId, managementAccountId, orgInfraAccountId, homeRegion, ...coordinates };

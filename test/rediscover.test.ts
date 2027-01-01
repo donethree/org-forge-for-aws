@@ -13,14 +13,13 @@ function previous(): GeneratedConfig {
     rootId: 'r-x',
     homeRegion: 'us-west-2',
     ouIds: { infrastructure: 'ou-old-infra', applications: 'ou-old-apps' },
-    accountIds: { orgInfra: '222222222222', source: '333333333333' },
+    accountIds: { orgInfra: '222222222222' },
     identityCenter: { instanceArn: 'arn:old', identityStoreId: 'd-old' },
   };
 }
 
 const BOOTSTRAP_OUTPUTS = {
   OrgInfraAccountId: '222222222222',
-  SourceAccountId: '333333333333',
   InfrastructureOuId: 'ou-new-infra',
   ApplicationsOuId: 'ou-new-apps',
 };
@@ -95,6 +94,6 @@ test('falls back to previous bootstrap values when undeployed stacks omit them',
 test('throws when neither outputs nor previous have bootstrap values', () => {
   const input = baseInput();
   input.topologyOutputs = { OrgForgeFoundationStack: FOUNDATION_OUTPUTS };
-  input.previous = { ...previous(), ouIds: { infrastructure: '', applications: '' }, accountIds: { orgInfra: '', source: '' }, identityCenter: { instanceArn: '', identityStoreId: '' } };
+  input.previous = { ...previous(), ouIds: { infrastructure: '', applications: '' }, accountIds: { orgInfra: '' }, identityCenter: { instanceArn: '', identityStoreId: '' } };
   expect(() => rediscoverGenerated(input)).toThrow(/incomplete/i);
 });

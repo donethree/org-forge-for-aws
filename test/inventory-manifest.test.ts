@@ -26,14 +26,15 @@ function pending() {
 test('initial manifest registers original bootstrap identities without embedding the root template', () => {
   const m = initialManifest(inventoryFixture().installation, rootTemplate());
   expect(m.stacks).toEqual({});
-  expect(m.accounts['foundation/source'].email).toBe('aws+source@example.com');
+  expect(Object.keys(m.accounts)).toEqual(['foundation/org-infra']);
+  expect(m.accounts['foundation/org-infra'].email).toBe('aws+org-infra@example.com');
   expect(m.accounts['foundation/org-infra'].accountId).toBeUndefined();
 });
 
 test('pending registration preserves historical identities and refuses conflicting retry intent', () => {
   const { m, identity, template } = pending();
   const result = registerPending(m, { [identity.stackName]: template }, [identity]);
-  expect(result.accounts['foundation/source'].accountId).toBe('333333333333');
+  expect(result.accounts['foundation/org-infra'].accountId).toBe('222222222222');
   expect(result.stacks[identity.stackName].state).toBe('pending');
   expect(m.stacks[identity.stackName]).toBeUndefined();
   expect(() => registerPending(result, { [identity.stackName]: template }, [{ ...identity, email: 'other@example.com' }]))
@@ -140,14 +141,14 @@ test('initial native stack creation stamps authority and stack ownership tags be
     const creates: Record<string, unknown>[] = [];
     await ensureManagementStack({ synthDir: dir, run: async () => ({ stdout: '', exitCode: 0 }), cfn: {
       async describeStacks() { return { Stacks: reads++ === 0 ? [] : [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'CREATE_COMPLETE', EnableTerminationProtection: true, Outputs: [
-        { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' }, { OutputKey: 'SourceAccountId', OutputValue: '333333333333' },
+        { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' },
         { OutputKey: 'InfrastructureOuId', OutputValue: 'ou-example-infra' }, { OutputKey: 'ApplicationsOuId', OutputValue: 'ou-example-apps' },
       ] }] }; },
       async createChangeSet(input) { creates.push(input); }, async executeChangeSet() {}, async waitFor() {},
     } }, { config: validateOrganizationConfig(example), rootId: 'r-test1234', installation: inventoryFixture().installation });
     expect(creates[0].Tags).toEqual([{ Key: 'org-forge:installation', Value: 'org-forge:111111111111:o-example' }]);
-    expect(JSON.parse(creates[0].TemplateBody as string).Metadata.OrgForgeInventory.accounts['foundation/source'].email)
-      .toBe('aws+source@example.com');
+    expect(JSON.parse(creates[0].TemplateBody as string).Metadata.OrgForgeInventory.accounts['foundation/org-infra'].email)
+      .toBe('aws+org-infra@example.com');
   } finally { rmSync(dir, { recursive: true }); }
 });
 
@@ -165,7 +166,7 @@ test('bootstrap update keeps existing inventory and narrowed trust instead of re
     await ensureManagementStack({ synthDir: dir, run: async () => ({ stdout: '', exitCode: 0 }), cfn: {
       async getTemplate() { return { TemplateBody: JSON.stringify(deployed) }; },
       async describeStacks() { return { Stacks: [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'UPDATE_COMPLETE', EnableTerminationProtection: true, Outputs: [
-        { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' }, { OutputKey: 'SourceAccountId', OutputValue: '333333333333' },
+        { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' },
         { OutputKey: 'InfrastructureOuId', OutputValue: 'ou-example-infra' }, { OutputKey: 'ApplicationsOuId', OutputValue: 'ou-example-apps' },
       ] }] }; },
       async createChangeSet(input) { changes.push(input); }, async executeChangeSet() {}, async waitFor() {},
@@ -184,7 +185,7 @@ test('late handoff updates the live template rather than overwriting inventory f
   await ensureDeploymentTrust({
     async getTemplate() { return { TemplateBody: JSON.stringify(deployed) }; },
     async describeStacks() { return { Stacks: [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'UPDATE_COMPLETE', EnableTerminationProtection: true, Outputs: [
-      { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' }, { OutputKey: 'SourceAccountId', OutputValue: '333333333333' },
+      { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' },
       { OutputKey: 'InfrastructureOuId', OutputValue: 'ou-infra' }, { OutputKey: 'ApplicationsOuId', OutputValue: 'ou-apps' },
     ] }] }; },
     async createChangeSet(input) { changes.push(input); }, async executeChangeSet() {}, async waitFor() {},

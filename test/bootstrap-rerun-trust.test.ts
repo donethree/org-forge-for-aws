@@ -13,7 +13,7 @@ import { validateOrganizationConfig } from '../lib/config/schema.js';
 const config = validateOrganizationConfig(example);
 const BUILD = 'arn:aws:iam::222222222222:role/OrgForgeDeployBuildRole';
 const outputs = [
-  { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' }, { OutputKey: 'SourceAccountId', OutputValue: '333333333333' },
+  { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' },
   { OutputKey: 'InfrastructureOuId', OutputValue: 'ou-infra' }, { OutputKey: 'ApplicationsOuId', OutputValue: 'ou-apps' },
 ];
 function role(template: CfnTemplate) {
@@ -23,7 +23,6 @@ function fixture() {
   const fresh = rootTemplate();
   const manifest = initialManifest(inventoryFixture().installation, fresh);
   manifest.accounts['foundation/org-infra'].accountId = '222222222222';
-  manifest.accounts['foundation/source'].accountId = '333333333333';
   return { fresh, deployed: manifestTemplate(fresh, manifest) };
 }
 

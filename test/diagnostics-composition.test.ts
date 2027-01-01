@@ -21,9 +21,9 @@ test('construction puts every management-provisioned set assignment in managemen
   const access = composeDelegatedAccess(app, f)!;
   const nodes = access.resources.node.findAll();
   expect(nodes.filter((n) => n instanceof CfnGroup).map((n) => (n as CfnGroup).displayName).sort())
-    .toEqual(['Developers', 'OrgAdmins', 'OrgForgeDiagnostics', 'ReleaseApprovers']);
+    .toEqual(['OrgAdmins', 'OrgForgeDiagnostics', 'ReleaseApprovers']);
   const sets = nodes.filter((n) => n instanceof CfnPermissionSet) as CfnPermissionSet[];
-  expect(sets.map((n) => n.name).sort()).toEqual(['CodeCommitDeveloper', 'EnvironmentReadOnly', 'PlatformOperator', 'ReleaseApprover', 'SandboxDeveloper']);
+  expect(sets.map((n) => n.name).sort()).toEqual(['PlatformOperator', 'ReleaseApprover']);
   const assignments = access.assignments.node.findAll().filter((n) => n instanceof CfnAssignment) as CfnAssignment[];
   const adminArn = f.generated.identityCenter.permissionSetArns!.OrganizationAdmin;
   expect(assignments.some((a) => [diagnosticsArn, adminArn].includes(a.permissionSetArn as string))).toBe(false);
@@ -35,9 +35,9 @@ test('construction puts every management-provisioned set assignment in managemen
   const shared = management.node.findAll().filter((n) => n instanceof CfnAssignment) as CfnAssignment[];
   for (const arn of [adminArn, diagnosticsArn]) {
     expect(shared.filter((a) => a.permissionSetArn === arn).map((a) => a.targetId).sort())
-      .toEqual(['111111111111', '222222222222', '333333333333', '666666666666']);
+      .toEqual(['111111111111', '222222222222', '666666666666']);
   }
-  expect(shared).toHaveLength(8);
+  expect(shared).toHaveLength(6);
 });
 
 test('disable retains installed group and removes diagnostic assignments; never-enabled config adds nothing', () => {
@@ -60,12 +60,12 @@ test('management assignment props resolve the diagnostics group only when enable
   delete f.generated.identityCenter.permissionSetArns!.OrgForgeDiagnostics;
   expect(() => managementAssignmentProps({ ...f, groupOutputs })).toThrow(/OrgForgeDiagnostics/);
   f.config.identity.permissions.diagnostics.enabled = false;
-  expect(managementAssignmentProps({ ...f, groupOutputs: { [groupOutputKey('OrgAdmins')]: 'admin-id' } })!.assignments).toHaveLength(4);
+  expect(managementAssignmentProps({ ...f, groupOutputs: { [groupOutputKey('OrgAdmins')]: 'admin-id' } })!.assignments).toHaveLength(3);
   f.config.identity.enabled = false;
   expect(managementAssignmentProps({ ...f, groupOutputs: {} })).toBeUndefined();
 });
 
-test('enabling diagnostics preserves every legacy construct logical ID and exposed resource property without synthesizing', () => {
+test('enabling diagnostics preserves every existing construct logical ID and exposed resource property without synthesizing', () => {
   const inspect = (enabled: boolean) => {
     const f = fixture(enabled, enabled);
     const app = new App({ autoSynth: false });
@@ -86,5 +86,5 @@ test('enabling diagnostics preserves every legacy construct logical ID and expos
   };
   const before = inspect(false); const enabled = inspect(true);
   for (const [id, props] of Object.entries(before)) expect(enabled[id], id).toEqual(props);
-  expect(Object.keys(enabled).length - Object.keys(before).length).toBe(5); // one group + four management-executed assignments
+  expect(Object.keys(enabled).length - Object.keys(before).length).toBe(4); // one group + three management-executed assignments
 });

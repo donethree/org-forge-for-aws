@@ -3,7 +3,7 @@ import { parseHelperConfig } from '../bin/support/organization-model.js';
 import example from '../config/organization.config.example.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 
-const project = { key: 'payments', templateVersion: '1.0', repository: false, environments: {}, scps: [] };
+const project = { key: 'payments', templateVersion: '1.0', environments: {}, scps: [] };
 const security = { scpGuardrails: true, requireReviewForSCPChanges: true, costProfile: 'minimal', scps: [] };
 const config = { ...example, security, projects: [project] };
 const region = { id: 'region.restrict-requested-regions', allowedRegions: ['us-west-2'] };

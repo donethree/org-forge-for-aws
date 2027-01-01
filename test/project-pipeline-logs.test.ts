@@ -5,19 +5,19 @@ import { discoverProjectPipelineLogs, resolveProjectPipeline, createProjectPipel
 import type { OwnedStackSnapshot } from '../lib/inventory/types.js';
 import { discoverHelperPipeline } from '../bin/support/pipeline-discovery.js';
 
-function fixture() {
+function fixture(accountId = '666666666666') {
   const f = nativeContext(true);
   const input = structuredClone(f.config);
   input.identity.permissions.diagnostics.enabled = true;
-  (input.projects[0] as any).pipelineDiagnostics = { pipelines: [{ name: 'PaymentsDelivery', stackName: 'PaymentsPipeline' }] };
+  input.projects[0].pipelineDiagnostics = { pipelines: [{ name: 'PaymentsDelivery', stackName: 'PaymentsPipeline', account: { environment: 'beta' } }] };
   const config = validateOrganizationConfig(input);
   const location = () => resolveProjectPipeline(config, f.context.inventory, 'payments', 'PaymentsDelivery');
-  const stack: OwnedStackSnapshot = { stackName: 'PaymentsPipeline', stackId: 'arn:aws:cloudformation:us-west-2:333333333333:stack/PaymentsPipeline/id',
+  const stack: OwnedStackSnapshot = { stackName: 'PaymentsPipeline', stackId: `arn:aws:cloudformation:us-west-2:${accountId}:stack/PaymentsPipeline/id`,
     status: 'UPDATE_COMPLETE', tags: {}, outputs: {}, physicalIds: { Pipeline: 'PaymentsDelivery', Build: 'PaymentsBuild' },
     template: { Resources: { Pipeline: { Type: 'AWS::CodePipeline::Pipeline' }, Build: { Type: 'AWS::CodeBuild::Project' } } } };
   const pipeline: any = { name: 'PaymentsDelivery', stages: [{ name: 'Build', actions: [{ name: 'Build',
     actionTypeId: { category: 'Build', owner: 'AWS', provider: 'CodeBuild', version: '1' }, configuration: { ProjectName: 'PaymentsBuild' } }] }] };
-  const projects: any[] = [{ name: 'PaymentsBuild', arn: 'arn:aws:codebuild:us-west-2:333333333333:project/PaymentsBuild',
+  const projects: any[] = [{ name: 'PaymentsBuild', arn: `arn:aws:codebuild:us-west-2:${accountId}:project/PaymentsBuild`,
     logsConfig: { cloudWatchLogs: { status: 'ENABLED' } } }];
   const stacks = new Map([[stack.stackName, stack]]);
   const reader = { async readStack(name: string) { return stacks.get(name) ?? null; }, async getPipeline() { return pipeline; }, async getProjects() { return projects; } };
@@ -25,10 +25,10 @@ function fixture() {
 }
 
 function organizationFixture() {
-  const f = fixture();
+  const f = fixture('222222222222');
   const { projectKey: _projectKey, ...location } = f.location();
   f.stack.tags['org-forge:installation'] = location.installationId;
-  return { ...f, location: () => location };
+  return { ...f, location: () => ({ ...location, accountId: '222222222222', profile: 'org-infra-debug' }) };
 }
 
 test.each(['absent', 'empty'])('organization helper accepts native default build logging with %s API logs configuration', async (shape) => {
@@ -36,7 +36,7 @@ test.each(['absent', 'empty'])('organization helper accepts native default build
   if (shape === 'absent') delete f.projects[0].logsConfig;
   else f.projects[0].logsConfig = {};
   expect(await discoverHelperPipeline(f.location(), f.reader)).toEqual({
-    accountId: '333333333333', region: 'us-west-2',
+    accountId: '222222222222', region: 'us-west-2',
     projects: ['PaymentsBuild'], logGroupNames: ['/aws/codebuild/PaymentsBuild'],
   });
 });
@@ -50,7 +50,7 @@ test.each(['disabled', 'unknown', 's3-only', 'empty-cloudwatch', 'template-disab
   if (failure === 'template-disabled') f.stack.template.Resources.Build.Properties = { LogsConfig: { CloudWatchLogs: { Status: 'DISABLED' } } };
   if (failure === 'template-custom') f.stack.template.Resources.Build.Properties = { LogsConfig: { CloudWatchLogs: { Status: 'ENABLED', GroupName: '/custom/build' } } };
   if (failure === 'template-unresolved') f.stack.template.Resources.Build.Properties = { LogsConfig: { 'Fn::If': ['UseCustomLogs', { Ref: 'CustomLogs' }, { Ref: 'AWS::NoValue' }] } };
-  if (failure === 'wrong-arn') f.projects[0].arn = f.projects[0].arn.replace('333333333333', '999999999999');
+  if (failure === 'wrong-arn') f.projects[0].arn = f.projects[0].arn.replace('222222222222', '999999999999');
   if (failure === 'missing-owner') delete f.stack.tags['org-forge:installation'];
   await expect(discoverHelperPipeline(f.location(), f.reader)).rejects.toThrow(/unproven|ownership/i);
 });
@@ -62,27 +62,27 @@ test.each(['absent', 'empty'])('project helpers reject %s logging rather than us
   await expect(discoverHelperPipeline(f.location(), f.reader)).rejects.toThrow(/unproven/i);
 });
 
-test('registration resolves actual source coordinates without generated identifiers', () => {
+test('registration resolves the verified environment coordinates without generated identifiers', () => {
   const f = fixture();
-  expect(f.location()).toMatchObject({ projectKey: 'payments', accountId: '333333333333', region: 'us-west-2', profile: 'source-debug', name: 'PaymentsDelivery' });
+  expect(f.location()).toMatchObject({ projectKey: 'payments', accountId: '666666666666', region: 'us-west-2', profile: 'payments-beta-debug', name: 'PaymentsDelivery' });
   expect(() => resolveProjectPipeline(f.config, f.context.inventory, 'payments', 'Unknown')).toThrow(/register/i);
 });
 
 test('registration rejects duplicate names, foreign environments and disabled diagnostics', () => {
   const f = fixture(); const input: any = f.input;
-  input.projects[0].pipelineDiagnostics.pipelines.push({ name: 'PaymentsDelivery', stackName: 'Other' });
+  input.projects[0].pipelineDiagnostics.pipelines.push({ name: 'PaymentsDelivery', stackName: 'Other', account: { environment: 'beta' } });
   expect(() => validateOrganizationConfig(input)).toThrow(/duplicate/i);
   input.projects[0].pipelineDiagnostics.pipelines.pop();
   input.projects[0].pipelineDiagnostics.pipelines[0].account = { environment: 'foreign' };
   expect(() => validateOrganizationConfig(input)).toThrow(/environment/i);
-  delete input.projects[0].pipelineDiagnostics.pipelines[0].account;
+  input.projects[0].pipelineDiagnostics.pipelines[0].account = { environment: 'beta' };
   input.identity.permissions.diagnostics.enabled = false;
   expect(() => validateOrganizationConfig(input)).toThrow(/diagnostics/i);
 });
 
 test('pipeline proof yields only actual owned CodeBuild log groups', async () => {
   const f = fixture();
-  expect(await discoverProjectPipelineLogs(f.location(), f.reader)).toMatchObject({ accountId: '333333333333', region: 'us-west-2',
+  expect(await discoverProjectPipelineLogs(f.location(), f.reader)).toMatchObject({ accountId: '666666666666', region: 'us-west-2',
     logGroupNames: ['/aws/codebuild/PaymentsBuild'], projects: ['PaymentsBuild'] });
   f.stack.physicalIds.Pipeline = 'Other';
   await expect(discoverProjectPipelineLogs(f.location(), f.reader)).rejects.toThrow(/pipeline/i);
@@ -91,7 +91,7 @@ test('pipeline proof yields only actual owned CodeBuild log groups', async () =>
 test('pipeline proof follows real nested ownership, not unrelated projects', async () => {
   const f = fixture(); delete f.stack.physicalIds.Build; delete f.stack.template.Resources.Build;
   f.stack.template.Resources.Child = { Type: 'AWS::CloudFormation::Stack' };
-  const child = structuredClone(f.stack); child.stackName = 'Nested'; child.stackId = 'arn:aws:cloudformation:us-west-2:333333333333:stack/Nested/id';
+  const child = structuredClone(f.stack); child.stackName = 'Nested'; child.stackId = 'arn:aws:cloudformation:us-west-2:666666666666:stack/Nested/id';
   child.template = { Resources: { Build: { Type: 'AWS::CodeBuild::Project' } } }; child.physicalIds = { Build: 'PaymentsBuild' };
   f.stack.physicalIds.Child = child.stackId; f.stacks.set(child.stackId, child);
   expect((await discoverProjectPipelineLogs(f.location(), f.reader)).projects).toEqual(['PaymentsBuild']);
@@ -100,10 +100,10 @@ test('pipeline proof follows real nested ownership, not unrelated projects', asy
 });
 
 test('normal cross-account deployments are supported but remote builds and unproven custom logs fail', async () => {
-  const f = fixture(); f.pipeline.stages[0].actions.push({ name: 'Deploy', roleArn: 'arn:aws:iam::666666666666:role/Deploy',
+  const f = fixture(); f.pipeline.stages[0].actions.push({ name: 'Deploy', roleArn: 'arn:aws:iam::999999999999:role/Deploy',
     actionTypeId: { category: 'Deploy', owner: 'AWS', provider: 'CloudFormation', version: '1' } });
   expect((await discoverProjectPipelineLogs(f.location(), f.reader)).projects).toEqual(['PaymentsBuild']);
-  f.pipeline.stages[0].actions[0].roleArn = 'arn:aws:iam::666666666666:role/Build';
+  f.pipeline.stages[0].actions[0].roleArn = 'arn:aws:iam::999999999999:role/Build';
   await expect(discoverProjectPipelineLogs(f.location(), f.reader)).rejects.toThrow(/remote|account/i);
   delete f.pipeline.stages[0].actions[0].roleArn;
   f.projects[0].logsConfig.cloudWatchLogs.groupName = '/aws/lambda/runtime';

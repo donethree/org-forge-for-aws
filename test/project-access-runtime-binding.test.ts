@@ -9,7 +9,6 @@ const expected = {
   managementAccountId: '111111111111',
   orgInfraAccountId: '222222222222',
   homeRegion: 'us-west-2',
-  sourceAccountId: '333333333333',
   instanceArn: 'arn:aws:sso:::instance/ssoins-1234567890123456',
   identityStoreId: 'd-1234567890',
 };
@@ -58,6 +57,7 @@ test('an exact retry reuses the stored record without writing, regardless of JSO
 });
 
 test.each([
+  { ...saved, value: JSON.stringify({ ...expected, sourceAccountId: '333333333333' }) },
   { ...saved, value: JSON.stringify({ ...expected, identityStoreId: 'd-9999999999' }) },
   { ...saved, value: JSON.stringify({ ...expected, projects: [] }) },
   { ...saved, value: '{' },

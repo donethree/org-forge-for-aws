@@ -8,7 +8,7 @@ export interface MemberBaselineStackProps extends cdk.StackProps {
   initializationMode: 'foundation';
 }
 
-/** Platform-only member access; external project delivery gets separate scoped foundations. */
+/** Platform-only member access; workload deployment is managed independently. */
 export class MemberBaselineStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: MemberBaselineStackProps) {
     super(scope, id, { ...props, synthesizer: props.synthesizer ?? nativeSynthesizer() });

@@ -17,7 +17,7 @@ test('the operator catalog documents every selectable control and its important 
   expect(doc).toMatch(/deny-unencrypted-s3-uploads.*explicit.*header/i);
   expect(doc).toMatch(/endpoint.*not a data residency/i);
   expect(doc).toMatch(/inherit.*intersect/i);
-  expect(doc).toMatch(/shared source.*repository|repository.*shared source/i);
+  expect(doc).toMatch(/project selection applies to its \*\*whole native project OU\*\*[^.]*retained accounts/i);
 });
 
 test('operators migrate explicitly; the starter adds no optional denies or extra approval', () => {

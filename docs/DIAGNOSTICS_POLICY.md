@@ -115,7 +115,7 @@ or log group is renamed or created to grant access.
 
 Optional project `pipelineDiagnostics` registrations identify already-installed
 pipeline names and their actual owning CloudFormation stack. Account selectors
-refer only to source or an enabled environment of the same project; IDs come from
+name an enabled environment of the same project explicitly; IDs come from
 active native inventory. Before changing diagnostics ownership, the organization
 pipeline verifies the actual pipeline resource, same-account/region CodeBuild
 actions and build-project physical resources in that stack/nested lineage. Actual

@@ -28,7 +28,7 @@ test.each([
   ['unknown group', (c: any) => { c.identity.groups.push('Unmapped'); }],
   ['missing group', (c: any) => { c.identity.groups = ['OrgAdmins']; }],
   ['unknown permission set', (c: any) => { c.identity.permissionSets.Other = { sessionHours: 1, policies: [] }; }],
-  ['missing permission set', (c: any) => { delete c.identity.permissionSets.SandboxDeveloper; }],
+  ['missing permission set', (c: any) => { delete c.identity.permissionSets.PlatformOperator; }],
   ['fractional session', (c: any) => { c.identity.permissionSets.OrganizationAdmin.sessionHours = 1.5; }],
   ['oversized session', (c: any) => { c.identity.permissionSets.OrganizationAdmin.sessionHours = 13; }],
   ['external IdP', (c: any) => { c.identity.externalIdp = {}; }],

@@ -18,7 +18,7 @@ const ssoStartUrl = 'https://example.awsapps.com/start';
 const ssoRegion = 'us-west-2';
 const portalFlags = ['--sso-start-url', ssoStartUrl, '--sso-region', ssoRegion];
 const sourceFlags = ['--source-account', '333333333333'];
-const envFlags = ['--env-account', 'beta=555555555555@us-east-1', '--env-account', 'prod-2=666666666666'];
+const envFlags = ['--env-account', 'beta=555555555555@us-east-1', '--env-account', 'prod-special=444444444444@us-west-2'];
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
@@ -41,12 +41,12 @@ function fixture(config = '') {
     portal: async (_candidate: string, _region: string) => ({
       async accounts(next?: string) {
         events.push(`accounts:${next ?? 'start'}`);
-        return next ? { items: ['333333333333', '555555555555', '777777777777'] } : { items: [], next: 'page2' };
+        return next ? { items: ['555555555555', '777777777777'] } : { items: [], next: 'page2' };
       },
       async roles(accountId: string, next?: string) {
         events.push(`roles:${accountId}:${next ?? 'start'}`);
-        return accountId === '333333333333' ? next ? { items: ['orgforge-pay-merge', 'orgforge-other-git'] } : { items: ['orgforge-pay-git'], next: 'more' }
-          : { items: ['OrgForgeNonProdAdmin', 'OrgForgeNonProdDebug', 'OrgForgeProdDebug', 'OrganizationAdmin'] };
+        return next ? { items: ['OrgForgeNonProdAdmin', 'OrgForgeNonProdDebug', 'OrgForgeProdDebug', 'OrganizationAdmin'] }
+          : { items: [], next: 'more' };
       },
       async caller({ name, accountId, role }: { name: string; accountId: string; role: string; region: string }) {
         events.push(`caller:${name}`);
@@ -55,21 +55,20 @@ function fixture(config = '') {
     }),
   };
   return { project, events, output, configFile, dir, original, session,
-    run: (flag: string) => runProfiles(['setup', flag, 'payments', '--alias', 'pay', ...portalFlags,
-      ...(flag === '--project' ? sourceFlags : []), ...envFlags, '--yes'], { project }),
+    run: (flag: string) => runProfiles(['setup', flag, 'payments', '--alias', 'pay', ...portalFlags, ...envFlags, '--yes'], { project }),
   };
 }
 
-test.each([['--project', ['of-pay-git', 'of-pay-merge', 'of-pay-beta-admin']], ['--project-debug', ['of-pay-beta-debug']]])(
+test.each([['--project', ['of-pay-beta-admin']], ['--project-debug', ['of-pay-beta-debug']]])(
   '%s runs without organization config and installs only exact assigned profile names', async (flag, expected) => {
     const f = fixture();
     await f.run(flag);
     const doc = parseAwsConfig(readFileSync(f.configFile, 'utf8'));
     expect(doc.blocks.flatMap((b) => b.header?.startsWith('profile ') ? [b.header.slice(8)] : [])).toEqual(expected);
     expect(doc.section(`profile ${expected.at(-1)}`)).toMatchObject({ sso_account_id: '555555555555', region: 'us-east-1', sso_session: f.session });
-    expect(f.events.some((a) => a.includes('777777777777') || a.includes('666666666666'))).toBe(false);
+    expect(f.events.some((a) => a.includes('777777777777') || a.includes('444444444444'))).toBe(false);
     expect(f.events).toContain('accounts:page2');
-    expect(f.events.includes('roles:333333333333:more')).toBe(flag === '--project');
+    expect(f.events).toContain('roles:555555555555:more');
     expect(f.output.join('\n')).not.toMatch(/other-git|OrganizationAdmin|777777777777/);
   });
 
@@ -88,15 +87,15 @@ test.each(['--project', '--project-debug'])(
 );
 
 test.each([['--project', 'admin', 'OrgForgeProdAdmin'], ['--project-debug', 'debug', 'OrgForgeProdDebug']])(
-  '%s installs only the matching production role from explicit prod-2 assignments', async (flag, suffix, role) => {
+  '%s installs only the matching production role from explicit prod-special assignments', async (flag, suffix, role) => {
     const f = fixture(); const portal = await f.project.portal('', '');
-    f.project.portal = async () => ({ ...portal, accounts: async () => ({ items: ['666666666666'] }),
+    f.project.portal = async () => ({ ...portal, accounts: async () => ({ items: ['444444444444'] }),
       roles: async () => ({ items: ['OrgForgeProdAdmin', 'OrgForgeProdDebug', 'OrgForgeNonProdAdmin', 'OrgForgeNonProdDebug'] }) });
     await f.run(flag);
     const doc = parseAwsConfig(readFileSync(f.configFile, 'utf8'));
     const profiles = doc.blocks.filter((block) => block.header?.startsWith('profile '));
-    expect(profiles.map((block) => block.header)).toEqual([`profile of-pay-prod-2-${suffix}`]);
-    expect(profiles[0].values).toMatchObject({ sso_account_id: '666666666666', sso_role_name: role, sso_session: f.session });
+    expect(profiles.map((block) => block.header)).toEqual([`profile of-pay-prod-special-${suffix}`]);
+    expect(profiles[0].values).toMatchObject({ sso_account_id: '444444444444', sso_role_name: role, sso_session: f.session, region: 'us-west-2' });
   },
 );
 
@@ -121,7 +120,7 @@ test.each(['accountList', 'roleList'])('an omitted %s on a later SDK page leaves
   portalSdk.getRoleCredentials.mockReset().mockResolvedValue({});
   portalSdk.listAccounts.mockReset().mockImplementation(async ({ nextToken }) => {
     if (field === 'accountList' && nextToken) return {};
-    return { accountList: [{ accountId: '333333333333' }], ...(field === 'accountList' ? { nextToken: 'more-accounts' } : {}) };
+    return { accountList: [{ accountId: '555555555555' }], ...(field === 'accountList' ? { nextToken: 'more-accounts' } : {}) };
   });
   portalSdk.listAccountRoles.mockReset().mockImplementation(async ({ nextToken }) => nextToken ? {} : { roleList: [], nextToken: 'more-roles' });
   f.project.portal = projectProfileRuntime(f.project.files).portal;
@@ -132,8 +131,9 @@ test.each(['accountList', 'roleList'])('an omitted %s on a later SDK page leaves
   expect(readFileSync(f.configFile, 'utf8')).toBe('# existing config\n');
 });
 
-test.each(['[profile of-pay-git]\nregion = us-west-2\n', '[profile unrelated]\nsso_session = SESSION_FOR_THIS_CONFIG\n',
-  '[profile unrelated]\nsource_profile = of-pay-git\n',
+test.each(['[profile of-pay-beta-admin]\nregion = us-west-2\n', '[profile unrelated]\nsso_session = SESSION_FOR_THIS_CONFIG\n',
+  '[profile unrelated]\nsource_profile = of-pay-beta-admin\n',
+  '[profile of-pay-git]\nsso_session = SESSION_FOR_THIS_CONFIG\nsso_account_id = 333333333333\nsso_role_name = orgforge-pay-git\nregion = us-west-2\noutput = json\n',
   '[sso-session SESSION_FOR_THIS_CONFIG]\nsso_start_url = https://other.awsapps.com/start\n'])(
   'profile/session collision before login: %s', async (config) => {
     const f = fixture(config);
@@ -144,40 +144,40 @@ test.each(['[profile of-pay-git]\nregion = us-west-2\n', '[profile unrelated]\ns
 test('different AWS config files use different reserved SSO cache identities', async () => {
   const first = fixture(); const second = fixture();
   await first.run('--project'); await second.run('--project');
-  const session = (file: string) => parseAwsConfig(readFileSync(file, 'utf8')).section('profile of-pay-git')?.sso_session;
+  const session = (file: string) => parseAwsConfig(readFileSync(file, 'utf8')).section('profile of-pay-beta-admin')?.sso_session;
   expect(session(first.configFile)).not.toBe(session(second.configFile));
 });
 
-test.each(['/', '/#/'])('a source-only user selects a local SSO portal (%s) and gets only their exact project profile', async (suffix) => {
+test.each(['/', '/#/'])('a user selects a local SSO portal (%s) and gets only their exact environment profile', async (suffix) => {
   const f = fixture(`[sso-session my-sso]\nsso_start_url = ${ssoStartUrl}${suffix}\nsso_region = ${ssoRegion}\n`);
   const portal = await f.project.portal('', '');
-  f.project.portal = async () => ({ ...portal, roles: async () => ({ items: ['orgforge-payments-git', 'orgforge-payments2-git'] }) });
-  await runProfiles(['setup', '--project', 'payments', ...sourceFlags, '--sso-session', 'my-sso', '--yes'], { project: f.project });
+  f.project.portal = async () => ({ ...portal, roles: async () => ({ items: ['OrgForgeNonProdAdmin', 'OrgForgeProdAdmin'] }) });
+  await runProfiles(['setup', '--project', 'payments', ...envFlags, '--sso-session', 'my-sso', '--yes'], { project: f.project });
   const contents = readFileSync(f.configFile, 'utf8');
   expect(contents.startsWith(f.original)).toBe(true);
   const doc = parseAwsConfig(contents);
-  expect(doc.blocks.filter((block) => block.header?.startsWith('profile ')).map(({ header }) => header)).toEqual(['profile of-payments-git']);
-  expect(doc.section('profile of-payments-git')).toMatchObject({ sso_session: f.session, sso_account_id: '333333333333',
-    sso_role_name: 'orgforge-payments-git', region: 'us-west-2' });
+  expect(doc.blocks.filter((block) => block.header?.startsWith('profile ')).map(({ header }) => header)).toEqual(['profile of-payments-beta-admin']);
+  expect(doc.section('profile of-payments-beta-admin')).toMatchObject({ sso_session: f.session, sso_account_id: '555555555555',
+    sso_role_name: 'OrgForgeNonProdAdmin', region: 'us-east-1' });
 });
 
 test.each([
-  ['no account', ['--project', 'payments', ...portalFlags], /source-account|env-account/],
-  ['bad ID', ['--project', 'payments', '--source-account', '123', ...portalFlags], /account.*12 digits/i],
-  ['duplicate source option', ['--project', 'payments', ...sourceFlags, ...sourceFlags, ...portalFlags], /duplicate argument/],
-  ['duplicate account', ['--project', 'payments', ...sourceFlags, '--env-account', 'beta=333333333333', ...portalFlags], /duplicate account/i],
+  ['removed source account', ['--project', 'payments', ...sourceFlags, ...envFlags, ...portalFlags], /unsupported argument --source-account/],
+  ['no account', ['--project', 'payments', ...portalFlags], /env-account/],
+  ['bad ID', ['--project', 'payments', '--env-account', 'beta=123', ...portalFlags], /account.*12-digit/i],
+  ['duplicate account', ['--project', 'payments', '--env-account', 'beta=555555555555', '--env-account', 'prod=555555555555', ...portalFlags], /duplicate account/i],
   ['duplicate environment', ['--project', 'payments', '--env-account', 'beta=555555555555', '--env-account', 'beta=666666666666', ...portalFlags], /duplicate environment/i],
   ['bad environment Region', ['--project', 'payments', '--env-account', 'beta=555555555555@bad', ...portalFlags], /region/i],
-  ['source in debug mode', ['--project-debug', 'payments', ...sourceFlags, ...portalFlags], /source-account.*project-debug/i],
+  ['source in debug mode', ['--project-debug', 'payments', ...sourceFlags, ...portalFlags], /unsupported argument --source-account/],
   ['debug without environments', ['--project-debug', 'payments', ...portalFlags], /env-account/],
   ['binding removed', ['--project', 'payments', '--binding', './old.json'], /unsupported argument --binding/],
-  ['mixed portals', ['--project', 'payments', ...sourceFlags, ...portalFlags, '--sso-session', 'my-sso'], /choose.*sso-session/i],
-  ['incomplete portal', ['--project', 'payments', ...sourceFlags, '--sso-region', ssoRegion], /sso-start-url/],
-  ['unknown named session', ['--project', 'payments', ...sourceFlags, '--sso-session', 'missing'], /sso-session.*missing/i],
-  ['incomplete named session', ['--project', 'payments', ...sourceFlags, '--sso-session', 'no-region'], /sso.*region/i],
-  ['bad portal URL', ['--project', 'payments', ...sourceFlags, '--sso-start-url', 'https://example.com', '--sso-region', ssoRegion], /start URL/i],
-  ['portal URL not at the root', ['--project', 'payments', ...sourceFlags, '--sso-start-url', `${ssoStartUrl}/#/other`, '--sso-region', ssoRegion], /start URL/i],
-  ['project flags used for imports', ['--import', 'old', ...sourceFlags], /only valid with project setup/],
+  ['mixed portals', ['--project', 'payments', ...envFlags, ...portalFlags, '--sso-session', 'my-sso'], /choose.*sso-session/i],
+  ['incomplete portal', ['--project', 'payments', ...envFlags, '--sso-region', ssoRegion], /sso-start-url/],
+  ['unknown named session', ['--project', 'payments', ...envFlags, '--sso-session', 'missing'], /sso-session.*missing/i],
+  ['incomplete named session', ['--project', 'payments', ...envFlags, '--sso-session', 'no-region'], /sso.*region/i],
+  ['bad portal URL', ['--project', 'payments', ...envFlags, '--sso-start-url', 'https://example.com', '--sso-region', ssoRegion], /start URL/i],
+  ['portal URL not at the root', ['--project', 'payments', ...envFlags, '--sso-start-url', `${ssoStartUrl}/#/other`, '--sso-region', ssoRegion], /start URL/i],
+  ['project flags used for imports', ['--import', 'old', ...envFlags], /only valid with project setup/],
   ['project flags used for org', ['--org', '--sso-session', 'my-sso'], /only valid with project setup/],
 ] as const)('%s rejects before sign-in and preserves the existing config', async (_description, args, error) => {
   const f = fixture(`[sso-session no-region]\nsso_start_url = ${ssoStartUrl}\n`);
@@ -187,7 +187,7 @@ test.each([
   expect(readdirSync(f.dir).sort()).toEqual(['config']);
 });
 
-test.each([['--project', 'of-pay-prod-2-admin'], ['--project-debug', 'of-pay-prod-2-debug']])(
+test.each([['--project', 'of-pay-prod-special-admin'], ['--project-debug', 'of-pay-prod-special-debug']])(
   'actual %s CLI runs offline from an empty config without AWS CLI or organization files', (flag, candidate) => {
     const f = fixture();
     const output = execFileSync(process.execPath, ['--import', resolve('node_modules/tsx/dist/loader.mjs'), resolve('bin/profiles.ts'),

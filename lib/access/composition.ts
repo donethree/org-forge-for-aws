@@ -4,20 +4,18 @@ import { OrgForgeAccessAssignmentsStack } from './assignment-stack.js';
 import { DELEGATED_ACCESS_STACK, MEMBER_ASSIGNMENTS_STACK } from './permission-set-outputs.js';
 import { MANAGEMENT_PERMISSION_SET, resolveAccessAssignments } from './resolve-access.js';
 import * as iam from 'aws-cdk-lib/aws-iam';
-import { developerRepositoryStatements, permissionSetInlinePolicy } from '../project-delivery/repository-permissions.js';
 import { diagnosticsRetained, DIAGNOSTICS_GROUP } from './diagnostics-model.js';
 import { requireDiagnosticsArn } from './diagnostics-ownership.js';
 
 type AccessInputs = Parameters<typeof resolveAccessAssignments>[0];
 
-export function legacyDeveloperInlinePolicy({ config, generated, eligibleProjectKeys }: AccessInputs) {
-  const repositories = config.projects.flatMap((p) => p.repository === false || eligibleProjectKeys?.has(p.key) ? [] : [
-    { arn: `arn:aws:codecommit:${config.homeRegion}:${generated.accountIds.source}:${p.repository}`, branch: p.delivery.branch },
-  ]);
-  return permissionSetInlinePolicy(developerRepositoryStatements({ repositories }));
+function permissionSetInlinePolicy(statements: iam.PolicyStatement[]): Record<string, any> {
+  const policy = new iam.PolicyDocument({ statements }).toJSON();
+  if (JSON.stringify(policy).length > 10240) throw new Error('generated Identity Center inline policy exceeds the 10240 non-whitespace character quota');
+  return policy;
 }
 
-export function composeDelegatedAccess(scope: Construct, input: AccessInputs & { eligibleProjectKeys: ReadonlySet<string> }) {
+export function composeDelegatedAccess(scope: Construct, input: AccessInputs) {
   const { config, generated } = input;
   if (!config.identity.enabled) return undefined;
   const ownedArn = generated.identityCenter.permissionSetArns?.[MANAGEMENT_PERMISSION_SET];
@@ -34,7 +32,7 @@ export function composeDelegatedAccess(scope: Construct, input: AccessInputs & {
     instanceArn: generated.identityCenter.instanceArn, identityStoreId: generated.identityCenter.identityStoreId,
     groups: [...config.identity.groups, ...(diagnosticsRetained(config, generated) ? [DIAGNOSTICS_GROUP] : [])],
     permissionSets: Object.fromEntries(Object.entries(config.identity.permissionSets).filter(([name]) => name !== MANAGEMENT_PERMISSION_SET).map(([name, set]) => [name, { ...set,
-      ...(name === 'CodeCommitDeveloper' ? { inlinePolicy: legacyDeveloperInlinePolicy(input) } : name === 'ReleaseApprover' ? { inlinePolicy: approval } : {}) }])),
+      ...(name === 'ReleaseApprover' ? { inlinePolicy: approval } : {}) }])),
   });
   const assignments = new OrgForgeAccessAssignmentsStack(scope, MEMBER_ASSIGNMENTS_STACK, {
     instanceArn: generated.identityCenter.instanceArn, groupIds: resources.groupIds,

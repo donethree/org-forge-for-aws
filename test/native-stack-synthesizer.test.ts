@@ -6,12 +6,8 @@ import { CentralDomainStack } from '../lib/dns/central-domain-stack.js';
 import { OrganizationSourceStack } from '../lib/infrastructure/organization-source-stack.js';
 import { OrganizationPipelineStack, organizationArtifactBucketName } from '../lib/infrastructure/organization-pipeline-stack.js';
 import { MemberBaselineStack } from '../lib/members/member-baseline-stack.js';
-import { ProjectFoundationStack } from '../lib/project-delivery/foundation-stack.js';
-import { ProjectAuthorBridgeStack } from '../lib/project-delivery/author-bridge-stack.js';
-import { AppReposStack } from '../lib/source/app-repos-stack.js';
 import { composeMemberStacks } from '../lib/pipeline/member-composition.js';
 import { buildDeploymentManifest } from '../lib/pipeline/deployment-manifest.js';
-import { deliveryFixture } from './fixtures/delivery.js';
 import { nativeContext } from './fixtures/native-context.js';
 
 // Constructor-only checks: even an accidental nested/automatic synthesis must
@@ -27,13 +23,10 @@ const binding = { version: 1 as const, installationId: 'org-forge:111111111111:o
 const instanceArn = 'arn:aws:sso:::instance/ssoins-1234567890123456';
 const builders: [string, (app: App) => Stack][] = [
   ['member baseline', (app) => new MemberBaselineStack(app, 'Baseline', { env, orgInfraAccountId: '222222222222', initializationMode: 'foundation' })],
-  ['project repositories', (app) => new AppReposStack(app, 'Repositories', { env, projects: [{ key: 'payments', repository: 'payments' }] })],
   ['central DNS', (app) => new CentralDomainStack(app, 'DNS', { env, parentDomains: ['example.com'] })],
-  ['project foundation', (app) => new ProjectFoundationStack(app, 'Foundation', { contract: deliveryFixture().contract })],
-  ['author bridge', (app) => new ProjectAuthorBridgeStack(app, 'Bridge', { contract: deliveryFixture().contract, envKey: 'beta', identityCenterEnabled: true })],
   ['organization source', (app) => new OrganizationSourceStack(app, 'OrganizationSource', { binding })],
   ['access resources', (app) => new OrgForgeAccessResourcesStack(app, 'AccessResources', { env, instanceArn, identityStoreId: 'd-1234567890',
-    groups: ['Developers'], permissionSets: { CodeCommitDeveloper: { sessionHours: 8, policies: [] } } })],
+    groups: ['ReleaseApprovers'], permissionSets: { ReleaseApprover: { sessionHours: 4, policies: [] } } })],
   ['access assignments', (app) => new OrgForgeAccessAssignmentsStack(app, 'Assignments', { env, instanceArn,
     groupIds: { OrgAdmins: '12345678-1234-1234-1234-123456789012' },
     permissionSetArns: { OrganizationAdmin: 'arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-1234567890123456' },
@@ -55,7 +48,7 @@ test('native member composition does not replace asset-free constructor defaults
   const stacks = composeMemberStacks(new App({ autoSynth: false }), { config: f.config, generated: f.context.generated, context: f.context,
     targets: manifest.targets.filter((target) => target.purpose !== 'pipeline') });
   expect(stacks.map(({ stackName }) => stackName).sort()).toEqual([
-    'AppReposStack', 'OrgForgeAccessMemberAssignmentsStack', 'OrgForgeAccessStack', 'OrganizationSourceStack',
+    'OrgForgeAccessMemberAssignmentsStack', 'OrgForgeAccessStack', 'OrganizationSourceStack',
   ]);
   for (const stack of stacks) expect(stack.synthesizer).toBeInstanceOf(BootstraplessSynthesizer);
   expect(new Set(stacks.map((stack) => stack.synthesizer)).size).toBe(stacks.length);

@@ -69,10 +69,5 @@ export function profileRuntime(config: OrganizationConfig, files: Required<AwsFi
       if (!role?.Arn || !role.RoleName) throw new Error('actual IAM role was not returned');
       return { arn: role.Arn, name: role.RoleName, ...(kind === 'imported' ? { roleId: role.RoleId } : {}) };
     },
-    async readStack(accountId, region, name) {
-      const credentials = member(accountId);
-      await verifyCaller(new STSClient({ credentials, region }), { accountId, role: 'OrganizationAccountAccessRole' });
-      return createInventoryReader(new CloudFormationClient({ credentials, region })).readStack(name);
-    },
   };
 }

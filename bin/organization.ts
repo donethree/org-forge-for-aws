@@ -13,7 +13,7 @@ const liveContext = readLiveContext();
 const resolved = resolveConfig(config, liveContext?.generated ?? generated, { allowMissingGenerated: true });
 const { rootId, usedPlaceholder } = selectRootId(resolved.generated);
 if (usedPlaceholder) console.warn('warning: synthesizing with placeholder root ID (undiscovered organization): deploy forbidden');
-const discovered = resolved.generated?.accountIds.orgInfra && resolved.generated.accountIds.source ? resolved.generated : null;
+const discovered = resolved.generated?.accountIds.orgInfra ? resolved.generated : null;
 const bootstrapOnly = !!app.node.tryGetContext('orgForgeBootstrap');
 const scope = app.node.tryGetContext('orgForgeScope') ?? (bootstrapOnly || !discovered ? 'management' : 'all');
 if (!['management', 'all'].includes(scope)) throw new Error('orgForgeScope must be management or all');

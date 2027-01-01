@@ -14,7 +14,7 @@ export function nativePhase2Fixture(identity = false, controlPlaneInstalled = tr
   const native = new Map<string, OwnedStackSnapshot>(Object.values(f.context.inventory.stacks).map((s) => [`management/111111111111/us-west-2/${s.stackName}`, structuredClone(s)]));
   const rootKey = 'management/111111111111/us-west-2/OrgForgeBootstrapStack';
   const writes: string[] = []; const persisted: unknown[] = [];
-  const states: Record<string, string> = { '222222222222': 'ACTIVE', '333333333333': 'ACTIVE', '666666666666': 'ACTIVE' };
+  const states: Record<string, string> = { '222222222222': 'ACTIVE', '666666666666': 'ACTIVE' };
   const root = () => native.get(rootKey)!;
   const readTarget = async (t: DeploymentTarget) => structuredClone(native.get(t.key) ?? null);
   let accountNumber = 777777777777;

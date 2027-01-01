@@ -32,7 +32,7 @@ test('prerequisites explain management-account preparation and temporary credent
   }
 });
 
-test('walkthrough retains setup, approval, verification and optional project delivery safeguards', () => {
+test('walkthrough retains setup, approval, verification and optional project environment access', () => {
   const guide = doc('docs/GETTING_STARTED.md');
   for (const required of ['git remote set-url --push origin disabled', 'projects: []', 'org-forge:preflight',
     'config:check', 'git diff --cached', 'awaiting-prerequisites', 'awaiting-approval', 'control-plane-installed',
@@ -40,8 +40,8 @@ test('walkthrough retains setup, approval, verification and optional project del
     'git remote get-url --push --all',
     'ParentZoneNameservers',
     'identity.permissions.diagnostics', 'OrgForgeDiagnostics',
-    'feature-branch pushes', 'A project does not need a pipeline',
-    'GIT_ACCESS.md#organization-repository', 'GIT_ACCESS.md#project-repositories']) {
+    'A project does not need a repository or pipeline',
+    'GIT_ACCESS.md#organization-repository', 'PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup']) {
     expect(guide, `walkthrough covers ${required}`).toContain(required);
   }
   expect(guide).toMatch(/entire[^\n]*execution[^\n]*Succeeded/i);
@@ -50,32 +50,27 @@ test('walkthrough retains setup, approval, verification and optional project del
   expect(guide).not.toContain('## Admin-run first install');
 });
 
-test('Git Access owns organization and project Git workflows and pipeline approvals', () => {
+test('Git Access owns the organization Git workflow and pipeline approvals', () => {
   const git = doc('docs/GIT_ACCESS.md');
   const guide = doc('docs/GETTING_STARTED.md');
   const orgStart = git.indexOf('## Organization repository');
-  const projectStart = git.indexOf('## Project repositories');
   expect(orgStart).toBeGreaterThan(-1);
-  expect(projectStart).toBeGreaterThan(orgStart);
-  const org = git.slice(orgStart, projectStart);
-  const project = git.slice(projectStart);
+  const org = git.slice(orgStart);
   expect(git).toContain('pip install git-remote-codecommit');
   expect(git).not.toContain('credential.helper=');
   for (const required of ['--profile org-infra-admin', 'codecommit::${HOME_REGION}://org-infra-admin@organization',
     'HEAD:refs/heads/main', '--no-rebase', 'OrgForgeOrganizationPipeline', 'ApproveFoundation',
     'Reconcile', 'pnpm pipeline status --org', 'pnpm pipeline logs --org',
     'config/organization.generated.ts', 'ORG_ACCOUNT_ACCESS.md#choose-the-access-path-for-your-task']) expect(org, required).toContain(required);
-  for (const required of ['--profile "$PROJECT_GIT_PROFILE"', 'git switch -c',
-    'HEAD:refs/heads/feature/', 'codecommit::${REPO_REGION}://${PROJECT_GIT_PROFILE}@${PROJECT_REPOSITORY}', 'pull request', 'delivery.branch',
-    'pnpm pipeline status --project', 'pnpm pipeline logs --project', 'pipelineDiagnostics',
-    'PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup']) expect(project, required).toContain(required);
-  for (const file of ['docs/ORG_ACCOUNT_ACCESS.md', 'docs/PROJECT_ACCOUNT_ACCESS.md', 'docs/GETTING_STARTED.md']) expect(doc(file), file).toContain('GIT_ACCESS.md#');
+  expect(git).toMatch(/Project teams manage their own repositories and delivery/i);
+  expect(git).not.toMatch(/## Project repositories|PROJECT_GIT_PROFILE|delivery\.branch/);
+  for (const file of ['docs/ORG_ACCOUNT_ACCESS.md', 'docs/GETTING_STARTED.md']) expect(doc(file), file).toContain('GIT_ACCESS.md#');
   expect(guide).not.toContain('credential.helper=');
   for (const anchor of ['approve-the-named-execution', 'change-review-and-push',
-    'pull-updates-without-rewriting-history', 'clone-the-project-repository']) expect(headingAnchors(guide).has(anchor), anchor).toBe(true);
+    'pull-updates-without-rewriting-history', 'project-access-profiles']) expect(headingAnchors(guide).has(anchor), anchor).toBe(true);
 });
 
-test('Git instructions preserve remote, branch and project approval boundaries', () => {
+test('Git instructions preserve remote, branch and organization approval boundaries', () => {
   const git = doc('docs/GIT_ACCESS.md').replace(/\s+/g, ' ');
   expect(git).toMatch(/origin[^.]*CodeCommit/i);
   expect(git).toMatch(/origin[^.]*starter/i);
@@ -83,13 +78,7 @@ test('Git instructions preserve remote, branch and project approval boundaries',
   expect(git).toMatch(/Never[^.]*force-push/i);
   expect(git).toMatch(/Never[^.]*rebase published commits/i);
   expect(git).toMatch(/generated[^.]*AWS-managed values/i);
-  expect(git).toMatch(/Git profile[^.]*push[^.]*feature\/\*/i);
-  expect(git).toMatch(/Git profile[^.]*does not grant[^.]*pipeline/i);
-  expect(git).toMatch(/pull request[^.]*not[^.]*pipeline approval/i);
   expect(git).toMatch(/ReleaseApprover[^.]*only[^.]*organization pipeline/i);
-  expect(git).toMatch(/project[^.]*authorized[^.]*approver/i);
-  expect(git).toMatch(/A project does not need a pipeline/i);
-  expect(git).toMatch(/no[^.]*manual approval[^.]*do not/i);
   expect(git).toMatch(/entire[^.]*execution[^.]*Succeeded/i);
   expect(git).toMatch(/Do not[^.]*Release change/i);
   expect(git).not.toMatch(/\b\d{12}\b|https:\/\/d-[a-z0-9]+\.awsapps\.com/);
@@ -103,15 +92,6 @@ test('organization push recovery records the successfully published revision aft
   expect(recovery.replace(/\s+/g, ' ')).toMatch(/after[^.]*successful push/i);
 });
 
-test('maintainer can approve and squash-merge only into the configured delivery branch', () => {
-  const git = doc('docs/GIT_ACCESS.md');
-  const review = git.slice(git.indexOf('### 3. Review and merge the pull request'),
-    git.indexOf('### 4. Find and inspect the project pipeline')).replace(/\s+/g, ' ');
-  expect(review).toContain('of-<alias>-merge');
-  expect(review).toMatch(/squash-merge only into the configured delivery branch/i);
-  expect(review).toMatch(/does not grant direct pushes, approval-rule overrides or deployment/i);
-});
-
 test('CLI setup is canonical in separate organization and project access guides', () => {
   const foundation = doc('docs/ORG_ACCOUNT_ACCESS.md');
   const project = doc('docs/PROJECT_ACCOUNT_ACCESS.md');
@@ -119,18 +99,19 @@ test('CLI setup is canonical in separate organization and project access guides'
   expect(foundation).toContain('## Foundation account CLI setup');
   expect(project).toContain('## Project account CLI setup');
   for (const required of ['PREREQUISITE.md#5-create-the-management-profile',
-    'pnpm profiles setup --org', 'management-debug', 'org-infra-debug', 'source-debug',
+    'pnpm profiles setup --org', 'management-debug', 'org-infra-debug',
     'pnpm profiles setup --org-debug', 'management-sso', '--no-browser', 'sso:account:access',
-    'AWSReservedSSO_OrgForgeDiagnostics_', 'org-infra-admin', 'source-admin',
+    'AWSReservedSSO_OrgForgeDiagnostics_', 'org-infra-admin',
     'OrgForgeOrganizationPipeline', 'dns-debug']) expect(foundation, required).toContain(required);
   expect(foundation).not.toContain('[profile app-beta-debug]');
   for (const required of ['pnpm profiles setup --project', 'pnpm profiles setup --project-debug',
-    'of-<alias>-<env>-admin', 'of-<alias>-<env>-debug', 'of-<alias>-git', 'of-<alias>-merge',
-    '--source-account', '--env-account', '--sso-session', '--sso-start-url', '--sso-region', 'ORG_FORGE_PROJECT_PROFILE_BINDING']) expect(project, required).toContain(required);
-  expect(project).not.toContain('--binding');
+    'of-<alias>-<env>-admin', 'of-<alias>-<env>-debug',
+    '--env-account', '--sso-session', '--sso-start-url', '--sso-region', 'ORG_FORGE_PROJECT_PROFILE_BINDING']) expect(project, required).toContain(required);
+  expect(project).not.toMatch(/--binding|--source-account|of-<alias>-(?:git|merge)/);
+  expect(foundation).not.toMatch(/\bsource-(?:admin|debug)\b/);
   expect(guide).not.toMatch(/\[profile |\[sso-session |aws configure (?:sso|set)\b/);
-  for (const anchor of ['configure-member-cli-profiles', 'org-infra-admin', 'source-admin',
-    'diagnostics-profiles-read-only', 'source-access-profiles']) expect(headingAnchors(guide).has(anchor), anchor).toBe(true);
+  for (const anchor of ['configure-member-cli-profiles', 'org-infra-admin',
+    'diagnostics-profiles-read-only', 'project-access-profiles']) expect(headingAnchors(guide).has(anchor), anchor).toBe(true);
 });
 
 test('standalone import access is discoverable and profiles precede concrete tasks', () => {
@@ -161,14 +142,14 @@ test('account setup preserves SSO, sandbox and credential-boundary safeguards', 
   expect(access).not.toMatch(/\b\d{12}\b|https:\/\/d-[a-z0-9]+\.awsapps\.com/);
 });
 
-test('project verification does not depend on an installed pipeline or bridge', () => {
+test('project setup and verification do not depend on a repository or pipeline', () => {
   const guide = doc('docs/GETTING_STARTED.md').replace(/\s+/g, ' ');
-  expect(guide).toMatch(/A project does not need a pipeline/i);
+  expect(guide).toMatch(/A project does not need a repository or pipeline/i);
   expect(guide).not.toContain('OrgForgeSourceDeploymentRoleArn');
-  expect(/Account-only projects do not create a repository/i.test(guide), 'do not expect repositories for account-only projects').toBe(true);
+  expect(guide).toMatch(/does \*\*not\*\* create a repository, an application or an application pipeline/i);
 });
 
-test('public docs preserve budget, artifact encryption and shared-source authority warnings', () => {
+test('public docs preserve budget, artifact encryption and project account authority warnings', () => {
   const prerequisites = doc('docs/PREREQUISITE.md').replace(/\s+/g, ' ');
   const guide = doc('docs/GETTING_STARTED.md').replace(/\s+/g, ' ');
   const architecture = doc('docs/ARCHITECTURE.md').replace(/\s+/g, ' ');

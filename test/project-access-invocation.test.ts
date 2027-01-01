@@ -27,12 +27,12 @@ delete inventory.manifest.stacks[historicalName];
 delete inventory.stacks[historicalName];
 context.generated = generatedFromInventory({ config, inventory, identityCenter: context.generated.identityCenter });
 const revision = 'f'.repeat(40);
-const pin = { sourceAccountId: '333333333333', instanceArn: 'arn:aws:sso:::instance/ssoins-1234567890123456', identityStoreId: 'd-1234567890' };
+const pin = { instanceArn: 'arn:aws:sso:::instance/ssoins-1234567890123456', identityStoreId: 'd-1234567890' };
 const expectedPin = { version: 1, installationId: 'org-forge:111111111111:o-example', managementAccountId: '111111111111',
   orgInfraAccountId: '222222222222', homeRegion: 'us-west-2', ...pin };
 const input = { config, revision, pipelineBinding,
   functionVersionArn: 'arn:aws:lambda:us-west-2:222222222222:function:OrgForgeProjectAccess:18' };
-const success = { StatusCode: 200, ExecutedVersion: '18', Payload: Buffer.from(JSON.stringify({ revision, checkedProjects: 1, createdGroups: 5, createdSets: 6, createdAssignments: 6 })) };
+const success = { StatusCode: 200, ExecutedVersion: '18', Payload: Buffer.from(JSON.stringify({ revision, checkedProjects: 1, createdGroups: 2, createdSets: 2, createdAssignments: 2 })) };
 const saved = { name: '/org-forge/project-access/v1/binding', version: 1, type: 'String', value: JSON.stringify(expectedPin) };
 
 function depsForRun() {
@@ -72,8 +72,9 @@ test('an installed pipeline with no inline pin creates and reads back the pin be
   expect(deps.parameter.read.mock.invocationCallOrder[1]).toBeLessThan(deps.invoke.mock.invocationCallOrder[0]);
   const request = deps.invoke.mock.calls[0][0];
   expect(request).toMatchObject({ FunctionName: input.functionVersionArn, InvocationType: 'RequestResponse' });
-  expect(JSON.parse(Buffer.from(request.Payload).toString())).toMatchObject({ revision, ...pin,
-    projects: [{ key: 'payments', environments: [{ key: 'beta', accountId: '666666666666' }] }] });
+  expect(JSON.parse(Buffer.from(request.Payload).toString())).toEqual({ version: 1, revision, ...pin,
+    installationId: expectedPin.installationId, homeRegion: 'us-west-2', excludedAccountIds: ['111111111111', '222222222222'],
+    projects: [{ key: 'payments', alias: 'payments', environments: [{ key: 'beta', accountId: '666666666666' }] }] });
   expect(deps.write).toHaveBeenCalledOnce();
   expect(deps.invoke.mock.invocationCallOrder[0]).toBeLessThan(deps.write.mock.invocationCallOrder[0]);
 });
@@ -110,7 +111,7 @@ test('handoff preparation rejects partial settings, a shared directory, and reus
 test('a missing exact environment binding late in the batch prevents pin creation, invocation and export', async () => {
   const { handoffPath, env } = buildHandoff();
   const batch = validateOrganizationConfig({ ...config,
-    projects: [{ key: 'manuals', templateVersion: '1.0', repository: 'manuals', environments: {}, scps: [] }, ...config.projects] });
+    projects: [{ key: 'manuals', templateVersion: '1.0', environments: {}, scps: [] }, ...config.projects] });
   const batchContext: LiveContext = structuredClone(context);
   const manuals = projectStackName('manuals');
   batchContext.inventory.manifest.stacks[manuals] = { state: 'owned', templateVersion: '1.0', accountKeys: [] };
@@ -139,13 +140,12 @@ test('an exact existing pin needs no write and successful invocation exports onl
   const { handoffPath, env } = buildHandoff();
   await prepareProjectAccessHandoff(env)!(context);
   const batch = validateOrganizationConfig({ ...config,
-    projects: [...config.projects, { key: 'historical', templateVersion: '0.1', repository: 'historical', environments: {}, scps: [] }] });
+    projects: [...config.projects, { key: 'historical', templateVersion: '1.0', environments: {}, scps: [] }] });
   const deps = depsForRun();
   await runProjectAccessFromHandoff({ ...input, config: batch, handoffPath }, deps);
   expect(deps.parameter.create).not.toHaveBeenCalled();
   expect(deps.write.mock.calls.map(([line]) => JSON.parse(line.replace(/^ORG_FORGE_PROJECT_PROFILE_BINDING /, '')))).toEqual([{
     version: 1, revision, key: 'payments', alias: 'payments', ssoRegion: 'us-west-2',
-    repository: { name: 'payments', accountId: '333333333333', region: 'us-west-2', deliveryBranch: 'main' },
     environments: [{ key: 'beta', accountId: '666666666666', region: 'eu-west-1' }],
   }]);
 });
@@ -168,13 +168,13 @@ test('disabled Identity Center does not need a handoff and touches neither the p
 });
 
 test.each([
-  { templateVersion: '0.1' as const },
-  { repository: false as const, environments: {}, delivery: { enabled: false, branch: 'main' } },
-])('no grant-bearing work does not initialize a pin or invoke the writer: %j', async (overrides) => {
+  {},
+  { beta: { ...config.projects[0].environments.beta!, enabled: false } },
+])('no grant-bearing work does not initialize a pin or invoke the writer: %j', async (environments) => {
   const { handoffPath, env } = buildHandoff();
-  const noWork = validateOrganizationConfig({ ...config, projects: [{ ...config.projects[0], ...overrides }] });
+  const noWork = validateOrganizationConfig({ ...config, projects: [{ ...config.projects[0], environments }] });
   const { inventory } = context;
-  const active = overrides.repository === false ? context.active.filter(({ projectKey }) => projectKey !== 'payments') : context.active;
+  const active = context.active.filter(({ projectKey }) => projectKey !== 'payments');
   await prepareProjectAccessHandoff(env)!({ ...context, active, generated: generatedFromInventory({ config: noWork, inventory, identityCenter: context.generated.identityCenter }) });
   const deps = depsForRun();
   await runProjectAccessFromHandoff({ ...input, config: noWork, handoffPath }, deps);

@@ -2,12 +2,12 @@ export type Scope = { org: true; project?: never } | { project: string; org?: ne
 export type ProfileScope = (Scope & { imported?: never }) | { imported: string; org?: never; project?: never };
 export type ProfileAccess = 'admin' | 'debug' | 'all';
 export interface ProjectProfileOptions {
-  sourceAccount?: string; envAccounts: string[]; alias?: string; ssoSession?: string; ssoStartUrl?: string; ssoRegion?: string;
+  envAccounts: string[]; alias?: string; ssoSession?: string; ssoStartUrl?: string; ssoRegion?: string;
 }
 export interface ProfileArgs { command: 'setup'; scope: ProfileScope; access: ProfileAccess; dryRun: boolean; yes: boolean; help: boolean; projectOptions?: ProjectProfileOptions }
 export interface PipelineArgs { command: 'status' | 'logs'; scope: Scope; pipeline?: string; execution?: string; action?: string; limit: number; help: boolean }
 const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-const projectOptions = ['--source-account', '--env-account', '--alias', '--sso-session', '--sso-start-url', '--sso-region'];
+const projectOptions = ['--env-account', '--alias', '--sso-session', '--sso-start-url', '--sso-region'];
 
 function parse(raw: string[], family: 'profiles' | 'pipeline'): Record<string, string | boolean | string[]> {
   const args = raw[0] === '--' ? raw.slice(1) : [...raw];
@@ -43,7 +43,7 @@ export function parseProfileArgs(raw: string[]): ProfileArgs {
   if (hasProjectOptions && !(p.project || p['project-debug'])) throw new Error('explicit project options are only valid with project setup');
   return { command: 'setup', scope: p.org || p['org-debug'] ? { org: true } : imported ? { imported: String(imported) } : { project: String(p.project ?? p['project-debug'] ?? '') },
     access: p['org-debug'] || p['project-debug'] || p['import-debug'] ? 'debug' : 'admin', dryRun: Boolean(p['dry-run']), yes: Boolean(p.yes), help: Boolean(p.help),
-    ...(hasProjectOptions ? { projectOptions: { sourceAccount: p['source-account'] as string | undefined,
+    ...(hasProjectOptions ? { projectOptions: {
       envAccounts: (p['env-account'] as string[] | undefined) ?? [], alias: p.alias as string | undefined,
       ssoSession: p['sso-session'] as string | undefined, ssoStartUrl: p['sso-start-url'] as string | undefined, ssoRegion: p['sso-region'] as string | undefined } } : {}) };
 }

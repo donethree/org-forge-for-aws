@@ -68,10 +68,9 @@ const config = {
 export default config;
 ```
 
-This creates org-infra and source, but no DNS, beta, prod or sandbox accounts.
-Foundation emails become `aws+org-infra@YOUR_EMAIL_DOMAIN` and
-`aws+source@YOUR_EMAIL_DOMAIN`. Confirm those aliases reach your inbox before
-continuing. Use at most ten unique billing recipients.
+This creates org-infra, but no DNS, beta, prod or sandbox accounts. Confirm
+`aws+org-infra@YOUR_EMAIL_DOMAIN` reaches your inbox before continuing. Use at
+most ten unique billing recipients.
 
 Keep `security.scps` and every project's `scps` explicit. `[]` enables no optional
 controls. For an existing config, see the [SCP migration and catalog](SCP_CATALOG.md).
@@ -91,8 +90,6 @@ projects: [{
   key: 'app',
   templateVersion: '1.0',
   scps: [],
-  repository: 'app',
-  delivery: { enabled: true, branch: 'main' },
   environments: {
     beta: {
       enabled: true,
@@ -104,8 +101,8 @@ projects: [{
 }],
 ```
 
-This adds a protected `app` CodeCommit repository in source and a new `app-beta`
-account. It does **not** create an application or an application pipeline.
+This adds a project with a new `app-beta` account. It does **not** create a
+repository, an application or an application pipeline.
 Project account email addresses must be explicit, deliverable and unused by
 other AWS accounts.
 
@@ -113,10 +110,7 @@ Set `templateVersion: '1.0'` on each project. `1.0` is the initial project templ
 
 Add prod or named sandbox environments as needed; sandbox names cannot be
 `beta` or `prod`. Keep project keys and account names/emails stable: they identify
-the accounts and cannot be renamed to create replacements. A repository can
-exist before its project accounts are ready. For an account-only project, use
-`repository: false` and omit delivery or disable it. Repository delivery defaults
-to `{ enabled: true, branch: 'main' }`.
+the accounts and cannot be renamed to create replacements.
 
 ### Optional DNS and budgets
 
@@ -232,7 +226,7 @@ Exit 3 means there is a step for you to complete, not that installation is finis
 
 Bootstrap prints org-infra's account ID. You can also find it in the management
 account's **CloudFormation → OrgForgeBootstrapStack → Outputs → OrgInfraAccountId**.
-`SourceAccountId` identifies source. Other member IDs are listed in
+Other member IDs are listed in
 **AWS Organizations → AWS accounts**.
 
 For the first approval, Identity Center's member assignments may not exist yet.
@@ -256,7 +250,7 @@ then use that account's ID with the same role name.
 ### Configure member CLI profiles
 
 Follow [Foundation account CLI setup](ORG_ACCOUNT_ACCESS.md#foundation-account-cli-setup)
-for management, org-infra and source. It covers administrator profiles, direct
+for management, org-infra and optional DNS. It covers administrator profiles, direct
 SSO, account/role checks and separate read-only diagnostics profiles. Project
 profiles are documented under [Project account CLI setup](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup).
 For invited existing accounts that do not need projects, see
@@ -283,18 +277,12 @@ Configure and verify [org-infra-admin](ORG_ACCOUNT_ACCESS.md#foundation-account-
 first approval lookup and later organization GitOps administration. This path
 does not depend on member SSO assignments already existing.
 
-#### source-admin
-
-Configure [source-admin](ORG_ACCOUNT_ACCESS.md#foundation-account-cli-setup) when full source-account
-administration is needed. For project repository work, use the project-scoped
-[source access profiles](PROJECT_ACCOUNT_ACCESS.md#source-access-profiles) instead.
-
 #### Diagnostics profiles (read-only)
 
 After [enabling diagnostics](#read-only-diagnostics), the entire pipeline
 execution succeeds and group enrollment is complete, follow
 [Foundation diagnostics profiles](ORG_ACCOUNT_ACCESS.md#foundation-diagnostics-profiles-read-only)
-for the three foundation CLI profiles, shared SSO session and read-only checks.
+for foundation CLI profiles, the shared SSO session and read-only checks.
 Run `pnpm profiles setup --org-debug` as the separate diagnostics user, not the
 management administrator. Its default SSO session is `management-debug`.
 Use [Project diagnostics profiles](PROJECT_ACCOUNT_ACCESS.md#project-diagnostics-profiles-read-only)
@@ -328,7 +316,7 @@ new revision and may require another approval. When it reports
 
 Check the AWS consoles against the configuration you chose:
 
-- **Organizations:** org-infra and source are under the intended OUs. Your
+- **Organizations:** org-infra is under the intended OU. Your
   management account remains the management account. Project or DNS accounts
   should exist only if you enabled them.
 - **org-infra:** `organization` and `OrgForgeOrganizationPipeline` exist, and the
@@ -340,9 +328,8 @@ Check the AWS consoles against the configuration you chose:
   does not confirm delivery to your inbox.
 - **Optional DNS:** apply the actual parent-zone nameservers at your registrar
   and verify delegation.
-- **Optional projects:** source contains each declared project repository.
-  Account-only projects do not create a repository. Verify the member baseline
-  of each enabled project account. A project does not need a pipeline.
+- **Optional projects:** Verify the member baseline of each enabled project
+  account. A project does not need a repository or pipeline.
 
 ### Enroll people in Identity Center
 
@@ -354,9 +341,8 @@ and verify the intended access in the AWS access portal:
 - An authorized `OrgAdmins` member uses `OrganizationAdmin` for administration.
 - A `ReleaseApprovers` member uses org-infra's `ReleaseApprover` to review the
   **organization pipeline**, not application pipelines.
-- Once direct project access is enabled, enroll users separately for repository
-  work, delivery-branch maintenance, and the account access they need. All `prod*`
-  environments require production grants.
+- Enroll project users for only the environment account access they need.
+  All `prod*` environments require production grants.
 
 For routine work, select the appropriate account and permission set instead of
 using the bootstrap management administrator. If identity is disabled, continue
@@ -391,7 +377,7 @@ identity: {
 ```
 
 Keep your existing identity settings if they differ from the starter. Do not add
-the diagnostics name to the legacy `groups` or `permissionSets` collections.
+the diagnostics name to the base `groups` or `permissionSets` collections.
 For an installed organization, use the normal [GitOps workflow](#5-make-ongoing-changes-through-gitops)
 to commit and approve this change. You do **not** need to rerun bootstrap,
 recreate the pipeline, import resources or manually edit IAM. The existing
@@ -400,7 +386,7 @@ the initial configuration.
 
 After the entire approved execution succeeds, an Identity Center administrator
 adds your existing user to **OrgForgeDiagnostics**. The permission set is assigned
-to management, active org-infra/source, enabled DNS and every enabled, active
+to management, active org-infra, enabled DNS and every enabled, active
 project beta/prod/sandbox account. Disabled, pending, retired or suspended
 accounts get no new assignment. Only administrators manage group membership;
 F[ORG]E does not add users automatically.
@@ -473,8 +459,7 @@ Install `git-remote-codecommit` once, then set the verified `codecommit` remote 
 `codecommit::<home-region>://org-infra-admin@organization`. The Git guide covers
 existing remotes and explicit push URLs. With upstream tracking set, routine work
 uses `git pull --no-rebase codecommit` and `git push codecommit`, without repeated
-credential-helper arguments. For exact-repository SSO access, see
-[project Git](GIT_ACCESS.md#project-repositories).
+credential-helper arguments.
 
 ### Change, review and push
 
@@ -497,26 +482,18 @@ generated-configuration conflicts without rewriting published history.
 
 Skip this section if you only want the organization foundation. When ready, add
 the [project declaration](#include-a-project-now-or-add-one-later) through your
-organization repository, approve the change and verify its repository/accounts.
+organization repository, approve the change and verify its environment accounts.
 
-F[ORG]E provides the declared repository and account foundation, **not** an
+F[ORG]E provides environment accounts and access, **not** a repository,
 application or project pipeline. Projects choose how and where to build, test,
 deploy and promote their code. They own workloads and decommissioning. A project
 does not need a pipeline, runner, installer or platform toolkit.
 
-### Source access profiles
+### Project access profiles
 
 See [Project account CLI setup](PROJECT_ACCOUNT_ACCESS.md#project-account-cli-setup)
-for direct SSO and [source access profiles](PROJECT_ACCOUNT_ACCESS.md#source-access-profiles)
-for the separate Git and merge roles. Full-admin grants require verified isolation.
+for direct SSO profiles scoped to each assigned environment.
 Never put management credentials into project code or pipeline configuration.
-
-### Clone the project repository
-
-Follow [Git Access → Project repositories](GIT_ACCESS.md#project-repositories)
-for verified source-account Git access, clone/checkout, feature-branch pushes
-and pull-request review/merge. That guide also covers project-owned pipeline
-viewing and manual approvals using separate authorized access.
 
 If the project uses a pipeline, its owner supplies the release and approval
 procedure. The platform's `ReleaseApprover` only covers the organization pipeline.

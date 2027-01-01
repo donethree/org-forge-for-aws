@@ -19,7 +19,7 @@ function validGenerated() {
     rootId: 'r-ab12',
     homeRegion: 'us-west-2',
     ouIds: { infrastructure: 'ou-ab12-11111111', applications: 'ou-ab12-22222222' },
-    accountIds: { orgInfra: '222222222222', source: '333333333333' },
+    accountIds: { orgInfra: '222222222222' },
     identityCenter: { instanceArn: 'arn:aws:sso:::instance/ssoins-abc', identityStoreId: 'd-abc' },
   };
 }

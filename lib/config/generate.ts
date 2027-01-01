@@ -16,7 +16,6 @@ export const GeneratedConfig = z
     accountIds: z
       .object({
         orgInfra: idString,
-        source: idString,
         dns: idString.optional(),
         projects: z.record(z.string(), z.record(z.string(), idString)).optional(),
       })
@@ -70,7 +69,7 @@ export function writeDiscoveredGenerated(filePath: string, ids: DiscoveredIds): 
     rootId: ids.rootId,
     homeRegion: ids.homeRegion,
     ouIds: { infrastructure: '', applications: '' },
-    accountIds: { orgInfra: '', source: '' },
+    accountIds: { orgInfra: '' },
     identityCenter: { instanceArn: '', identityStoreId: '' },
   };
   writeFileSync(filePath, formatGeneratedConfig(generated));
@@ -108,7 +107,6 @@ function assertComplete(generated: GeneratedConfig): void {
     generated.ouIds.infrastructure,
     generated.ouIds.applications,
     generated.accountIds.orgInfra,
-    generated.accountIds.source,
   ];
   if (required.some((id) => id === '')) {
     throw new Error('incomplete generated configuration: regenerate from AWS before downstream synth');

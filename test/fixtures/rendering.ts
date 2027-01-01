@@ -12,8 +12,6 @@ import { reconcileTopology } from '../../lib/inventory/reconcile.js';
 import { resolveAccessAssignments } from '../../lib/access/resolve-access.js';
 import { managementOwnedSets, preserveDisabledDiagnostics } from '../../lib/access/diagnostics-ownership.js';
 import { groupOutputKey, permissionSetOutputKey } from '../../lib/access/permission-set-outputs.js';
-import { buildDeliveryContract } from '../../lib/project-delivery/contract.js';
-import { deliveryNames } from '../../lib/project-delivery/names.js';
 import { resolveGroupIds } from '../../lib/access/deploy-access.js';
 import { organizationPipelineTemplate } from './organization-pipeline.js';
 
@@ -24,11 +22,10 @@ export function rootTemplate(): CfnTemplate {
     InfrastructureOU: retained('AWS::Organizations::OrganizationalUnit', { Name: 'Infrastructure', ParentId: 'r-example' }),
     ApplicationsOU: retained('AWS::Organizations::OrganizationalUnit', { Name: 'Applications', ParentId: 'r-example' }),
     OrgInfraAccount: retained('AWS::Organizations::Account', { AccountName: 'org-infra', Email: 'aws+org-infra@example.com', ParentIds: [{ Ref: 'InfrastructureOU' }] }),
-    SourceAccount: retained('AWS::Organizations::Account', { AccountName: 'source', Email: 'aws+source@example.com', ParentIds: [{ Ref: 'InfrastructureOU' }] }),
     DeploymentRole: retained('AWS::IAM::Role', { RoleName: 'OrgForgeDeploymentRole', AssumeRolePolicyDocument: { Version: '2012-10-17',
       Statement: [{ Effect: 'Allow', Action: 'sts:AssumeRole', Principal: { AWS: { 'Fn::Join': ['', ['arn:aws:iam::', { Ref: 'AWS::AccountId' }, ':root']] } } }] } }),
   }, Outputs: { RootId: { Value: 'r-example' }, InfrastructureOuId: { Value: { Ref: 'InfrastructureOU' } }, ApplicationsOuId: { Value: { Ref: 'ApplicationsOU' } },
-    OrgInfraAccountId: output('OrgInfraAccount', 'AccountId'), SourceAccountId: output('SourceAccount', 'AccountId') } };
+    OrgInfraAccountId: output('OrgInfraAccount', 'AccountId') } };
 }
 
 export function managementTemplates(_scope: unknown, config: OrganizationConfig, ous: { infrastructure: string; applications: string }, inventory?: InventorySnapshot) {
@@ -70,8 +67,6 @@ export function memberTemplates(input: { config: OrganizationConfig; context: Li
     let template: CfnTemplate = { Resources: { Role: retained('AWS::IAM::Role', { RoleName: 'OrgForgeMemberDeployRole', AssumeRolePolicyDocument: { Statement: [{ Effect: 'Allow', Action: 'sts:AssumeRole', Principal: { AWS: `arn:aws:iam::${context.generated.accountIds.orgInfra}:role/OrgForgeDeployBuildRole` } }] } }) } };
     if (target.stackName === 'OrganizationPipelineStack') template = organizationPipelineTemplate();
     else if (target.stackName === 'OrganizationSourceStack') template = { Resources: { Organization: retained('AWS::CodeCommit::Repository', { RepositoryName: 'organization' }) } };
-    else if (target.stackName === 'AppReposStack') template = { Resources: Object.fromEntries(config.projects.filter((p) => p.repository !== false && context.active.some((a) => a.projectKey === p.key))
-      .map((p) => [`Repository${p.key.replaceAll('-', '')}`, retained('AWS::CodeCommit::Repository', { RepositoryName: p.repository })])) };
     else if (target.stackName === 'CentralDomainStack') template = { Resources: Object.fromEntries(config.dns.parentDomains.map((domain, i) => [`Zone${i}`, retained('AWS::Route53::HostedZone', { Name: domain })])) };
     else if (target.stackName === 'OrgForgeAccessStack') {
       const groups = [...config.identity.groups];
@@ -80,14 +75,6 @@ export function memberTemplates(input: { config: OrganizationConfig; context: Li
         ...Object.entries(config.identity.permissionSets).filter(([name]) => name !== 'OrganizationAdmin').map(([name, set]) => [name, { Type: 'AWS::SSO::PermissionSet', Properties: { Name: name, InstanceArn: context.generated.identityCenter.instanceArn, SessionDuration: `PT${set.sessionHours}H` } }])]),
         Outputs: Object.fromEntries(groups.map((name) => [groupOutputKey(name), output(name, 'GroupId')])) };
     } else if (target.stackName === 'OrgForgeAccessMemberAssignmentsStack') template = { Resources: Object.fromEntries(resolveAccessAssignments({ config, generated: context.generated }).member.map((a, i) => [`Assignment${i}`, { Type: 'AWS::SSO::Assignment', Properties: { PermissionSetArn: `arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-1234567890123456`, TargetId: a.accountId, PrincipalType: 'GROUP', PrincipalId: a.group } }])) };
-    else if (['project-foundation', 'author-bridge'].includes(target.purpose)) {
-      const contract = buildDeliveryContract({ config, context, projectKey: target.projectKey!, state: 'active' }); const names = deliveryNames(contract.installationId, contract.projectKey);
-      if (target.purpose === 'project-foundation') template = { Resources: {
-        Author: retained('AWS::IAM::Role', { RoleName: names.authorRoleName, AssumeRolePolicyDocument: { Statement: [{ Effect: 'Allow', Action: 'sts:AssumeRole', Principal: { AWS: `arn:aws:iam::${target.accountId}:root` } }] } }),
-        Deploy: retained('AWS::IAM::Role', { RoleName: names.sourceDeploymentRoleName }), Policy: retained('AWS::IAM::ManagedPolicy', { ManagedPolicyName: `${names.protectedPrefix}AuthorPolicy`, PolicyDocument: { Statement: [{ Effect: 'Allow', Action: 'codecommit:GitPull', Resource: contract.repository.arn }] } }),
-      }, Metadata: { OrgForgeDeliveryFoundation: { version: 3, installationId: contract.installationId, projectKey: contract.projectKey, authorRoleName: names.authorRoleName, sourceDeploymentRoleName: names.sourceDeploymentRoleName } }, Outputs: { OrgForgeSourceDeploymentRoleArn: output('Deploy', 'Arn') } };
-      else template = { Resources: { Bridge: retained('AWS::IAM::Role', { RoleName: names.authorBridgeRoleName }) } };
-    }
     return [target.key, template];
   }));
 }

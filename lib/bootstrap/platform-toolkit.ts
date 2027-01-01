@@ -1,7 +1,7 @@
 import type { ToolkitSpec } from './toolkit-template.js';
 import type { DeploymentTarget } from '../pipeline/deployment-target.js';
 
-/** Platform-only toolkit; project delivery never uses this administrative surface. */
+/** Platform-only toolkit; workloads do not use this administrative surface. */
 export function platformToolkitSpec(input: { target: DeploymentTarget; installationId: string; orgInfraAccountId: string }): ToolkitSpec {
   const { target, installationId, orgInfraAccountId } = input;
   if (target.kind !== 'bootstrap' || target.stackName !== 'CDKToolkit' || !/^\d{12}$/.test(orgInfraAccountId)) throw new Error('invalid platform toolkit coordinates');

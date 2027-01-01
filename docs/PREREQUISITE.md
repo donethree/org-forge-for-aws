@@ -39,7 +39,7 @@ In the management account's **AWS Organizations** console:
    enabled. Enable this policy type if necessary, and wait until
    `SERVICE_CONTROL_POLICY` reports **ENABLED**.
 3. Check the account quota and account-creation limits. A foundation-only install
-   creates **two new member accounts**: org-infra and source. Each enabled project
+   creates **one new member account**: org-infra. Each enabled project
    environment and the optional DNS account needs another account.
 
 ALL features makes SCPs available; it does not by itself mean SCPs are enabled
@@ -63,8 +63,8 @@ opt-in regions or guarantee that every service is available.
 
 Prepare unique, working email addresses that are not already used by AWS accounts:
 
-- With `localPartPrefix: 'aws'` and your email domain, the foundation addresses
-  become `aws+org-infra@YOUR_EMAIL_DOMAIN` and `aws+source@YOUR_EMAIL_DOMAIN`.
+- With `localPartPrefix: 'aws'` and your email domain, the org-infra address is
+  `aws+org-infra@YOUR_EMAIL_DOMAIN`.
 - The optional DNS account uses the corresponding `aws+dns` address.
 - Project account addresses are entered explicitly in the configuration.
 

@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest';
 import {
   ACCESS_STACK,
-  APP_REPOS_STACK,
   CENTRAL_STACK,
   buildWave1Targets,
   desiredMemberTargets,
@@ -21,7 +20,6 @@ function generated(): GeneratedConfig {
     ouIds: { infrastructure: 'ou-i', applications: 'ou-a' },
     accountIds: {
       orgInfra: '222222222222',
-      source: '333333333333',
       dns: '444444444444',
       projects: { example: { beta: '666666666666', prod: '777777777777' } },
     },
@@ -36,21 +34,18 @@ function flaggedConfig(dns: unknown) {
 }
 
 test('stack names are deterministic', () => {
-  expect([ACCESS_STACK, CENTRAL_STACK, APP_REPOS_STACK]).toEqual([
+  expect([ACCESS_STACK, CENTRAL_STACK]).toEqual([
     'OrgForgeAccessStack',
     'CentralDomainStack',
-    'AppReposStack',
   ]);
 });
 
-test('wave1 covers access and repositories but not external application delivery', () => {
+test('wave1 covers access but not external application delivery', () => {
   const wave1 = buildWave1Targets({ config, generated: generated() });
   expect(wave1.map((t) => t.stackName)).toEqual([
     'OrgForgeAccessStack',
-    'AppReposStack',
   ]);
   expect(wave1.find((t) => t.stackName === 'OrgForgeAccessStack')).toMatchObject({ accountId: '222222222222', region: 'us-west-2' });
-  expect(wave1.find((t) => t.stackName === APP_REPOS_STACK)).toMatchObject({ accountId: '333333333333', region: 'us-west-2' });
 });
 
 test('an enabled beta and prod do not make author bridges desired work', () => {

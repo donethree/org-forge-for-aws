@@ -30,26 +30,15 @@ test.each([
   expect(f.writes).toEqual([]);
 });
 
-test('delivery defaults follow repositories, not platform-owned application stages', () => {
-  const c = structuredClone(synthetic) as any;
-  expect(validateOrganizationConfig(c).projects[0].delivery).toEqual({ enabled: true, branch: 'main' });
-  c.projects[0].repository = false;
-  expect(validateOrganizationConfig(c).projects[0].delivery).toEqual({ enabled: false, branch: 'main' });
-  c.projects[0].delivery = { enabled: true, branch: 'main' };
-  expect(() => validateOrganizationConfig(c)).toThrow(/repository/i);
-});
-
-test('application repositories precede account readiness without generating pipelines or cross-account grants', () => {
+test('declared projects produce no repositories, pipelines or delivery grants in member composition', () => {
   const { config, context } = nativeContext();
-  config.projects.push({ key: 'analytics', templateVersion: '1.0', repository: 'analytics', environments: {}, scps: [], delivery: { enabled: true, branch: 'main' } },
-    { key: 'accounts-only', templateVersion: '0.1', repository: false, environments: {}, scps: [], delivery: { enabled: false, branch: 'main' } });
+  config.projects.push({ key: 'analytics', templateVersion: '1.0', environments: {}, scps: [] });
   const targets = desiredMemberTargets({ config, generated: context.generated });
   expect(targets.filter((t) => t.purpose === 'pipeline').map((t) => t.stackName)).toEqual(['OrganizationPipelineStack']);
   const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
   const stacks = composeMemberStacks(app, { config, generated: context.generated, targets, context });
-  const repos = stacks.find((s) => s.stackName === 'AppReposStack')!;
-  expect(repos.node.findAll().filter((n): n is CfnRepository => n instanceof CfnRepository).map((r) => r.repositoryName).sort()).toEqual(['analytics', 'payments']);
-  expect(repos.node.findAll().some((n: any) => ['AWS::IAM::Role', 'AWS::Events::Rule', 'AWS::CodePipeline::Pipeline', 'AWS::ECR::Repository'].includes(n.cfnResourceType))).toBe(false);
+  expect(stacks.map((s) => s.stackName).sort()).toEqual(['OrganizationPipelineStack', 'OrganizationSourceStack']);
+  expect(stacks.flatMap((s) => s.node.findAll().filter((n): n is CfnRepository => n instanceof CfnRepository).map((r) => r.repositoryName))).toEqual(['organization']);
 });
 
 test('sanitized archives need no application declaration to import the starter', () => {

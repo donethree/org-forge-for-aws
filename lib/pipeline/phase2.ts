@@ -17,8 +17,7 @@ import { verifyManifestStacks } from './verify.js';
 import { defaultSynthStacks, ownershipTemplate, type Phase2TopologyStack } from './phase2-templates.js';
 import { prepareDiagnosticsOwnership, requireDiagnosticsArn, validateDiagnosticsIdentity } from '../access/diagnostics-ownership.js';
 import type { DiagnosticsLogScope } from '../access/diagnostics-log-scope.js';
-import { projectStackName } from '../config/names.js';
-import { projectAccessAlias, verifyProjectEnrollment } from '../project-access/plan.js';
+import { projectAccessAlias, projectEnvironments, selectNewProjectAccessKeys, verifyProjectEnrollment } from '../project-access/plan.js';
 import { verifyProjectAccessAliases, type ProjectAccessOwners } from '../project-access/model.cjs';
 import { hasOptionalScps } from '../policies/apply.js';
 import { legacyScpId, projectLegacyScps } from '../policies/native-policy-state.js';
@@ -63,12 +62,7 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   const initialContext = contextOf(initial, input.previous?.identityCenter ?? { instanceArn: '', identityStoreId: '' });
   const preflight = await deps.preflight(config);
   if (!preflight.ok) throw new Error(`preflight failed: ${preflight.failures.join('; ')} (no changes were made)`);
-  const ownedKeys = new Set(Object.values(initial.accounts).flatMap(({ projectKey }) => projectKey ? [projectKey] : []));
-  for (const { key } of config.projects) {
-    const name = projectStackName(key);
-    // Repo-only projects still own a native, deterministic project OU stack.
-    if (initial.manifest.stacks[name]) ownedKeys.add(key);
-  }
+  const ownedKeys = selectNewProjectAccessKeys(initial, config.projects.map(({ key }) => key));
   verifyProjectEnrollment(config, ownedKeys);
   // This reconciler runs from an installed control plane. Detect lost/foreign
   // source or pipeline ownership before changing account topology or policy.
@@ -90,9 +84,7 @@ export async function runPhase2(deps: Phase2Deps, input: Phase2Input): Promise<G
   if (discovery.organizationId !== initial.manifest.installation.organizationId || discovery.rootId !== initialContext.generated.rootId) throw new Error('discovery disagrees with native installation identity');
   const identityCenter = discovery.instances[0] ?? initialContext.generated.identityCenter;
   const aliases = config.identity.enabled ? config.projects.flatMap((project) => {
-    if (project.templateVersion !== '1.0') return [];
-    const registration = initial.manifest.stacks[projectStackName(project.key)];
-    if (ownedKeys.has(project.key) && registration?.templateVersion !== '1.0') return [];
+    if (!projectEnvironments(project).some((env) => env.enabled)) return [];
     const alias = projectAccessAlias(project);
     return alias ? [{ key: project.key, alias }] : [];
   }) : [];

@@ -45,7 +45,7 @@ export interface EnsureStackInput {
 }
 export interface FoundationIds {
   ouIds: { infrastructure: string; applications: string };
-  accountIds: { orgInfra: string; source: string };
+  accountIds: { orgInfra: string };
 }
 
 const TEMPLATE_FILE = 'OrgForgeBootstrapStack.template.json';
@@ -76,13 +76,13 @@ function outputMap(stack: StackSummary): Map<string, string> {
 
 function toIds(stack: StackSummary): FoundationIds {
   const outputs = outputMap(stack);
-  const required = ['OrgInfraAccountId', 'SourceAccountId', 'InfrastructureOuId', 'ApplicationsOuId'];
+  const required = ['OrgInfraAccountId', 'InfrastructureOuId', 'ApplicationsOuId'];
   for (const key of required) {
     if (!outputs.get(key)) throw new Error(`management stack is missing output ${key}: recovery: inspect the stack in CloudFormation before retrying`);
   }
   return {
     ouIds: { infrastructure: outputs.get('InfrastructureOuId')!, applications: outputs.get('ApplicationsOuId')! },
-    accountIds: { orgInfra: outputs.get('OrgInfraAccountId')!, source: outputs.get('SourceAccountId')! },
+    accountIds: { orgInfra: outputs.get('OrgInfraAccountId')! },
   };
 }
 

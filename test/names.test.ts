@@ -1,11 +1,7 @@
-import { App } from 'aws-cdk-lib';
-import { CfnRepository } from 'aws-cdk-lib/aws-codecommit';
 import { expect, test } from 'vitest';
 import { boundedName } from '../lib/config/names.js';
 import { organizationArtifactBucketName } from '../lib/infrastructure/organization-pipeline-stack.js';
-import { AppReposStack } from '../lib/source/app-repos-stack.js';
 import { projectStackName } from '../lib/management/org-forge-project-stack.js';
-import { nativeContext } from './fixtures/native-context.js';
 
 test('all derived physical names honor complete service limits at maximum supported inputs', () => {
   const project = 'p'.repeat(32); const org = 'o'.repeat(41);
@@ -21,14 +17,4 @@ test('normalization, boundary truncation and input-part boundaries cannot alias 
     expect(boundedName('Prefix', ['a', 'bc'], 63, style)).not.toBe(boundedName('Prefix', ['ab', 'c'], 63, style));
     if (style === 'logical') expect(a).toMatch(/^[A-Za-z][A-Za-z0-9]*$/);
   }
-});
-test('application repository logical identities stay valid at maximum supported project key length', () => {
-  const f = nativeContext(); const project = structuredClone(f.config.projects[0]);
-  project.key = 'p'.repeat(40);
-  const app = new App({ context: { '@aws-cdk/core:versionReporting': false } });
-  const source = new AppReposStack(app, 'Source', { projects: [project] });
-  const resources = source.node.findAll().filter((n): n is CfnRepository => n instanceof CfnRepository);
-  expect(resources).toHaveLength(1);
-  expect(source.getLogicalId(resources[0])).toMatch(/^[A-Za-z][A-Za-z0-9]{0,254}$/);
-  expect(resources[0].repositoryName).toBe('payments');
 });

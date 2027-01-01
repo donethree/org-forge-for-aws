@@ -181,7 +181,7 @@ Original account names/emails and project/environment identity bindings are immu
 
 ## Disable/remove/reenable and interrupted assignment cleanup
 
-Inactive accounts and retained platform repositories, keys, buckets and zones keep native ownership. Removing config never authorizes account closure. Org-forge does not own external application pipeline stacks and must not edit their stages or artifacts. Project teams are responsible for application initialization and shutdown. Reenable uses original owned resources and IDs; application decommissioning remains separate.
+Inactive accounts and retained platform resources keep native ownership. Removing config never authorizes account closure. Org Forge does not own external application pipeline stacks and must not edit their stages or artifacts. Project teams are responsible for application initialization and shutdown. Reenable uses original owned resources and IDs; application decommissioning remains separate.
 
 Identity disable deletes/waits only assignment-only stacks and preserves reusable groups/sets. An interrupted DELETE_IN_PROGRESS resumes its waiter; reenable finishes the recorded deletion before recreating assignments. No empty-resource template or inventory DeleteStack is used for cleanup. The V2 QUEUED pipeline serializes its own runs only: exclude concurrent bootstrap, phase-2, retirement, app transitions and manual permission/tag edits.
 
@@ -189,17 +189,9 @@ Identity disable deletes/waits only assignment-only stacks and preserves reusabl
 
 Retirement reads live CloudFormation account inventory, checks the management caller and organization, and requires a known, inactive project account in the organization's paginated membership list for a new closure request. Historical foundation accounts remain protected even if their DNS feature is disabled or removed. Decommissioning is operator work: the required `--decommissioned` flag acknowledges it, not proof that workloads are gone.
 
-Removing config never closes anything. Disable the environment and reconcile its platform baseline. Ordinary Reconcile preserves legacy author bridges; a bridge needs separately approved source-first deactivation. Arrange explicit assignment cleanup and decommission external workloads, DNS and pipelines.
+Removing config never closes anything. Disable the environment and reconcile its platform baseline. Arrange explicit assignment cleanup and decommission external workloads, DNS and pipelines.
 
-Before requesting closure, verify the organization home Region is the Identity Center primary Region if you use Identity Center. Stop and drain grant writers and any writers of relevant legacy bridge stacks or IAM trust (including queued or active organization runs, manual changes and other automation). Keep them stopped until closure is requested. Then run `pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --decommissioned --access-writers-stopped --profile management`. The flag acknowledges your pause; it does not stop writers. The command checks native deactivation, recorded assignment cleanup, pending assignment creates, and surviving Identity Center assignments. Denied or incomplete reads block closure. The command does not revoke assignments for you or wait for human sessions to expire.
-
-For a recorded legacy bridge, a dormant member template is not enough. The
-command also reads the owned source stack and checks live `Author` and
-`SourceDeploy` trust with `iam:GetRole`. If a past run left the bridge dormant
-but the source roles still trust it, do not reactivate the bridge. Arrange a
-separately approved source-only recovery and verify the trust change before
-retrying closure. An interrupted member-stack intent still needs separate
-recovery; the retirement command changes no bridge or trust policies.
+Before requesting closure, verify the organization home Region is the Identity Center primary Region if you use Identity Center. Stop and drain access grant writers (including queued or active organization runs, manual changes and other automation). Keep them stopped until closure is requested. Then run `pnpm org-forge:retire-account -- --account-id <id> --confirm <id> --decommissioned --access-writers-stopped --profile management`. The flag acknowledges your pause; it does not stop writers. The command checks native deactivation, recorded assignment cleanup, pending assignment creates, and surviving Identity Center assignments. Denied or incomplete reads block closure. The command does not revoke assignments for you or wait for human sessions to expire.
 
 The command uses `sso:ListRegions` to verify the active primary Region, not a replica. An empty home-Region instance list alone does not prove absence. In an installation with identity disabled and no recorded Identity Center targets, pass `--no-organization-identity-center` only after independently confirming the organization has no instance in any Region.
 

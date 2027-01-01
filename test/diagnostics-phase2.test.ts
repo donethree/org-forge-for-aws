@@ -10,12 +10,13 @@ import { resolveAccessAssignments } from '../lib/access/resolve-access.js';
 import { diagnosticsPhase2Fixture } from './fixtures/diagnostics-phase2.js';
 import { nativeContext } from './fixtures/native-context.js';
 import { runPhase2 } from '../lib/pipeline/phase2.js';
+import { resolveProjectPipeline } from '../lib/access/project-pipeline-logs.js';
 
 // Rendering is the only substituted boundary: NO CDK synthesis. Native readers,
 // reconciliation, checkpoints, output validation, policy and deployment waves are real.
 vi.mock('../lib/pipeline/phase2-templates.js', () => ({
   defaultSynthStacks: () => {
-    const s = nativeContext(true, false).context.inventory.stacks.OrgForgeProjectPaymentsStack;
+    const s = nativeContext(true).context.inventory.stacks.OrgForgeProjectPaymentsStack;
     return [{ stackName: s.stackName, templateBody: JSON.stringify(s.template) }];
   },
   ownershipTemplate: (config: OrganizationConfig, identity: { instanceArn: string }, diagnostics?: PermissionSetDefinition, owner?: OwnedStackSnapshot) => {
@@ -87,7 +88,7 @@ test('enable resolves owner output before dependent waves and second reconciliat
   expect(f.writes.indexOf('deploy:OrgForgeAccessOwnershipStack')).toBeLessThan(f.writes.indexOf('deploy:OrgForgeAccessStack'));
   expect(f.writes.indexOf('deploy:OrgForgeAccessMemberAssignmentsStack')).toBeLessThan(f.writes.indexOf('deploy:OrgForgeAccessAssignmentsStack'));
   expect(diagnosticResources(f.native.get(memberKey)!.template)).toHaveLength(0);
-  expect(diagnosticResources(f.native.get(managementKey)!.template)).toHaveLength(4);
+  expect(diagnosticResources(f.native.get(managementKey)!.template)).toHaveLength(3);
   f.writes.length = 0; await run(f);
   expect(f.writes.filter((w) => w.startsWith('deploy:'))).toEqual([]);
 });
@@ -107,7 +108,7 @@ test('disable freezes identities/policy without log discovery and re-enable refr
   delete pipeline.template.Resources.Synth.Properties;
   f.config.identity.permissions.diagnostics.enabled = true; await run(f);
   expect(f.native.get(ownerKey)!.physicalIds).toEqual(owner.physicalIds);
-  expect(diagnosticResources(f.native.get(managementKey)!.template)).toHaveLength(4);
+  expect(diagnosticResources(f.native.get(managementKey)!.template)).toHaveLength(3);
   f.config.identity.permissions.diagnostics.enabled = false; f.config.identity.enabled = false; await run(f);
   expect(f.native.has(memberKey)).toBe(false); expect(f.native.has(managementKey)).toBe(false);
   expect(f.native.get(ownerKey)!.template).toEqual(owner.template); expect(f.native.get(groupKey)!.template).toEqual(groups.template);
@@ -122,10 +123,19 @@ test('unproven log scope stops before any topology/assignment mutation', async (
 
 test('registered project log discovery failure stops before any topology or assignment writes', async () => {
   const f = diagnosticsPhase2Fixture(); f.config.identity.permissions.diagnostics.enabled = true;
-  f.config.projects[0].pipelineDiagnostics = { pipelines: [{ name: 'PaymentsDelivery', stackName: 'PaymentsPipeline' }] };
+  const registration = { name: 'PaymentsDelivery', stackName: 'PaymentsPipeline', account: { environment: 'beta' } };
+  f.config.projects[0].pipelineDiagnostics = { pipelines: [registration] };
   await expect(run(f)).rejects.toThrow(/discovery.*wired/i);
-  f.deps.projectPipelineLogs = async () => { throw new Error('project logs unproven'); };
+  f.deps.projectPipelineLogs = async (config, context) => {
+    const location = resolveProjectPipeline(config, context.inventory, 'payments', 'PaymentsDelivery');
+    expect(location).toMatchObject({ accountId: '666666666666', region: 'us-west-2', profile: 'payments-beta-debug' });
+    throw new Error('project logs unproven');
+  };
   await expect(run(f)).rejects.toThrow('project logs unproven');
+  expect(f.writes).toEqual([]);
+  Reflect.deleteProperty(registration, 'account');
+  f.deps.projectPipelineLogs = async () => { throw new Error('discovery must not be reached'); };
+  await expect(run(f)).rejects.toThrow(/account/);
   expect(f.writes).toEqual([]);
 });
 
@@ -177,7 +187,7 @@ test('interrupted owner creation retries its recorded intent before assigning di
   await expect(run(f)).rejects.toThrow('interrupted');
   expect(f.native.has(groupKey)).toBe(false);
   await run(f);
-  expect(diagnosticResources(f.native.get(managementKey)!.template)).toHaveLength(4);
+  expect(diagnosticResources(f.native.get(managementKey)!.template)).toHaveLength(3);
 });
 
 test.each([false, true])('later project activation works after management provisioning, diagnostics=%s', async (diagnostics) => {

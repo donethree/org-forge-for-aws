@@ -27,7 +27,7 @@ const generatedPlaceholder = `import type { GeneratedConfig } from '../lib/confi
 // Disposable discovery projection, never ownership authority. Bootstrap fills these hints.
 const generated = {
   managementAccountId: '', organizationId: '', rootId: '', homeRegion: '',
-  ouIds: { infrastructure: '', applications: '' }, accountIds: { orgInfra: '', source: '' },
+  ouIds: { infrastructure: '', applications: '' }, accountIds: { orgInfra: '' },
   identityCenter: { instanceArn: '', identityStoreId: '' },
 } satisfies GeneratedConfig;
 export default generated;

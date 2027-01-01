@@ -7,8 +7,8 @@ import { parseInventoryManifest, ROOT_INVENTORY_STACK, type InventorySnapshot } 
 import { persistManifest } from '../inventory/manifest.js';
 import { projectStackName } from '../management/org-forge-project-stack.js';
 import { DELEGATED_ACCESS_STACK, MGMT_OWNERSHIP_STACK, MGMT_ASSIGNMENTS_STACK, MEMBER_ASSIGNMENTS_STACK } from '../access/permission-set-outputs.js';
-import { activeRepositoryProjects, APP_REPOS_STACK, CENTRAL_STACK, shouldProvisionCentralZone } from './target-selection.js';
-import { deploymentTargetSchema, isLegacyProjectDeliveryTarget, type DeploymentTarget } from './deployment-target.js';
+import { CENTRAL_STACK, shouldProvisionCentralZone } from './target-selection.js';
+import { deploymentTargetSchema, type DeploymentTarget } from './deployment-target.js';
 import { isAccountArchived } from '../lifecycle/retirement-state.js';
 export type { DeploymentTarget } from './deployment-target.js';
 
@@ -27,7 +27,7 @@ function target(kind: DeploymentTarget['kind'], accountId: string, region: strin
 /** Shared active selection for composer, deployment and later readiness checks. */
 export function desiredMemberTargets(input: { config: OrganizationConfig; generated: GeneratedConfig }): DeploymentTarget[] {
   const { config, generated } = input;
-  const { orgInfra, source, dns } = generated.accountIds;
+  const { orgInfra, dns } = generated.accountIds;
   const region = config.homeRegion;
   const targets = [target('member', orgInfra, region, 'OrganizationSourceStack', 'source'),
     target('member', orgInfra, region, 'OrganizationPipelineStack', 'pipeline')];
@@ -36,8 +36,6 @@ export function desiredMemberTargets(input: { config: OrganizationConfig; genera
     target('member', orgInfra, region, MEMBER_ASSIGNMENTS_STACK, 'assignments'),
   );
   if (shouldProvisionCentralZone(input)) targets.push(target('member', dns!, region, CENTRAL_STACK, 'dns'));
-  const projects = activeRepositoryProjects(config, generated);
-  if (projects.length) targets.push(target('member', source, region, APP_REPOS_STACK, 'source'));
   return targets;
 }
 
@@ -64,7 +62,7 @@ export function buildDeploymentManifest(input: { config: OrganizationConfig; con
     if (account.key === 'foundation/org-infra') {
       for (const region of account.regions) targets.push(target('bootstrap', account.accountId, region, 'CDKToolkit', 'baseline'));
     }
-    if (!['foundation/org-infra', 'foundation/source'].includes(account.key)) {
+    if (account.key !== 'foundation/org-infra') {
       targets.push(target('member', account.accountId, config.homeRegion, 'MemberBaselineStack', 'baseline', account.projectKey));
     }
   }
@@ -74,9 +72,8 @@ export function buildDeploymentManifest(input: { config: OrganizationConfig; con
     const old = deploymentTargetSchema.parse(raw);
     if (isAccountArchived(inventory, old.accountId)) continue;
     if (selected.has(old.key)) continue;
-    // Only an independently approved source-first cutover may change legacy trust.
-    const action = isLegacyProjectDeliveryTarget(old) ? 'preserve' : old.purpose === 'assignments' ? 'delete'
-      : ['pipeline', 'source'].includes(old.purpose) || old.purpose === 'baseline' && old.kind === 'member' ? 'deactivate' : 'preserve';
+    const action = old.purpose === 'assignments' ? 'delete'
+      : old.purpose === 'baseline' && old.kind === 'member' ? 'deactivate' : 'preserve';
     selected.set(old.key, { ...old, action });
   }
   const result = [...selected.values()];
@@ -99,14 +96,8 @@ export async function persistDeploymentManifest(deps: Parameters<typeof persistM
 }): Promise<void> {
   if (input.inventory.manifest.installation.installationId !== input.deployment.installationId) throw new Error('deployment installation identity mismatch');
   const previous = input.inventory.manifest.targets ?? [];
-  const legacy = previous.filter(isLegacyProjectDeliveryTarget);
-  const ordinary = input.deployment.targets.filter((t) => !isLegacyProjectDeliveryTarget(t));
-  for (const target of input.deployment.targets.filter(isLegacyProjectDeliveryTarget)) {
-    if (target.action !== 'preserve' || !legacy.some((old) => old.key === target.key)) {
-      throw new Error(`legacy project delivery target requires an approved source-first cutover: ${target.key}`);
-    }
-  }
+  const targets = input.deployment.targets;
   await persistManifest(deps, input.expectedFingerprint, parseInventoryManifest({ ...input.inventory.manifest,
-    accounts: input.inventory.accounts, targets: [...ordinary, ...legacy,
-      ...previous.filter((t) => !isLegacyProjectDeliveryTarget(t) && isAccountArchived(input.inventory, t.accountId) && !ordinary.some((next) => next.key === t.key))] }));
+    accounts: input.inventory.accounts, targets: [...targets,
+      ...previous.filter((t) => isAccountArchived(input.inventory, t.accountId) && !targets.some((next) => next.key === t.key))] }));
 }

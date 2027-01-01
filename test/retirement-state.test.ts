@@ -13,7 +13,7 @@ test('native inventory accepts explicit retirement evidence and preserves old in
 
 test.each(['foundation', 'foreign-key', 'wrong-stack-id', 'missing-proof', 'unfinished', 'not-deactivated'])('refuses invalid retirement authority: %s', (damage) => {
   const f = retirementFixture(); const raw = { ...structuredClone(f.live().manifest), retirements: { [f.accountId]: structuredClone(f.receipt) } };
-  if (damage === 'foundation') raw.retirements[f.accountId].accountKey = 'foundation/source';
+  if (damage === 'foundation') raw.retirements[f.accountId].accountKey = 'foundation/org-infra';
   if (damage === 'foreign-key') raw.retirements[f.accountId].accountKey = 'project/foreign/beta';
   if (damage === 'wrong-stack-id') raw.retirements[f.accountId].targets[f.target.key].stackId = f.native.stackId.replace(f.accountId, '999999999999');
   if (damage === 'missing-proof') raw.retirements[f.accountId].targets = {};

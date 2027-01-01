@@ -10,7 +10,6 @@ const config = {
   accountEmail: { domain: 'example.com', localPartPrefix: 'aws' },
   foundation: {
     orgInfra: { accountName: 'org-infra' },
-    source: { accountName: 'source' },
     dns: { accountName: 'dns', enabled: true },
   },
   identity: {

@@ -17,18 +17,18 @@ const targets = [
   target('member', '222222222222', 'OrgForgeAccessStack', 'identity-resources'),
   target('member', '222222222222', 'OrgForgeAccessMemberAssignmentsStack', 'assignments'),
   target('management', '111111111111', 'OrgForgeAccessAssignmentsStack', 'assignments'),
-  target('member', '333333333333', 'AppReposStack', 'source'),
+  target('member', '222222222222', 'OrganizationSourceStack', 'source'),
   { ...target('member', '666666666666', 'MemberBaselineStack', 'baseline'), projectKey: 'payments' },
 ];
 function manifest(enabled: boolean): DeploymentManifest {
   return { installationId, identityWork: enabled ? 'manage' : 'cleanup', targets: targets.map((t) => ({ ...t,
-    action: enabled ? 'deploy' : t.purpose === 'assignments' ? 'delete' : t.purpose === 'identity-resources' ? 'preserve' : 'deactivate' })) };
+    action: enabled ? 'deploy' : t.purpose === 'assignments' ? 'delete' : ['identity-resources', 'source'].includes(t.purpose) ? 'preserve' : 'deactivate' })) };
 }
 function templates(): Record<string, CfnTemplate> {
   return Object.fromEntries(targets.map((t) => [t.key, { Resources:
     t.purpose === 'identity-resources' ? { Reusable: { Type: t.kind === 'management' ? 'AWS::SSO::PermissionSet' : 'AWS::IdentityStore::Group', Properties: { Name: 'owned-identity' } } }
       : t.purpose === 'assignments' ? { Assignment: { Type: 'AWS::SSO::Assignment', Properties: { TargetId: '666666666666' } } }
-       : t.purpose === 'source' ? { Repo: { Type: 'AWS::CodeCommit::Repository', DeletionPolicy: 'Retain', Properties: { RepositoryName: 'payments' } } }
+       : t.purpose === 'source' ? { Repo: { Type: 'AWS::CodeCommit::Repository', DeletionPolicy: 'Retain', Properties: { RepositoryName: 'organization' } } }
          : { Access: { Type: 'AWS::IAM::Role', Properties: { RoleName: 'OrgForgeMemberDeployRole', AssumeRolePolicyDocument: { Statement: [{ Effect: 'Allow', Action: 'sts:AssumeRole', Principal: { AWS: 'arn:aws:iam::222222222222:root' } }] } } },
            Rule: { Type: 'AWS::Events::Rule', Properties: { State: 'ENABLED' } } },
   } as CfnTemplate]));
@@ -221,10 +221,10 @@ test('already-applied account inventory records native ownership without resubmi
 test('foreign-account target coordinates refuse before native reconciliation', async () => {
   const c = cloudFixture();
   try {
-    const foreign = target('member', '999999999999', 'AppReposStack', 'source');
+    const foreign = target('member', '999999999999', 'OrganizationSourceStack', 'source');
     await expect(c.fromFreshWorkspace({ installationId, identityWork: 'none', targets: [foreign] }, {
       [foreign.key]: { Resources: { Repo: { Type: 'AWS::CodeCommit::Repository', Properties: { RepositoryName: 'foreign' } } } },
-    })).rejects.toThrow(/native inventory|account|foreign/i);
+    })).rejects.toThrow(/native org-infra/i);
     expect(c.events).toEqual([]);
   } finally { rmSync(c.dir, { recursive: true }); }
 });

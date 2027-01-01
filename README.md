@@ -1,7 +1,7 @@
 # F[ORG]E
 
 Manage your AWS organization from a TypeScript configuration. F[ORG]E creates
-accounts, repositories and access, then keeps them in sync through a GitOps
+accounts and access, then keeps them in sync through a GitOps
 pipeline. Commit a configuration change, review it and approve the rollout.
 
 ## What it supports
@@ -10,7 +10,6 @@ pipeline. Commit a configuration change, review it and approve the rollout.
 - **Account provisioning** — create foundation accounts and project beta, prod
   and named sandbox accounts.
 - **Standalone imports** — manage an invited existing account without creating a project or adopting its workloads.
-- **Repositories** — create CodeCommit repositories with protected delivery branches.
 - **IAM Identity Center** — configure directory groups, permission sets, account
   assignments and delegated administration.
 - **Local profile setup** — `pnpm profiles setup --org` configures administrator
@@ -42,11 +41,10 @@ pipeline. Commit a configuration change, review it and approve the rollout.
 | --- | --- |
 | management | Owns the AWS organization, OUs, accounts and organization policies. |
 | org-infra | Hosts the organization repository, GitOps pipeline and delegated Identity Center administration. |
-| source | Hosts project repositories. |
 | dns (optional) | Hosts parent DNS zones. |
 | Project accounts | Run beta, prod and sandbox workloads. |
 
-You can start with just org-infra and source, and add projects later. F[ORG]E
+You can start with just org-infra, and add projects later. F[ORG]E
 creates new member accounts or can enroll existing invited accounts; it does not migrate workloads.
 
 ### Organization foundation, project-owned applications
@@ -54,13 +52,11 @@ creates new member accounts or can enroll existing invited accounts; it does not
 F[ORG]E manages the organization foundation. Projects choose whether, how and
 where to build and deploy. They own workloads, approvals, runtime permissions,
 ECR policies and cleanup. The platform does not deploy application code or
-require a pipeline, installer or toolkit. Direct project Git access is scoped
-to one repository; it does not grant deployment or shared-source administration.
+require a pipeline, installer or toolkit. Projects manage their own code and delivery.
 
 ### CICD and GitOps for your Organization.
 
-F[ORG]E  provisions the organization repository in org-infra account, separate from
-project repositories in source account. F[ORG]E comes with AWS CodePipeline V2 pipeline  
+F[ORG]E provisions the organization repository and an AWS CodePipeline V2 pipeline in org-infra
 that queues configuration changes and requires human approval. Once F[ORG]E is setup,
 all routine operations like creating new projects, creating test/sandbox accounts,
 creating prod accounts can be done with a simple check-in and approval in pipeline.
@@ -86,9 +82,9 @@ and direct email delivery to `billing.alertEmails`.
 ## Reference
 
 - [Organization account access](docs/ORG_ACCOUNT_ACCESS.md) — foundation profile setup, concrete tasks and troubleshooting.
-- [Project account access](docs/PROJECT_ACCOUNT_ACCESS.md) — project profile setup, Git, account administration and diagnostics.
+- [Project account access](docs/PROJECT_ACCOUNT_ACCESS.md) — project profile setup, account administration and diagnostics.
 - [Imported account access](docs/IMPORTED_ACCOUNT_ACCESS.md) — invite and enroll standalone accounts, then configure admin or diagnostics access.
-- [Git access](docs/GIT_ACCESS.md) — organization/project clone, push, pipeline access and approvals.
+- [Git access](docs/GIT_ACCESS.md) — organization clone, push, pipeline access and approvals.
 - [Diagnostics access](docs/GETTING_STARTED.md#read-only-diagnostics) — enable the dedicated read-only group and SSO profiles.
 - [Architecture](docs/ARCHITECTURE.md) — account layout, ownership, trust and deployment design.
 - [Optional SCP catalog](docs/SCP_CATALOG.md) — choose built-in controls for the root or a project OU.

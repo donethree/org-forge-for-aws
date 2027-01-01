@@ -14,7 +14,7 @@ const execution = '12345678-1234-1234-1234-123456789abc';
 const older = '22345678-1234-1234-1234-123456789abc';
 function fixture() {
   const f = nativeContext(true); f.config.identity.permissions.diagnostics.enabled = true;
-  f.config.projects[0].pipelineDiagnostics = { pipelines: [{ name: 'PaymentsDelivery', stackName: 'PaymentsPipeline' }] };
+  f.config.projects[0].pipelineDiagnostics = { pipelines: [{ name: 'PaymentsDelivery', stackName: 'PaymentsPipeline', account: { environment: 'beta' } }] };
   const selected: any = { pipelineName: 'OrgForgeOrganizationPipeline', pipelineExecutionId: execution, status: 'InProgress',
     artifactRevisions: [{ name: 'Source', revisionId: 'a'.repeat(40) }] };
   const actions: any[] = [{ pipelineExecutionId: execution, stageName: 'Approve', actionName: 'Approve', status: 'InProgress',
@@ -35,13 +35,13 @@ test('organization status automatically selects org-infra-debug and exact execut
   expect(report.execution?.artifactRevisions?.[0].revisionId).toBe('a'.repeat(40));
   expect(report.actions[0]).toMatchObject({ stageName: 'Approve', actionName: 'Approve', status: 'InProgress' });
 });
-test('project status routes source and environment pipelines without profile arguments', async () => {
+test('project status routes only through the explicitly registered environment without profile arguments', async () => {
   const f = fixture();
-  expect((await inspectPipeline(parsePipelineArgs(['status', '--project', 'payments', '--pipeline', 'PaymentsDelivery']), f.deps)).location.profile).toBe('source-debug');
-  f.config.projects[0].pipelineDiagnostics!.pipelines[0].account = { environment: 'beta' };
   f.config.projects[0].pipelineDiagnostics!.pipelines[0].region = 'eu-west-1';
   expect((await inspectPipeline(parsePipelineArgs(['status', '--project', 'payments', '--pipeline', 'PaymentsDelivery']), f.deps)).location)
     .toMatchObject({ profile: 'payments-beta-debug', accountId: '666666666666', region: 'eu-west-1' });
+  Reflect.deleteProperty(f.config.projects[0].pipelineDiagnostics!.pipelines[0], 'account');
+  await expect(inspectPipeline(parsePipelineArgs(['status', '--project', 'payments', '--pipeline', 'PaymentsDelivery']), f.deps)).rejects.toThrow(/explicit environment/);
 });
 test('explicit executions never fall back to newest execution, and empty history is distinct', async () => {
   const f = fixture(); f.deps.listExecutions = async () => { throw new Error('must not list unrelated executions'); };

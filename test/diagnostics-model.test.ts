@@ -15,11 +15,11 @@ test('default permission settings are independent for each parsed configuration'
   expect(validateOrganizationConfig(example).identity.permissions.diagnostics.enabled).toBe(false);
 });
 
-test('diagnostics is independently enabled without adding names to legacy declarations', () => {
+test('diagnostics is independently enabled without adding names to base declarations', () => {
   const config = validateOrganizationConfig({ ...example, identity: { ...example.identity, permissions: { diagnostics: { enabled: true } } } });
   expect(config.identity.permissions.diagnostics.enabled).toBe(true);
-  expect(config.identity.groups).toHaveLength(3);
-  expect(Object.keys(config.identity.permissionSets)).toHaveLength(6);
+  expect(config.identity.groups).toEqual(['OrgAdmins', 'ReleaseApprovers']);
+  expect(Object.keys(config.identity.permissionSets).sort()).toEqual(['OrganizationAdmin', 'PlatformOperator', 'ReleaseApprover']);
 });
 
 test.each([null, {}, { enabled: 'true' }, { enabled: true, sessionHours: 8 }, { enabled: true, policies: [] }])(

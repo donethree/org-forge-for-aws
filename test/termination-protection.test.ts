@@ -17,7 +17,6 @@ function fixture(mode: 'create' | 'update' | 'no-changes', effect: 'enabled' | '
   const fresh = rootTemplate();
   const manifest = initialManifest(inventoryFixture().installation, fresh);
   manifest.accounts['foundation/org-infra'].accountId = '222222222222';
-  manifest.accounts['foundation/source'].accountId = '333333333333';
   let live: CfnTemplate | null = mode === 'create' ? null : manifestTemplate(fresh, manifest);
   writeFileSync(join(dir, `${name}.template.json`), JSON.stringify(fresh));
   let enabled: boolean | undefined = false;
@@ -26,7 +25,7 @@ function fixture(mode: 'create' | 'update' | 'no-changes', effect: 'enabled' | '
   const events: string[] = [];
   const cfn = {
     async describeStacks() { events.push('read'); return { Stacks: live ? [{ StackName: stackName, StackStatus: status, EnableTerminationProtection: enabled,
-      Outputs: [{ OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' }, { OutputKey: 'SourceAccountId', OutputValue: '333333333333' },
+      Outputs: [{ OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' },
         { OutputKey: 'InfrastructureOuId', OutputValue: 'ou-infra' }, { OutputKey: 'ApplicationsOuId', OutputValue: 'ou-apps' }] }] : [] }; },
     async getTemplate() { return { TemplateBody: JSON.stringify(live) }; },
     async createChangeSet(input: Record<string, unknown>) {

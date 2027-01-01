@@ -4,8 +4,8 @@ import type { ProjectAccessPlanV1 } from '../lib/project-access/model.cjs';
 
 const plan: ProjectAccessPlanV1 = { version: 1, revision: 'a'.repeat(40), installationId: 'org-forge:111111111111:o-example',
   instanceArn: 'arn:aws:sso:::instance/ssoins-1234567890abcdef', identityStoreId: 'd-1234567890', homeRegion: 'us-west-2',
-  sourceAccountId: '333333333333', excludedAccountIds: ['111111111111', '222222222222'],
-  projects: [{ key: 'testapp', alias: 'testapp', repository: { arn: 'arn:aws:codecommit:us-west-2:333333333333:testapp', deliveryBranch: 'release' },
+  excludedAccountIds: ['111111111111', '222222222222'],
+  projects: [{ key: 'testapp', alias: 'testapp',
     environments: [{ key: 'beta', accountId: '555555555555' }, { key: 'prod-2', accountId: '666666666666' }] }] };
 
 function fakeIdentityCenter() {
@@ -53,7 +53,7 @@ describe('create-only reconciliation', () => {
   test('retired project markers reserve their alias even when grant names would not collide', async () => {
     const db = fakeIdentityCenter();
     db.groups.push({ name: 'testapp-ProdAdmins', id: 'old', description: 'org-forge:111111111111:o-example/project/retired/testapp/testapp-ProdAdmins' });
-    await expect(runtime.reconcileProjectAccess({ ...plan, projects: [{ ...plan.projects[0], environments: [] }] }, db.api)).rejects.toThrow(/alias/i);
+    await expect(runtime.reconcileProjectAccess({ ...plan, projects: [{ ...plan.projects[0], environments: [plan.projects[0].environments[0]] }] }, db.api)).rejects.toThrow(/alias/i);
     expect(db.writes).toEqual([]);
   });
 
@@ -66,13 +66,13 @@ describe('create-only reconciliation', () => {
   });
   test('unchanged stateless rerun and config removal perform no writes', async () => {
     const db = fakeIdentityCenter();
-    expect(await runtime.reconcileProjectAccess(plan, db.api)).toEqual({ revision: plan.revision, checkedProjects: 1, createdGroups: 5, createdSets: 6, createdAssignments: 6 });
+    expect(await runtime.reconcileProjectAccess(plan, db.api)).toEqual({ revision: plan.revision, checkedProjects: 1, createdGroups: 4, createdSets: 4, createdAssignments: 4 });
     db.writes.length = 0;
     const result = await runtime.reconcileProjectAccess(plan, db.api);
     expect(result).toMatchObject({ createdGroups: 0, createdSets: 0, createdAssignments: 0 });
     await runtime.reconcileProjectAccess({ ...plan, projects: [] }, db.api);
     expect(db.writes).toEqual([]);
-    expect(db.assignments).toHaveLength(6);
+    expect(db.assignments).toHaveLength(4);
   });
 
   test('refuses group collision and policy drift', async () => {
@@ -99,7 +99,7 @@ describe('create-only reconciliation', () => {
     expect(db.sets[0].inline).toBeUndefined();
     db.state.pending = false;
     await runtime.reconcileProjectAccess(plan, db.api);
-    expect(db.assignments).toHaveLength(6);
+    expect(db.assignments).toHaveLength(4);
   });
 
   test('indeterminate asynchronous creates fail without claiming success', async () => {
@@ -122,28 +122,6 @@ describe('create-only reconciliation', () => {
     await expect(runtime.reconcileProjectAccess(plan, db.api)).rejects.toThrow(/provision/i);
     expect(db.writes).toEqual([]);
   });
-});
-
-test('Git and maintainer policies constrain push and merge separately to exact repository and ref', async () => {
-  const db = fakeIdentityCenter(); await runtime.reconcileProjectAccess(plan, db.api);
-  const statements = (name: string): { Effect: string; Action: string[]; Resource: string; Condition?: unknown }[] =>
-    JSON.parse(db.sets.find((s) => s.name === name)!.inline!).Statement;
-  const git = statements('orgforge-testapp-git'); const merge = statements('orgforge-testapp-merge');
-  const repository = 'arn:aws:codecommit:us-west-2:333333333333:testapp';
-  expect([...git, ...merge].every((item) => item.Resource === repository)).toBe(true);
-  expect(git).toContainEqual({ Effect: 'Deny', Action: ['codecommit:GitPush'], Resource: repository, Condition: {
-    'ForAnyValue:StringNotLike': { 'codecommit:References': 'refs/heads/feature/*' }, Null: { 'codecommit:References': 'false' },
-  } });
-  expect(git.flatMap((item) => item.Action)).not.toContain('codecommit:MergePullRequestBySquash');
-  expect(merge.filter((item) => item.Action.includes('codecommit:MergePullRequestBySquash'))).toEqual([{
-    Effect: 'Allow', Action: ['codecommit:MergePullRequestBySquash'], Resource: repository, Condition: {
-      'ForAllValues:StringEquals': { 'codecommit:References': 'refs/heads/release' }, Null: { 'codecommit:References': 'false' },
-    },
-  }]);
-  expect(merge.flatMap((item) => item.Action)).not.toContain('codecommit:GitPush');
-  expect(merge.flatMap((item) => item.Action)).not.toContain('codecommit:OverridePullRequestApprovalRules');
-  const debug = statements('OrgForgeNonProdDebug');
-  expect(debug.every((item) => item.Resource !== '*' && item.Action.every((action: string) => /^(codepipeline|logs):/.test(action)))).toBe(true);
 });
 
 test('Identity Center pagination follows explicit empty pages and rejects a repeating token', async () => {
@@ -186,7 +164,7 @@ test('a falsy non-string pagination token cannot end a successful read', async (
 });
 
 const fixedCore = { version: 1, installationId: plan.installationId, homeRegion: 'us-west-2', managementAccountId: '111111111111', orgInfraAccountId: '222222222222' };
-const executionPin = { ...fixedCore, instanceArn: plan.instanceArn, identityStoreId: plan.identityStoreId, sourceAccountId: plan.sourceAccountId };
+const executionPin = { ...fixedCore, instanceArn: plan.instanceArn, identityStoreId: plan.identityStoreId };
 const savedPin = { Name: '/org-forge/project-access/v1/binding', Type: 'String', Version: 1, Value: JSON.stringify(executionPin) };
 
 function boundLambda(parameter: typeof savedPin | undefined, core: unknown = fixedCore) {
@@ -213,6 +191,34 @@ test('Lambda loads the exact protected parameter before opening Identity Center 
   await expect(handler({ ...plan, projects: [] })).resolves.toMatchObject({ revision: plan.revision, checkedProjects: 0 });
   expect(get).toHaveBeenCalledExactlyOnceWith({ Name: '/org-forge/project-access/v1/binding', WithDecryption: false }, 'us-west-2');
   expect(loads).toEqual(['@aws-sdk/client-ssm', '@aws-sdk/client-sso-admin', '@aws-sdk/client-identitystore']);
+});
+
+test('Lambda refuses a legacy source-bearing pin without opening Identity Center clients', async () => {
+  const { handler, loads } = boundLambda({ ...savedPin, Value: JSON.stringify({ ...executionPin, sourceAccountId: '333333333333' }) });
+  await expect(handler({ ...plan, projects: [] })).rejects.toThrow(/execution binding/i);
+  expect(loads).toEqual(['@aws-sdk/client-ssm']);
+});
+
+test.each([
+  { ...plan, sourceAccountId: '333333333333' },
+  { ...plan, projects: [{ ...plan.projects[0], repository: null }] },
+])('the Lambda rejects a source-bearing plan before accessing services', async (stalePlan) => {
+  const { handler, loads } = boundLambda(savedPin);
+  await expect(handler(stalePlan)).rejects.toThrow(/invalid project access plan/);
+  expect(loads).toEqual([]);
+});
+
+test.each([true, false])('shared permission sets require the full owner marker (full=%s)', async (full) => {
+  const db = fakeIdentityCenter();
+  await runtime.reconcileProjectAccess(plan, db.api);
+  const debug = db.sets.find(({ name }) => name === 'OrgForgeNonProdDebug')!;
+  expect(debug.owner).toBe(`${plan.installationId}/shared/OrgForgeNonProdDebug`);
+  if (!full) debug.owner = `${plan.installationId}/shared`;
+  db.writes.length = 0;
+  const retry = runtime.reconcileProjectAccess(plan, db.api);
+  if (full) await expect(retry).resolves.toMatchObject({ createdSets: 0 });
+  else await expect(retry).rejects.toThrow(/ownership/i);
+  expect(db.writes).toEqual([]);
 });
 
 test.each([

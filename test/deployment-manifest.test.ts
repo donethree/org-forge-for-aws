@@ -9,10 +9,10 @@ import { buildDeploymentManifest, persistDeploymentManifest, type DeploymentTarg
 import { deploymentTargetSchema } from '../lib/pipeline/deployment-target.js';
 import { templateFingerprint } from '../lib/inventory/manifest.js';
 
-function fixture(options: { repository?: string | false; enabled?: boolean; identity?: boolean } = {}) {
+function fixture(options: { enabled?: boolean; identity?: boolean } = {}) {
   const config = validateOrganizationConfig({ ...example, identity: { ...example.identity, enabled: options.identity ?? false },
     foundation: { ...example.foundation, dns: { ...example.foundation.dns, enabled: false } },
-    projects: [{ key: 'payments', templateVersion: '1.0', repository: options.repository ?? 'payments', scps: [], environments: { beta: { enabled: options.enabled ?? true,
+    projects: [{ key: 'payments', templateVersion: '1.0', scps: [], environments: { beta: { enabled: options.enabled ?? true,
       accountName: 'payments-beta', email: 'AWS+payments-beta@Example.com', deployRegions: ['eu-west-1'] } } }] });
   const { manifest, snapshots } = inventorySnapshots();
   Object.assign(snapshots.OrgForgeBootstrapStack.outputs, { RootId: 'r-example', InfrastructureOuId: 'ou-infra', ApplicationsOuId: 'ou-apps' });
@@ -25,10 +25,9 @@ function fixture(options: { repository?: string | false; enabled?: boolean; iden
   return { config, context };
 }
 
-test.each(['account-only', 'no-envs'])('repositories exist independently of workload account readiness for %s projects', (mode) => {
-  const f = fixture(mode === 'account-only' ? { repository: false } : { enabled: false });
+test.each([true, false])('project inventory and the org pipeline remain when environment enabled=%s', (enabled) => {
+  const f = fixture({ enabled });
   const manifest = buildDeploymentManifest({ ...f, previous: [] });
-  expect(manifest.targets.some((t) => t.stackName === 'AppReposStack')).toBe(mode !== 'account-only');
   expect(manifest.targets.filter((t) => t.purpose === 'pipeline').map((t) => t.stackName)).toEqual(['OrganizationPipelineStack']);
   expect(manifest.targets.some((t) => t.stackName === 'OrgForgeProjectPaymentsStack' && t.purpose === 'inventory')).toBe(true);
 });
@@ -51,23 +50,26 @@ test('the organization repository target stays deployable in org-infra across ma
   expect(organizationSources(fresh.targets)).toEqual([organizationSource]);
   const next = buildDeploymentManifest({ ...f, previous: fresh.targets });
   expect(organizationSources(next.targets)).toEqual([organizationSource]);
+  const pipeline = { ...organizationSource, stackName: 'OrganizationPipelineStack', key: 'member/222222222222/us-west-2/OrganizationPipelineStack',
+    purpose: 'pipeline', updateOwner: 'cdk-self-mutation' };
+  for (const manifest of [fresh, next]) expect(manifest.targets.filter((t) => t.purpose === 'pipeline')).toEqual([pipeline]);
 });
 
 test('prior inactive targets get explicit lifecycle actions rather than disappearing from authority', () => {
-  const f = fixture({ repository: false });
+  const f = fixture({ enabled: false });
   const previous: DeploymentTarget[] = [
     { key: 'management/111111111111/us-west-2/OrgForgeAccessAssignmentsStack', kind: 'management', accountId: '111111111111', region: 'us-west-2',
       stackName: 'OrgForgeAccessAssignmentsStack', action: 'deploy', purpose: 'assignments', updateOwner: 'foundation' },
     { key: 'member/222222222222/us-west-2/OrgForgeAccessStack', kind: 'member', accountId: '222222222222', region: 'us-west-2',
       stackName: 'OrgForgeAccessStack', action: 'deploy', purpose: 'identity-resources', updateOwner: 'foundation' },
-    { key: 'member/333333333333/us-west-2/AppReposStack', kind: 'member', accountId: '333333333333', region: 'us-west-2',
-      stackName: 'AppReposStack', action: 'deploy', purpose: 'source', updateOwner: 'foundation' },
+    { key: 'member/666666666666/us-west-2/MemberBaselineStack', kind: 'member', accountId: '666666666666', region: 'us-west-2',
+      stackName: 'MemberBaselineStack', action: 'deploy', purpose: 'baseline', updateOwner: 'foundation', projectKey: 'payments' },
   ];
   const manifest = buildDeploymentManifest({ ...f, previous });
   expect(manifest.identityWork).toBe('cleanup');
   expect(manifest.targets.find((t) => t.stackName === 'OrgForgeAccessAssignmentsStack')?.action).toBe('delete');
   expect(manifest.targets.find((t) => t.stackName === 'OrgForgeAccessStack')?.action).toBe('preserve');
-  expect(manifest.targets.find((t) => t.stackName === 'AppReposStack')?.action).toBe('deactivate');
+  expect(manifest.targets.find((t) => t.stackName === 'MemberBaselineStack')?.action).toBe('deactivate');
 });
 
 test('deployment target records are durable through the native root manifest/revision update, not a separate backend', async () => {
@@ -89,6 +91,9 @@ test('foreign-account or unsafe deletion records cannot become deployment author
 });
 
 test.each([
+  ['baseline', 'AppReposStack', '222222222222'],
+  ['baseline', 'OfP000000000000-AuthorBridge', '666666666666'],
+  ['baseline', 'OfP000000000000-Foundation', '222222222222'],
   ['delivery-source', 'OrgForgeDelivery0123456789abSource', '333333333333'],
   ['delivery-target', 'OrgForgeDelivery0123456789abTarget', '666666666666'],
 ])('an inactive %s draft record cannot become native deployment authority', (purpose, stackName, accountId) => {

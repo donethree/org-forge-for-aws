@@ -33,7 +33,7 @@ sso_registration_scopes = sso:account:access
 `;
 
 function native(mode = 'legacy') {
-  const f = nativeContext(true, false);
+  const f = nativeContext(true);
   f.config.identity.permissions.diagnostics.enabled = true;
   f.config.importedAccounts = [{ key, accountId, ouName: 'Legacy Payments' }];
   const inventory = f.context.inventory;
@@ -85,7 +85,7 @@ test.each(['legacy', 'external', 'owned'].flatMap((mode) => ['--import', '--impo
         if (profile === expectedName) expect(expected).toMatchObject({ accountId, role: debug ? 'sso:OrgForgeDiagnostics' : role,
           ...(debug ? {} : { roleId: 'AROAABCDEFGHIJKLMNOPQ' }) });
         else expect(profile).toBe(expectedAuth);
-      }, readRole, readStack: async () => { throw new Error('legacy stack discovery is not needed'); },
+      }, readRole,
       readImport: (requested) => readReadyImport({ key: requested, config, inventory, clients }),
     };
     expect((await setupProfiles(parseProfileArgs(['setup', flag, key, '--yes']), deps)).profiles).toEqual([expectedName]);

@@ -259,7 +259,6 @@ async function main(): Promise<BootstrapOutcome> {
 
   console.log(`bootstrap ${outcome.status}:
   org-infra: ${ids.accountIds.orgInfra}
-  source: ${ids.accountIds.source}
   repository: ${repoUrl}
   pipeline: OrgForgeOrganizationPipeline
 live acceptance remains unverified.`);

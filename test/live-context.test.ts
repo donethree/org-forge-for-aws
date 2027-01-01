@@ -19,7 +19,6 @@ function context() {
     permissionSetArns: { OrganizationAdmin: 'arn:aws:sso:::permissionSet/ssoins-1234567890123456/ps-1234567890123456' } } });
   return { version: 1, inventory, active: [
     { key: 'foundation/org-infra', accountId: '222222222222', regions: ['us-west-2'] },
-    { key: 'foundation/source', accountId: '333333333333', regions: ['us-west-2'] },
   ], generated };
 }
 

@@ -20,7 +20,7 @@ export async function applyBootstrapTargets(deps: DeploymentApplyDeps & {
   };
   const initial = await context();
   const manifest = buildDeploymentManifest({ config: input.config, context: initial, previous: initial.inventory.manifest.targets ?? [] });
-  const homeAccounts = new Set([initial.generated.accountIds.orgInfra, initial.generated.accountIds.source]);
+  const orgInfraAccountId = initial.generated.accountIds.orgInfra;
   const apply = async (select: (target: DeploymentTarget) => boolean) => {
     const live = await context();
     const scoped = { ...manifest, targets: manifest.targets.filter(select) };
@@ -29,7 +29,7 @@ export async function applyBootstrapTargets(deps: DeploymentApplyDeps & {
        freshTemplates: synthesizeMemberTemplates({ config: input.config, context: live, manifest: scoped, importControl: input.importControl }),
       expectedRootFingerprint: templateFingerprint(live.inventory.stacks[ROOT_INVENTORY_STACK].template) });
   };
-  await apply((t) => t.kind === 'bootstrap' && homeAccounts.has(t.accountId) && t.region === input.config.homeRegion || t.stackName === ROOT_INVENTORY_STACK);
+  await apply((t) => t.kind === 'bootstrap' && t.accountId === orgInfraAccountId && t.region === input.config.homeRegion || t.stackName === ROOT_INVENTORY_STACK);
   await apply((t) => t.kind === 'member' && t.stackName === 'OrganizationSourceStack');
   await deps.seedSource({ accountId: initial.generated.accountIds.orgInfra, region: input.config.homeRegion, repositoryName: 'organization', branch: 'main' });
   await apply((t) => t.kind === 'member' && t.stackName === 'OrganizationPipelineStack');

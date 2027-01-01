@@ -28,7 +28,7 @@ export async function runProjectAccessFromHandoff({ config, handoffPath, revisio
   const context = readProjectAccessHandoff(handoffPath, revision);
   const eligibleProjectKeys = selectNewProjectAccessKeys(context.inventory, config.projects.map(({ key }) => key));
   const plan = buildProjectAccessPlan({ config, generated: context.generated, revision, eligibleProjectKeys });
-  if (!plan || !plan.projects.some((project) => project.repository || project.environments.length)) return;
+  if (!plan || !plan.projects.some((project) => project.environments.length)) return;
   const expected = expectedProjectAccessBinding(binding, context);
   const prefix = `arn:aws:lambda:${binding.homeRegion}:${binding.orgInfraAccountId}:function:${PROJECT_ACCESS_FUNCTION}:`;
   const version = functionVersionArn.slice(prefix.length);
@@ -36,11 +36,9 @@ export async function runProjectAccessFromHandoff({ config, handoffPath, revisio
   const payload = Buffer.from(JSON.stringify(plan));
   if (payload.byteLength > MAX_PAYLOAD_BYTES) throw new Error('project access plan exceeds the synchronous Lambda payload limit');
   const projectConfigs = new Map(config.projects.map((p) => [p.key, p]));
-  const records = plan.projects.filter((p) => p.repository || p.environments.length).map((project) => {
+  const records = plan.projects.filter((p) => p.environments.length).map((project) => {
     const envs = new Map(projectEnvironments(projectConfigs.get(project.key)!).map((env) => [env.key, env]));
     return projectProfileCoordinates.parse({ version: 1, revision: plan.revision, key: project.key, alias: project.alias, ssoRegion: plan.homeRegion,
-      repository: project.repository ? { name: project.repository.arn.split(':').at(-1), accountId: plan.sourceAccountId, region: plan.homeRegion,
-        deliveryBranch: project.repository.deliveryBranch } : null,
       environments: project.environments.map((env) => ({ ...env, region: envs.get(env.key)?.deployRegions?.[0] ?? plan.homeRegion })) });
   });
   await ensureProjectAccessBinding(expected, deps.parameter);
@@ -50,7 +48,7 @@ export async function runProjectAccessFromHandoff({ config, handoffPath, revisio
   }
   let summary: Record<string, unknown> | undefined;
   try { summary = JSON.parse(Buffer.from(result.Payload).toString('utf8')); } catch { /* invalid response, handled below */ }
-  if (summary?.revision !== plan.revision || summary.checkedProjects !== plan.projects.length ||
+  if (Object.keys(summary ?? {}).length !== 5 || summary?.revision !== plan.revision || summary.checkedProjects !== plan.projects.length ||
       ['createdGroups', 'createdSets', 'createdAssignments'].some((key) => !Number.isSafeInteger(summary[key]) || Number(summary[key]) < 0)) {
     throw new Error('project access Lambda response did not confirm the approved revision and project count');
   }

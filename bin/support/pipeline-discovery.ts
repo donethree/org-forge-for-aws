@@ -11,13 +11,14 @@ export function validHelperLogGroup(value: unknown): value is string { return ty
 export function resolveHelperProjectPipeline(config: HelperConfig, inventory: InventorySnapshot, projectKey: string, name: string): HelperPipelineLocation {
   const project = config.projects.find((p) => p.key === projectKey); const registered = project?.pipelineDiagnostics?.pipelines.filter((p) => p.name === name);
   if (!project || registered?.length !== 1) throw new Error(`register pipeline ${name} in project ${projectKey} pipelineDiagnostics first`);
-  const registration = registered[0]; const accounts = selectHelperAccounts(config, inventory, 'inspect');
-  const env = registration.account && registration.account !== 'source' ? registration.account.environment : undefined;
-  const account = accounts.find((a) => env ? a.projectKey === projectKey && a.envKey === env : a.key === 'foundation/source');
+  const registration = registered[0];
+  const env = registration.account?.environment;
+  if (!env) throw new Error('pipeline diagnostics requires an explicit environment account');
+  const accounts = selectHelperAccounts(config, inventory, 'inspect');
+  const account = accounts.find((a) => a.projectKey === projectKey && a.envKey === env);
   const region = registration.region ?? config.homeRegion;
-  const regions = new Set([config.homeRegion, ...accounts.filter((a) => a.projectKey === projectKey).flatMap((a) => a.regions)]);
-  if (!account || !regions.has(region) || env && !account.regions.includes(region)) throw new Error('project pipeline account/region is not active');
-  return { installationId: inventory.manifest.installation.installationId, projectKey, name, stackName: registration.stackName, accountId: account.accountId, region, profile: env ? `${projectKey}-${env}-debug` : 'source-debug' };
+  if (!account?.regions.includes(region)) throw new Error('project pipeline account/region is not active');
+  return { installationId: inventory.manifest.installation.installationId, projectKey, name, stackName: registration.stackName, accountId: account.accountId, region, profile: `${projectKey}-${env}-debug` };
 }
 
 /** Local inspection proof only: never builds policy, changes ownership, or imports

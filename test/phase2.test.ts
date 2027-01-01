@@ -3,13 +3,13 @@ import { runPhase2 } from '../lib/pipeline/phase2.js';
 import { nativePhase2Fixture } from './fixtures/native-phase2.js';
 import { parseLiveContext } from '../lib/config/live-context.js';
 
-test('native-only phase2 ignores source IDs, persists disposable context and applies the complete target manifest', async () => {
+test('native-only phase2 ignores stale generated IDs, persists disposable context and applies the complete target manifest', async () => {
   const f = nativePhase2Fixture();
   const result = await runPhase2(f.deps, { config: f.config, previous: { ...f.context.generated, managementAccountId: '999999999999' }, extraManagementStacks: f.extraManagementStacks });
   expect(result.accountIds.orgInfra).toBe('222222222222');
   expect(result.accountIds.projects).toEqual({ payments: { beta: '666666666666' } });
   expect(f.writes).toContain('deploy:OrgForgeBillingStack');
-  expect(f.writes).toContain('deploy:AppReposStack');
+  expect(f.writes).not.toContain('deploy:AppReposStack');
   expect(f.writes.some((w) => w.includes('ProjectPipeline'))).toBe(false);
   expect(f.writes).toContain('deploy:MemberBaselineStack');
   expect([...f.native.keys()].some((k) => k.includes('CDKToolkit') && k.includes('666666666666'))).toBe(false);

@@ -22,14 +22,14 @@ export function resolveProjectPipeline(config: OrganizationConfig, inventory: In
   const project = config.projects.find((p) => p.key === projectKey);
   const registration = project?.pipelineDiagnostics?.pipelines.find((p) => p.name === name);
   if (!project || !registration) throw new Error(`register pipeline ${name} in project ${projectKey} pipelineDiagnostics first`);
+  const env = registration.account?.environment;
+  if (!env) throw new Error('pipeline diagnostics requires an explicit environment account');
   const active = selectActiveAccounts(config, inventory);
-  const env = registration.account && registration.account !== 'source' ? registration.account.environment : undefined;
-  const account = active.find((a) => env ? a.projectKey === projectKey && a.envKey === env : a.key === 'foundation/source');
+  const account = active.find((a) => a.projectKey === projectKey && a.envKey === env);
   const region = registration.region ?? inventory.manifest.installation.homeRegion;
-  const projectRegions = new Set([config.homeRegion, ...active.filter((a) => a.projectKey === projectKey).flatMap((a) => a.regions)]);
-  if (!account || !projectRegions.has(region) || (env && !account.regions.includes(region))) throw new Error('pipeline hosting account/region is not active for this project');
+  if (!account?.regions.includes(region)) throw new Error('pipeline hosting account/region is not active for this project');
   return { installationId: inventory.manifest.installation.installationId, projectKey, name, stackName: registration.stackName,
-    accountId: account.accountId, region, profile: env ? `${projectKey}-${env}-debug` : 'source-debug' };
+    accountId: account.accountId, region, profile: `${projectKey}-${env}-debug` };
 }
 
 export async function discoverProjectPipelineLogs(location: ProjectPipelineLocation, reader: ProjectPipelineReader): Promise<ProvenPipelineLogs> {

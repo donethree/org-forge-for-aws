@@ -47,7 +47,7 @@ export function createProjectAccessWriter(scope: Construct, binding: Organizatio
   });
 
   const region = { StringEquals: { 'aws:RequestedRegion': homeRegion } };
-  const ownerValues = [`${installationId}/project/*`, `${installationId}/shared/*`];
+  const ownerValues = [`${installationId}/shared/*`];
   const grant = (actions: string[], resources: string[], conditions: Record<string, unknown> = region) =>
     writer.addToRolePolicy(new iam.PolicyStatement({ actions, resources, conditions }));
   grant(['ssm:GetParameter'], [parameterArn(binding)]);

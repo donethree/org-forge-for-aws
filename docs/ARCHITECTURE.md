@@ -12,13 +12,11 @@ cover Git destinations, regions, budget contacts and runtime requirements.
   management-owned permission set resources; no workload stores or pipelines.
 - **org-infra**: organization repository, self-updating GitOps pipeline and artifacts, delegated Identity
   Center resources and foundation reconciliation.
-- **source**: application repositories. The platform does not place project
-  pipelines, jobs or artifacts there or create application forwarding roles.
 - **dns**: optional retained bare parent zones (`createHostedZone`). Project CDK
   owns application zones; registrar changes remain manual.
 - **Project accounts**: newly provisioned beta/prod/named sandbox accounts. The
-  platform creates accounts, access and protected repositories; projects
-  bootstrap their own CDK toolkits and own their workloads.
+  platform creates accounts and access; projects manage their own repositories,
+  pipelines, workloads and any CDK toolkits.
 
 An existing standalone account becomes the management account when it creates
 the organization; no root-user conversion is involved. Keep project workloads
@@ -137,7 +135,7 @@ operator acknowledgement, not an automated platform guarantee.
 
 Organization CI reconciles config with native ownership and dependency-ordered,
 per-stack checkpoints. The platform toolkit covers org-infra only. Asset-free
-native platform stacks (member access, repositories and DNS) default to
+native platform stacks (member access, organization repository and DNS) default to
 bootstrapless synthesis and require no target toolkit
 SSM version parameter or asset publishing. These defaults reject file/Docker
 assets; asset-bearing changes need an explicit deployment design. The organization
@@ -145,7 +143,7 @@ pipeline keeps normal CDK synthesis and its org-infra toolkit.
 Identity-disabled fresh installs make no identity calls; disabling managed identity
 deletes/waits only assignment stacks and retains reusable groups/sets. OrganizationAdmin is the
 management-owned permission set. Management executes all its assignments, including
-those targeting org-infra, source, optional DNS and project accounts. Identity
+those targeting org-infra, optional DNS and project accounts. Identity
 Center does not allow a delegated administrator to manage permission sets already
 provisioned in management. Routing follows the permission set's management context,
 not the target account: delegated org-infra owns the groups, delegated-only sets
@@ -154,7 +152,7 @@ and their assignments; shared-set assignments belong to management's
 Assignment tuple identities stay stable when declarations are reordered.
 
 Optional `identity.permissions.diagnostics.enabled` derives an additional `OrgForgeDiagnostics`
-group and permission set without changing the legacy three-group/six-set config
+group and permission set without changing the two-group/three-set config
 contract. Management owns the single custom-policy set (`PT1H`); delegated
 org-infra owns its group, but management executes diagnostics assignments for
 **every** eligible target account. Management assignments are a second wave after
@@ -170,13 +168,10 @@ is required before mutation on first enablement as well as upgrades. Output
 projection distinguishes not-yet-created diagnostics from a lost owned output.
 Native provisioning and wiring checks do not establish effective SSO permissions.
 
-Repository creation does not depend on an enabled/discovered account. A
-`repository:false` declaration is account-only. Org-forge must not adopt external
-application pipeline/support stacks as update/delete targets. Project pipeline
-approvals are project-owned — the platform `ReleaseApprover` permission set
-approves only the organization pipeline. Project Git and merge grants are scoped
-to an exact repository in the shared source account; project admins do not get a
-source admin grant from their project account role.
+The single platform repository is `organization`. Org Forge does not adopt
+external application pipeline/support stacks as update/delete targets. Project
+pipeline approvals are project-owned; `ReleaseApprover` approves only the
+organization pipeline.
 
 ## Trust and verification boundaries
 
@@ -187,11 +182,6 @@ machine trust are separate. Direct project setup uses the caller's SSO portal,
 not a management role chain. Project admin grants are scoped to the assigned
 account and subject to organization guardrails. Reconcile, the access writer,
 and the CLI do not verify effective isolation for individual grants.
-
-Existing `AuthorBridge` paths are not a supported project access workflow.
-Ordinary Reconcile preserves them without creating or restoring trust. A separately
-approved cutover verifies continuity and removal of source trust from both `Author`
-and `SourceDeploy` before deactivating the selected member bridge.
 
 For human login, follow [account setup](GETTING_STARTED.md#open-org-infra-before-identity-center-access-is-available).
 Management-origin console switching and CLI role profiles work before member

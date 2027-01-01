@@ -21,7 +21,7 @@ function declarations(config: OrganizationConfig): Declaration[] {
     const key = name === 'orgInfra' ? 'org-infra' : name;
     result.push({ key: `foundation/${key}`, kind: 'foundation', accountName: account.accountName,
       email: foundationEmail(config.accountEmail, account.accountName), enabled: !('enabled' in account) || account.enabled,
-      regions: [config.homeRegion], stackName: ['org-infra', 'source'].includes(key) ? ROOT_INVENTORY_STACK : 'OrgForgeFoundationStack',
+      regions: [config.homeRegion], stackName: key === 'org-infra' ? ROOT_INVENTORY_STACK : 'OrgForgeFoundationStack',
       outputKey: `${name === 'orgInfra' ? 'OrgInfra' : name[0].toUpperCase() + name.slice(1)}AccountId` });
   }
   for (const project of config.projects) {
@@ -67,6 +67,12 @@ export function selectActiveAccounts(config: OrganizationConfig, inventory: Inve
     return [{ key: identity.key, accountId: identity.accountId, regions: declaration.regions,
       ...(identity.projectKey ? { projectKey: identity.projectKey, envKey: identity.envKey } : {}) }];
   });
+}
+
+export function nativeProjectOwner(accounts: InventorySnapshot['accounts'], projectKey: string): string | undefined {
+  const owners = new Set(Object.values(accounts).filter((a) => a.kind === 'project' && a.projectKey === projectKey).map((a) => a.stackName));
+  if (owners.size > 1) throw new Error(`ambiguous native project stack ownership: ${projectKey}`);
+  return owners.values().next().value;
 }
 
 function references(value: unknown): string[] {
@@ -158,9 +164,7 @@ export function reconcileTopology(input: {
   const identities = structuredClone(inventory.accounts);
   const ownerNames = new Map<string, string>();
   for (const project of config.projects) {
-    const owners = [...new Set(Object.values(identities).filter((a) => a.projectKey === project.key).map((a) => a.stackName))];
-    if (owners.length > 1) throw new Error(`ambiguous native project stack ownership: ${project.key}`);
-    const desiredName = projectStackName(project.key); const owner = owners[0];
+    const desiredName = projectStackName(project.key); const owner = nativeProjectOwner(identities, project.key);
     if (owner && owner !== desiredName) {
       ownerNames.set(desiredName, owner);
       if (templates[desiredName]) {

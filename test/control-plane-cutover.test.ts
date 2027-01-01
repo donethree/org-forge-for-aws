@@ -44,7 +44,7 @@ test('a fresh CODE_ZIP workspace reconciles from native state and never rewrites
     expect(parseLiveContext(JSON.parse(readFileSync(join(dir, 'context.json'), 'utf8'))).generated.accountIds.orgInfra).toBe('222222222222');
     expect(pipeline.template).toEqual(original);
     expect(f.writes).not.toContain('deploy:OrganizationPipelineStack');
-    expect(f.writes).toContain('deploy:AppReposStack');
+    expect(f.writes).toContain('deploy:MemberBaselineStack');
     const manifest = (await f.loadNative()).manifest;
     expect(manifest.targets!.filter((t) => t.purpose === 'pipeline').map((t) => t.stackName)).toEqual(['OrganizationPipelineStack']);
     const verdict = await f.deps.verifyOrg({ installationId: manifest.installation.installationId, identityWork: 'none', targets: manifest.targets! });

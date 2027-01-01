@@ -8,6 +8,16 @@ test('installation identity binds the management account and organization, not t
     .toBe('org-forge:111111111111:o-example');
 });
 
+test('the removed foundation/source identity is not native inventory authority', () => {
+  const f = inventoryFixture();
+  (f.accounts as Record<string, unknown>)['foundation/source'] = {
+    key: 'foundation/source', kind: 'foundation', stackName: 'OrgForgeBootstrapStack',
+    logicalId: 'SourceAccountB456', outputKey: 'SourceAccountId',
+    accountName: 'source', email: 'aws+source@example.com', accountId: '333333333333',
+  };
+  expect(() => parseInventoryManifest(f)).toThrow();
+});
+
 test('round trips original native identity properties without rewriting email or logical IDs', () => {
   const result = parseInventoryManifest(inventoryFixture());
   expect(result.accounts['project/payments/beta']).toEqual({
@@ -38,10 +48,13 @@ test.each([
 
 test('refuses two identities bound to the same native resource or output', () => {
   const f = inventoryFixture();
-  f.accounts['foundation/source'].logicalId = 'OrgInfraAccountA123';
+  const beta = f.accounts['project/payments/beta'];
+  const prod = { ...beta, key: 'project/payments/prod', envKey: 'prod', accountId: '777777777777', email: 'other@example.com', outputKey: 'ProdAccountId' };
+  Object.assign(f.accounts, { [prod.key]: prod });
+  f.stacks.OrgForgeProjectPaymentsStack.accountKeys.push(prod.key);
   expect(() => parseInventoryManifest(f)).toThrow(/binding/i);
-  f.accounts['foundation/source'].logicalId = 'SourceAccountB456';
-  f.accounts['foundation/source'].outputKey = 'OrgInfraAccountId';
+  prod.logicalId = 'ProdAccountB456';
+  prod.outputKey = beta.outputKey;
   expect(() => parseInventoryManifest(f)).toThrow(/binding/i);
 });
 

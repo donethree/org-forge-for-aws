@@ -66,7 +66,6 @@ export function rediscoverGenerated(input: RediscoverInput): GeneratedConfig {
     },
     accountIds: {
       orgInfra: bootstrapOrPrevious(bootstrap, input.previous.accountIds.orgInfra, 'OrgForgeBootstrapStack', 'OrgInfraAccountId'),
-      source: bootstrapOrPrevious(bootstrap, input.previous.accountIds.source, 'OrgForgeBootstrapStack', 'SourceAccountId'),
       ...(config.foundation.dns.enabled ? { dns: required(foundation, 'OrgForgeFoundationStack', 'DnsAccountId') } : {}),
       projects,
     },

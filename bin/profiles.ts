@@ -11,10 +11,10 @@ import { projectProfileRuntime } from './support/project-profile-runtime.js';
 export const PROFILE_HELP = `usage: pnpm profiles setup --org | --org-debug | --project <key> | --project-debug <key> | --import <key> | --import-debug <key> [--dry-run] [--yes]
 --org: administrator profiles only, reusing the prerequisite management role/session.
 --org-debug: diagnostics profiles only; requires --org setup and deployed diagnostics access.
---project <key>: direct SSO for this project's assigned Git, PR maintainer and environment admin roles.
+--project <key>: direct SSO for this project's assigned environment admin roles.
 --project-debug <key>: direct SSO for this project's assigned environment debug roles.
-Project targets: --source-account <id> (Git/merge) and/or repeat --env-account <key>=<id>[@<region>].
-Project debug requires environment targets only. --alias <alias> overrides the default project key.
+Project setup requires --env-account <key>=<id>[@<region>] (repeatable).
+--alias <alias> overrides the default project key.
 Project login: --sso-session <name> or --sso-start-url <url> --sso-region <region>; no --org setup required.
 --import <key>: standalone imported account administrator only; requires --org setup.
 --import-debug <key>: standalone imported account diagnostics only; requires --org-debug setup, never administrator login.

@@ -19,18 +19,16 @@ export function templateFingerprint(template: CfnTemplate): string {
 }
 
 export function initialManifest(installation: InstallationIdentity, bootstrap: CfnTemplate): InventoryManifest {
-  const accounts: Record<string, AccountIdentity> = {};
-  for (const [name, outputKey] of [['org-infra', 'OrgInfraAccountId'], ['source', 'SourceAccountId']]) {
-    const output = bootstrap.Outputs?.[outputKey] as { Value?: { 'Fn::GetAtt'?: string[] } } | undefined;
-    const [logicalId, attribute] = output?.Value?.['Fn::GetAtt'] ?? [];
-    const resource = bootstrap.Resources[logicalId];
-    if (resource?.Type !== 'AWS::Organizations::Account' || attribute !== 'AccountId') {
-      throw new Error(`bootstrap is missing a native account output binding: ${outputKey}`);
-    }
-    const key = `foundation/${name}`;
-    accounts[key] = { key, kind: 'foundation', stackName: ROOT_INVENTORY_STACK, logicalId, outputKey,
-      accountName: resource.Properties?.AccountName as string, email: resource.Properties?.Email as string };
+  const outputKey = 'OrgInfraAccountId';
+  const output = bootstrap.Outputs?.[outputKey] as { Value?: { 'Fn::GetAtt'?: string[] } } | undefined;
+  const [logicalId, attribute] = output?.Value?.['Fn::GetAtt'] ?? [];
+  const resource = bootstrap.Resources[logicalId];
+  if (resource?.Type !== 'AWS::Organizations::Account' || attribute !== 'AccountId') {
+    throw new Error(`bootstrap is missing a native account output binding: ${outputKey}`);
   }
+  const key = 'foundation/org-infra';
+  const accounts = { [key]: { key, kind: 'foundation', stackName: ROOT_INVENTORY_STACK, logicalId, outputKey,
+    accountName: resource.Properties?.AccountName, email: resource.Properties?.Email } };
   return parseInventoryManifest({ version: 1, installation, accounts, stacks: {} });
 }
 
