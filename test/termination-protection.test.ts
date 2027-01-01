@@ -9,6 +9,7 @@ import { initialManifest, manifestTemplate } from '../lib/inventory/manifest.js'
 import type { CfnTemplate } from '../lib/inventory/types.js';
 import { inventoryFixture } from './fixtures/inventory.js';
 import synthetic from './fixtures/config.js';
+import { missingRoot } from './fixtures/genesis-native.js';
 
 const name = 'OrgForgeBootstrapStack';
 const config = validateOrganizationConfig(synthetic);
@@ -25,9 +26,9 @@ function fixture(mode: 'create' | 'update' | 'no-changes', effect: 'enabled' | '
   let changeSetHook = () => {};
   const events: string[] = [];
   const cfn = {
-    async describeStacks() { events.push('read'); return { Stacks: live ? [{ StackName: stackName, StackStatus: status, EnableTerminationProtection: enabled,
+    async describeStacks() { events.push('read'); if (!live) throw missingRoot(); return { Stacks: [{ StackName: stackName, StackStatus: status, EnableTerminationProtection: enabled,
       Outputs: [{ OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' }, { OutputKey: 'SourceAccountId', OutputValue: '333333333333' },
-        { OutputKey: 'InfrastructureOuId', OutputValue: 'ou-infra' }, { OutputKey: 'ApplicationsOuId', OutputValue: 'ou-apps' }] }] : [] }; },
+        { OutputKey: 'InfrastructureOuId', OutputValue: 'ou-infra' }, { OutputKey: 'ApplicationsOuId', OutputValue: 'ou-apps' }] }] }; },
     async getTemplate() { return { TemplateBody: JSON.stringify(live) }; },
     async createChangeSet(input: Record<string, unknown>) {
       events.push('changeset');

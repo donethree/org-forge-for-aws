@@ -14,6 +14,7 @@ import example from './fixtures/config.js';
 import { inventoryFixture } from './fixtures/inventory.js';
 import { initialManifest, manifestTemplate } from '../lib/inventory/manifest.js';
 import type { CfnTemplate } from '../lib/inventory/types.js';
+import { missingRoot } from './fixtures/genesis-native.js';
 
 const exampleConfig = example as unknown as OrganizationConfig;
 
@@ -71,7 +72,7 @@ test('creates stack when absent and returns outputs', async () => {
   const dir = synthDirWithTemplate();
   const run = fakeRun();
   const cfn = {
-    describeStacks: vi.fn().mockResolvedValueOnce({ Stacks: [] }).mockResolvedValue({ Stacks: [outputsStack()] }),
+    describeStacks: vi.fn().mockRejectedValueOnce(missingRoot()).mockResolvedValue({ Stacks: [outputsStack()] }),
     createChangeSet: vi.fn().mockResolvedValue({}),
     executeChangeSet: vi.fn().mockResolvedValue({}),
     waitFor: vi.fn().mockResolvedValue({}),
@@ -86,6 +87,15 @@ test('creates stack when absent and returns outputs', async () => {
   expect(cfn.executeChangeSet).toHaveBeenCalledWith(expect.objectContaining({ ChangeSetName: createdName }));
   expect(run).toHaveBeenCalledWith('pnpm', ['synth', STACK, '-c', 'orgForgeBootstrap=true'], expect.anything());
 });
+
+test.each([{}, { Stacks: [] }, { Stacks: [outputsStack(), outputsStack()] }, missingRoot('AnotherStack'), new Error('AccessDenied')])(
+  'uncertain named-root evidence never submits a CREATE', async (response) => {
+    const cfn = { describeStacks: vi.fn(async () => { if (response instanceof Error) throw response; return response; }),
+      createChangeSet: vi.fn(), executeChangeSet: vi.fn(), waitFor: vi.fn() };
+    await expect(ensureManagementStack({ cfn, run: fakeRun(), synthDir: synthDirWithTemplate() },
+      { config: exampleConfig, rootId: 'r-ab12' })).rejects.toThrow();
+    expect(cfn.createChangeSet).not.toHaveBeenCalled();
+  });
 
 test('updates existing stack without recreating accounts', async () => {
   const dir = synthDirWithTemplate();

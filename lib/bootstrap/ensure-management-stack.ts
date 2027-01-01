@@ -3,11 +3,11 @@ import { join } from 'node:path';
 import type { runCommand } from './run-command.js';
 import type { OrganizationConfig } from '../config/schema.js';
 import { createReadyChangeSet } from './change-sets.js';
-import { initialManifest, manifestTemplate, templateFingerprint } from '../inventory/manifest.js';
-import { parseInventoryManifest, type CfnTemplate, type InstallationIdentity } from '../inventory/types.js';
+import { genesisCreateToken, initialManifest, initialManifestTemplate, manifestTemplate, templateFingerprint, type CreatedOrganization } from '../inventory/manifest.js';
+import { isNativeRootStackArn, parseInventoryManifest, type CfnTemplate, type InstallationIdentity } from '../inventory/types.js';
 import { buildDeploymentTrustTemplate, deploymentRole, preserveDeploymentTrust, withNativeTrustBinding } from './deployment-trust.js';
 import { ensureRootProtection } from './termination-protection.js';
-import type { DescribeChangeSetCommandInput, DescribeChangeSetCommandOutput } from '@aws-sdk/client-cloudformation';
+import { CloudFormationServiceException, type DescribeChangeSetCommandInput, type DescribeChangeSetCommandOutput } from '@aws-sdk/client-cloudformation';
 export { buildDeploymentTrustTemplate, preserveDeploymentTrust } from './deployment-trust.js';
 
 export interface StackOutput {
@@ -42,6 +42,7 @@ export interface EnsureStackInput {
   rootId: string;
   stackName?: string;
   installation?: InstallationIdentity;
+  createdOrganization?: CreatedOrganization;
 }
 export interface FoundationIds {
   ouIds: { infrastructure: string; applications: string };
@@ -70,6 +71,22 @@ function readTemplate(synthDir: string): string {
   return readFileSync(join(synthDir, TEMPLATE_FILE), 'utf8');
 }
 
+/** A successful response with zero/multiple rows is not named-stack absence or exact readback. */
+async function readNativeRoot(cfn: CfnClient, nameOrArn: string, allowAbsent = false): Promise<StackSummary | null> {
+  try {
+    const { Stacks } = await cfn.describeStacks({ StackName: nameOrArn });
+    if (!Array.isArray(Stacks) || Stacks.length !== 1 || Stacks[0]?.StackName !== 'OrgForgeBootstrapStack' ||
+        (nameOrArn !== 'OrgForgeBootstrapStack' && Stacks[0].StackId !== nameOrArn)) {
+      throw new Error('native bootstrap root stack identity is unavailable or ambiguous');
+    }
+    return Stacks[0];
+  } catch (error) {
+    if (allowAbsent && error instanceof CloudFormationServiceException && error.name === 'ValidationError' && error.$metadata?.httpStatusCode === 400 &&
+        error.message === `Stack with id ${nameOrArn} does not exist`) return null;
+    throw error;
+  }
+}
+
 function outputMap(stack: StackSummary): Map<string, string> {
   return new Map((stack.Outputs ?? []).map((o) => [o.OutputKey ?? '', o.OutputValue ?? '']));
 }
@@ -86,16 +103,19 @@ function toIds(stack: StackSummary): FoundationIds {
   };
 }
 
-async function protectRoot(cfn: CfnClient): Promise<void> {
+async function protectRoot(cfn: CfnClient, rootArn?: string): Promise<void> {
+  const nameOrArn = rootArn ?? 'OrgForgeBootstrapStack';
   await ensureRootProtection({
     async read() {
-      const stack = await describeStackOrNull(cfn, 'OrgForgeBootstrapStack');
-      if (!stack || typeof stack.EnableTerminationProtection !== 'boolean') throw new Error('native root termination protection state is unavailable: inspect CloudFormation before continuing');
+      const stack = rootArn ? await readNativeRoot(cfn, rootArn) : await describeStackOrNull(cfn, nameOrArn);
+      if (!stack || (rootArn && stack.StackStatus !== 'CREATE_COMPLETE') || typeof stack.EnableTerminationProtection !== 'boolean') {
+        throw new Error('native root termination protection state is unavailable: inspect CloudFormation before continuing');
+      }
       return { stackName: stack.StackName ?? '', status: stack.StackStatus ?? '', enabled: stack.EnableTerminationProtection };
     },
     async enable() {
       if (!cfn.updateTerminationProtection) throw new Error('native root termination protection API wiring is required');
-      await cfn.updateTerminationProtection({ StackName: 'OrgForgeBootstrapStack', EnableTerminationProtection: true });
+      await cfn.updateTerminationProtection({ StackName: nameOrArn, EnableTerminationProtection: true });
     },
   }, 'OrgForgeBootstrapStack');
 }
@@ -111,19 +131,49 @@ export async function ensureManagementStack(deps: EnsureStackDeps, input: Ensure
   await run('pnpm', ['synth', stackName, '-c', 'orgForgeBootstrap=true'], {});
   let templateBody = readTemplate(synthDir);
 
-  const existing = await describeStackOrNull(cfn, stackName);
+  const existing = await readNativeRoot(cfn, stackName, true);
   if (!existing) {
     const fresh = JSON.parse(templateBody) as CfnTemplate;
-    const stamped = input.installation
-      ? JSON.stringify(manifestTemplate(fresh, initialManifest(input.installation, fresh))) : templateBody;
-    await createReadyChangeSet(cfn, { stackName, changeSetType: 'CREATE', templateBody: stamped,
-      ...(input.installation ? { tags: { 'org-forge:installation': input.installation.installationId } } : {}),
+    const { installation, createdOrganization } = input;
+    if (createdOrganization && (!installation || createdOrganization.rootId !== input.rootId || !cfn.getTemplate)) {
+      throw new Error('verified organization coordinates and native template readback are required for a portal baseline');
+    }
+    const stamped = installation && (createdOrganization ? initialManifestTemplate(fresh, installation, createdOrganization) :
+      manifestTemplate(fresh, initialManifest(installation, fresh)));
+    let createArn: string | undefined;
+    await createReadyChangeSet(cfn, { stackName, changeSetType: 'CREATE', templateBody: stamped ? JSON.stringify(stamped) : templateBody,
+      ...(installation ? { tags: { 'org-forge:installation': installation.installationId } } : {}),
+      ...(createdOrganization && installation && stamped ? { pinCreate: (native, changeSetName) => {
+        const arn = native?.StackId;
+        const prefix = `arn:aws:cloudformation:${installation.homeRegion}:${installation.managementAccountId}:changeSet/${changeSetName}/`;
+        if (!isNativeRootStackArn(arn, installation) || !native?.Id?.startsWith(prefix) ||
+            !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(native.Id.slice(prefix.length))) {
+          throw new Error('native bootstrap CREATE identities are unavailable or foreign');
+        }
+        createArn = arn;
+        return { StackName: arn, ChangeSetName: native.Id, ClientRequestToken: genesisCreateToken(arn, parseInventoryManifest(stamped.Metadata?.OrgForgeInventory)) };
+      } } : {}),
     });
-    await cfn.waitFor('StackCreateComplete', { StackName: stackName });
-    const created = await describeStackOrNull(cfn, stackName);
+    if (createdOrganization && !createArn) throw new Error('native portal baseline CREATE identity was not pinned');
+    const nameOrArn = createArn ?? stackName;
+    await cfn.waitFor('StackCreateComplete', { StackName: nameOrArn });
+    const created = createArn ? await readNativeRoot(cfn, createArn) : await describeStackOrNull(cfn, stackName);
     if (!created) throw new Error(`stack ${stackName} vanished after create: recovery: inspect CloudFormation before retrying`);
+    if (createArn) {
+      if (created.StackStatus !== 'CREATE_COMPLETE' ||
+          created.Tags?.filter(t => t.Key === 'org-forge:installation').length !== 1 ||
+          !created.Tags.some(t => t.Key === 'org-forge:installation' && t.Value === installation?.installationId)) {
+        throw new Error('native bootstrap CREATE ownership or state could not be verified');
+      }
+    }
     const ids = toIds(created);
-    await protectRoot(cfn);
+    await protectRoot(cfn, createArn);
+    if (createArn && stamped) {
+      const readback = await cfn.getTemplate!({ StackName: createArn });
+      if (!readback.TemplateBody || templateFingerprint(JSON.parse(readback.TemplateBody)) !== templateFingerprint(stamped)) {
+        throw new Error('native bootstrap CREATE template did not verify; recovery: inspect the protected root before retrying');
+      }
+    }
     return ids;
   }
 

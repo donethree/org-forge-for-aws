@@ -15,6 +15,13 @@ export interface InstallationIdentity {
   homeRegion: string;
 }
 
+export function isNativeRootStackArn(value: unknown, installation: InstallationIdentity): value is string {
+  const prefix = `arn:aws:cloudformation:${installation.homeRegion}:${installation.managementAccountId}:stack/${ROOT_INVENTORY_STACK}/`;
+  return typeof value === 'string' && value.startsWith(prefix) && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value.slice(prefix.length));
+}
+
+const portalBaselineSchema = z.strictObject({ version: z.literal(1), kind: z.literal('organization-created'), rootId: z.string().regex(/^r-[a-z0-9]{4,32}$/) });
+
 export interface CfnResource {
   Type: string;
   Properties?: Record<string, unknown>;
@@ -42,6 +49,8 @@ export interface AccountIdentity {
 export interface InventoryManifest {
   version: 1;
   installation: InstallationIdentity;
+  /** Organization creation in the original bootstrap, not portal installation state. */
+  portalBaseline?: z.infer<typeof portalBaselineSchema>;
   /** Root is implicit, never embedded into its own manifest. */
   stacks: Record<string, {
     state: 'pending' | 'owned' | 'deleting';
@@ -135,6 +144,7 @@ const identitySchema = z.object({
 const manifestSchema = z.object({
   version: z.literal(1),
   installation: installationSchema,
+  portalBaseline: portalBaselineSchema.optional(),
   stacks: z.record(z.string(), z.object({
     state: z.enum(['pending', 'owned', 'deleting']), template: templateSchema.optional(), accountKeys: z.array(nonempty),
     templateVersion: z.literal('1.0').optional(),

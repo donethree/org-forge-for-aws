@@ -18,7 +18,10 @@ export function templateFingerprint(template: CfnTemplate): string {
   return createHash('sha256').update(canonical(template)).digest('hex');
 }
 
-export function initialManifest(installation: InstallationIdentity, bootstrap: CfnTemplate): InventoryManifest {
+/** In-memory fact from AWS Organizations preparation and the already verified preflight root. */
+export type CreatedOrganization = Readonly<Pick<InstallationIdentity, 'managementAccountId' | 'organizationId'> & { rootId: string }>;
+
+export function initialManifest(installation: InstallationIdentity, bootstrap: CfnTemplate, created?: CreatedOrganization): InventoryManifest {
   const accounts: Record<string, AccountIdentity> = {};
   for (const [name, outputKey] of [['org-infra', 'OrgInfraAccountId'], ['source', 'SourceAccountId']]) {
     const output = bootstrap.Outputs?.[outputKey] as { Value?: { 'Fn::GetAtt'?: string[] } } | undefined;
@@ -31,7 +34,30 @@ export function initialManifest(installation: InstallationIdentity, bootstrap: C
     accounts[key] = { key, kind: 'foundation', stackName: ROOT_INVENTORY_STACK, logicalId, outputKey,
       accountName: resource.Properties?.AccountName as string, email: resource.Properties?.Email as string };
   }
-  return parseInventoryManifest({ version: 1, installation, accounts, stacks: {} });
+  if (created) {
+    const { resource } = inventoryApplicationsOu(bootstrap);
+    const root = bootstrap.Outputs?.RootId as { Value?: unknown } | undefined;
+    if (created.managementAccountId !== installation.managementAccountId || created.organizationId !== installation.organizationId ||
+        created.rootId !== root?.Value || created.rootId !== resource.Properties?.ParentId || resource.Properties?.Name !== 'Applications') {
+      throw new Error('created organization coordinates do not match the native bootstrap root');
+    }
+  }
+  return parseInventoryManifest({ version: 1, installation, accounts, stacks: {},
+    ...(created ? { portalBaseline: { version: 1, kind: 'organization-created', rootId: created.rootId } } : {}),
+  });
+}
+
+export const inventoryRevision = (manifest: InventoryManifest): string => createHash('sha256').update(canonical(manifest)).digest('hex');
+
+/** Bind the execution event to the exact CREATE manifest and ARN, not the mutable current inventory. */
+export function genesisCreateToken(rootStackId: string, manifest: InventoryManifest): string {
+  return `org-forge-genesis-v1-${createHash('sha256').update(canonical([rootStackId, manifest])).digest('hex')}`;
+}
+
+/** Dedicated native CREATE path; ordinary manifest updates cannot issue a baseline. */
+export function initialManifestTemplate(root: CfnTemplate, installation: InstallationIdentity, created: CreatedOrganization): CfnTemplate {
+  if (Object.hasOwn(root.Metadata ?? {}, 'OrgForgeInventory')) throw new Error('native bootstrap CREATE requires a fresh template without inventory');
+  return writeManifestTemplate(root, initialManifest(installation, root, created));
 }
 
 export function registerPending(
@@ -101,9 +127,11 @@ export function promoteOwned(manifest: InventoryManifest, snapshots: OwnedStackS
 export function manifestTemplate(root: CfnTemplate, manifest: InventoryManifest): CfnTemplate {
   const next = parseInventoryManifest(manifest);
   const existing = root.Metadata?.OrgForgeInventory;
+  if (next.portalBaseline && !existing) throw new Error('portal baseline requires native bootstrap CREATE');
   if (existing) {
     const old = parseInventoryManifest(existing);
     if (canonical(old.installation) !== canonical(next.installation)) throw new Error('cannot change installation identity');
+    if (canonical(old.portalBaseline ?? null) !== canonical(next.portalBaseline ?? null)) throw new Error('cannot add, remove or change portal baseline');
     for (const [name, registration] of Object.entries(old.stacks)) {
       if (next.stacks[name]?.templateVersion !== registration.templateVersion) {
         throw new Error(`cannot change project creation provenance: ${name}`);
@@ -141,17 +169,26 @@ export function manifestTemplate(root: CfnTemplate, manifest: InventoryManifest)
       if (!old.retirements?.[id] && receipt.state !== 'pending') throw new Error(`retirement requires a prior closure intent: ${id}`);
     }
   }
-  const result = structuredClone(root);
-  const output = result.Outputs?.ApplicationsOuId as { Value?: { Ref?: string } } | undefined;
+  return writeManifestTemplate(root, next);
+}
+
+export function inventoryApplicationsOu(root: CfnTemplate) {
+  const output = root.Outputs?.ApplicationsOuId as { Value?: { Ref?: string } } | undefined;
   const logicalId = output?.Value?.Ref;
-  const ou = logicalId && result.Resources[logicalId];
+  const ou = logicalId && root.Resources[logicalId];
   if (!ou || ou.Type !== 'AWS::Organizations::OrganizationalUnit' || !ou.Properties) {
     throw new Error('missing native ApplicationsOuId binding for manifest revision');
   }
-  const revision = createHash('sha256').update(canonical(next)).digest('hex');
-  const tags = (ou.Properties.Tags ?? []) as { Key: string; Value: unknown }[];
+  return { logicalId, resource: ou, properties: ou.Properties };
+}
+
+function writeManifestTemplate(root: CfnTemplate, next: InventoryManifest): CfnTemplate {
+  const result = structuredClone(root);
+  const { properties } = inventoryApplicationsOu(result);
+  const revision = inventoryRevision(next);
+  const tags = (properties.Tags ?? []) as { Key: string; Value: unknown }[];
   if (!Array.isArray(tags)) throw new Error('unsupported native OU tags');
-  ou.Properties.Tags = [...tags.filter((t) => t.Key !== 'org-forge:inventory-revision'),
+  properties.Tags = [...tags.filter((t) => t.Key !== 'org-forge:inventory-revision'),
     { Key: 'org-forge:inventory-revision', Value: revision }];
   result.Metadata = { ...result.Metadata, OrgForgeInventory: next };
   if (Buffer.byteLength(JSON.stringify(result), 'utf8') > 51_200 || Object.keys(result.Resources).length > 500 ||

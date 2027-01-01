@@ -9,6 +9,7 @@ import type { CfnTemplate } from '../lib/inventory/types.js';
 import { inventoryFixture } from './fixtures/inventory.js';
 import example from './fixtures/config.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
+import { missingRoot } from './fixtures/genesis-native.js';
 
 const config = validateOrganizationConfig(example);
 const BUILD = 'arn:aws:iam::222222222222:role/OrgForgeDeployBuildRole';
@@ -92,7 +93,7 @@ test('initial CREATE retains bootstrap-root trust until the explicit handoff', a
     let reads = 0;
     const submitted: CfnTemplate[] = [];
     await ensureManagementStack({ synthDir: dir, run: async () => ({ stdout: '', exitCode: 0 }), cfn: {
-      async describeStacks() { return { Stacks: reads++ ? [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'CREATE_COMPLETE', EnableTerminationProtection: true, Outputs: outputs }] : [] }; },
+      async describeStacks() { if (reads++ === 0) throw missingRoot(); return { Stacks: [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'CREATE_COMPLETE', EnableTerminationProtection: true, Outputs: outputs }] }; },
       async createChangeSet(input) { submitted.push(JSON.parse(input.TemplateBody as string)); }, async executeChangeSet() {}, async waitFor() {},
     } }, { config, rootId: 'r-example', installation: inventoryFixture().installation });
     expect(role(submitted[0]).Properties!.AssumeRolePolicyDocument).toEqual(role(fresh).Properties!.AssumeRolePolicyDocument);

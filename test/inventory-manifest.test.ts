@@ -10,6 +10,7 @@ import { inventoryFixture, inventorySnapshots } from './fixtures/inventory.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
 import { ensureManagementStack, ensureDeploymentTrust } from '../lib/bootstrap/ensure-management-stack.js';
 import { projectStackName } from '../lib/config/names.js';
+import { missingRoot } from './fixtures/genesis-native.js';
 
 function pending() {
   const m = parseInventoryManifest(inventoryFixture());
@@ -28,6 +29,29 @@ test('initial manifest registers original bootstrap identities without embedding
   expect(m.stacks).toEqual({});
   expect(m.accounts['foundation/source'].email).toBe('aws+source@example.com');
   expect(m.accounts['foundation/org-infra'].accountId).toBeUndefined();
+  expect(m).not.toHaveProperty('portalBaseline');
+});
+
+test('only matching native creation coordinates produce a strict immutable baseline', () => {
+  const installation = inventoryFixture().installation;
+  const fresh = rootTemplate();
+  const legacy = initialManifest(installation, fresh);
+  const fact = { managementAccountId: installation.managementAccountId, organizationId: installation.organizationId, rootId: 'r-example' };
+  const marker = { version: 1, kind: 'organization-created', rootId: 'r-example' } as const;
+  const marked = initialManifest(installation, fresh, fact);
+  expect(marked.portalBaseline).toEqual(marker);
+  expect(() => initialManifest(installation, fresh, { ...fact, organizationId: 'o-other' })).toThrow();
+  expect(() => initialManifest(installation, fresh, { ...fact, rootId: 'r-other' })).toThrow();
+  for (const invalid of [{ ...marker, installed: true }, { ...marker, version: 2 }, { ...marker, rootId: 'r-' }, null, true]) {
+    expect(() => parseInventoryManifest({ ...legacy, portalBaseline: invalid })).toThrow();
+  }
+  const legacyRoot = manifestTemplate(fresh, legacy);
+  expect(() => manifestTemplate(legacyRoot, marked)).toThrow(/baseline/i);
+  expect(() => manifestTemplate(fresh, marked)).toThrow(/baseline/i);
+  const markedRoot = { ...legacyRoot, Metadata: { ...legacyRoot.Metadata, OrgForgeInventory: marked } };
+  expect(() => manifestTemplate(markedRoot, legacy)).toThrow(/baseline/i);
+  expect(() => manifestTemplate(markedRoot, { ...marked, portalBaseline: { ...marker, rootId: 'r-other' } })).toThrow(/baseline/i);
+  expect(manifestTemplate(markedRoot, marked).Metadata?.OrgForgeInventory).toEqual(marked);
 });
 
 test('pending registration preserves historical identities and refuses conflicting retry intent', () => {
@@ -139,7 +163,7 @@ test('initial native stack creation stamps authority and stack ownership tags be
     let reads = 0;
     const creates: Record<string, unknown>[] = [];
     await ensureManagementStack({ synthDir: dir, run: async () => ({ stdout: '', exitCode: 0 }), cfn: {
-      async describeStacks() { return { Stacks: reads++ === 0 ? [] : [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'CREATE_COMPLETE', EnableTerminationProtection: true, Outputs: [
+      async describeStacks() { if (reads++ === 0) throw missingRoot(); return { Stacks: [{ StackName: 'OrgForgeBootstrapStack', StackStatus: 'CREATE_COMPLETE', EnableTerminationProtection: true, Outputs: [
         { OutputKey: 'OrgInfraAccountId', OutputValue: '222222222222' }, { OutputKey: 'SourceAccountId', OutputValue: '333333333333' },
         { OutputKey: 'InfrastructureOuId', OutputValue: 'ou-example-infra' }, { OutputKey: 'ApplicationsOuId', OutputValue: 'ou-example-apps' },
       ] }] }; },

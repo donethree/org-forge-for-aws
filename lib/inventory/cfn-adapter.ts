@@ -18,7 +18,8 @@ async function describe(client: Sender, name: string) {
   }
 }
 
-async function readStackEvidence(client: Sender, name: string, stack: Stack): Promise<OwnedStackSnapshot> {
+/** Reads the Original body and physical mappings of a described stack; caller proves ownership. */
+export async function readStackEvidence(client: Sender, name: string, stack: Stack): Promise<OwnedStackSnapshot> {
   if (!stack.StackId || !stack.StackName || !stack.StackStatus) throw new Error(`incomplete native stack identity: ${name}`);
   const out = await client.send(new GetTemplateCommand({ StackName: stack.StackId, TemplateStage: 'Original' }));
   if (!out.TemplateBody) throw new Error(`missing native template: ${name}`);

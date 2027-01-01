@@ -1,5 +1,8 @@
 import { CreateOrganizationCommand, DescribeOrganizationCommand, type OrganizationsClient } from '@aws-sdk/client-organizations';
 import { GetCallerIdentityCommand, type STSClient } from '@aws-sdk/client-sts';
+import type { CreatedOrganization } from '../inventory/manifest.js';
+import { installationIdentity, type InstallationIdentity } from '../inventory/types.js';
+import type { PreflightResult } from './preflight.js';
 
 interface OrganizationDescription { id: string; managementAccountId: string; featureSet: string }
 export interface ManagementPreparationClients {
@@ -23,9 +26,11 @@ export function createManagementPreparationClients(input: { orgs: OrganizationsC
   };
 }
 
-export async function prepareManagement(deps: ManagementPreparationClients, input: { allowCreateOrganization: boolean }): Promise<{
+interface ManagementPreparation {
   organizationId: string; managementAccountId: string; created: boolean;
-}> {
+}
+
+export async function prepareManagement(deps: ManagementPreparationClients, input: { allowCreateOrganization: boolean }): Promise<ManagementPreparation> {
   const caller = await deps.caller();
   if (!/^\d{12}$/.test(caller)) throw new Error('management preparation requires a valid live STS caller account');
   const validate = (org: OrganizationDescription | null) => {
@@ -37,10 +42,41 @@ export async function prepareManagement(deps: ManagementPreparationClients, inpu
   let org = await deps.describe(); let created = false;
   if (org === null) {
     if (input.allowCreateOrganization !== true) throw new Error('no organization exists: creation is a separate explicit mutation; run bootstrap with --create-organization to consent to ALL features');
-    validate(await deps.createAllFeatures()); created = true;
+    const newOrganization = validate(await deps.createAllFeatures());
     if (await deps.caller() !== caller) throw new Error('live STS caller changed during organization creation: inspect management ownership before retrying');
-    org = await deps.describe();
+    org = validate(await deps.describe());
+    if (org.id !== newOrganization.id) throw new Error('organization changed after creation: inspect management ownership before retrying');
+    created = true;
   }
   const verified = validate(org);
   return { organizationId: verified.id, managementAccountId: verified.managementAccountId, created };
+}
+
+/** Gate the existing post-preflight root handoff. No creation eligibility survives a prerequisite stop. */
+export async function prepareManagementStackHandoff(input: {
+  preparation: ManagementPreparation;
+  preflight: PreflightResult;
+  hasExistingInventory: boolean;
+  installation: Pick<InstallationIdentity, 'organizationName' | 'homeRegion'>;
+  readOrganization(): Promise<{ Id?: string; MasterAccountId?: string } | undefined>;
+}): Promise<{ status: 'awaiting-prerequisites'; pending: string[] } | {
+  status: 'ready'; stack: { rootId: string; installation: InstallationIdentity; createdOrganization?: CreatedOrganization };
+}> {
+  const { preparation, preflight } = input;
+  if (!preflight.failures.length && preflight.pending?.length) return { status: 'awaiting-prerequisites', pending: preflight.pending };
+  if (!preflight.ok) {
+    throw new Error(`preflight failed before stack mutation: fix the items above, then rerun${preparation.created ? `; organization ${preparation.organizationId} was already explicitly created` : ' (no changes were made)'}`);
+  }
+  const { callerAccountId, rootId } = preflight;
+  if (!rootId) throw new Error('organization root identity is unavailable after bootstrap preflight');
+  const org = await input.readOrganization();
+  if (org?.Id !== preparation.organizationId || org.MasterAccountId !== preparation.managementAccountId ||
+      callerAccountId !== preparation.managementAccountId) throw new Error('organization management identity changed during bootstrap preparation');
+  const { organizationName, homeRegion } = input.installation;
+  const installation = installationIdentity({ managementAccountId: callerAccountId, organizationId: org.Id, organizationName, homeRegion });
+  return { status: 'ready', stack: { rootId, installation,
+    ...(preparation.created === true && !input.hasExistingInventory ? { createdOrganization: {
+      organizationId: preparation.organizationId, managementAccountId: preparation.managementAccountId, rootId,
+    } } : {}),
+  } };
 }

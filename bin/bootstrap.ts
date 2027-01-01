@@ -23,7 +23,7 @@ import { createInventoryReader } from '../lib/inventory/cfn-adapter.js';
 import { persistManifest, templateFingerprint } from '../lib/inventory/manifest.js';
 import { assertBootstrapGitPrerequisites, assertCommittedBootstrapSource, commitGeneratedFile, ensureInitialGitRevision } from '../lib/bootstrap/ensure-git-source.js';
 import { createHandoffClient, verifyPipelineHandoff } from '../lib/bootstrap/pipeline-handoff.js';
-import { createManagementPreparationClients, prepareManagement } from '../lib/bootstrap/prepare-management.js';
+import { createManagementPreparationClients, prepareManagement, prepareManagementStackHandoff } from '../lib/bootstrap/prepare-management.js';
 import { parseInstallationArgs } from '../lib/bootstrap/installation-args.js';
 import type { BootstrapOutcome } from '../lib/bootstrap/outcome.js';
 import { identityWorkFromInventory, readOrganizationRoot, reportPreflightMessages, runPreflight } from '../lib/bootstrap/preflight.js';
@@ -31,7 +31,7 @@ import { listSsoDelegatedAccounts } from '../lib/bootstrap/sso-delegation.js';
 import { runCommand } from '../lib/bootstrap/run-command.js';
 import { loadLiveInventory } from '../lib/inventory/live-reader.js';
 import { assertImmutableIdentities } from '../lib/inventory/reconcile.js';
-import { installationIdentity, ROOT_INVENTORY_STACK } from '../lib/inventory/types.js';
+import { ROOT_INVENTORY_STACK } from '../lib/inventory/types.js';
 import { generatedFromInventory } from '../lib/config/live-context.js';
 import { formatGeneratedConfig, writeDiscoveredGenerated, type GeneratedConfig } from '../lib/config/generate.js';
 import { validateOrganizationConfig } from '../lib/config/schema.js';
@@ -121,23 +121,23 @@ async function main(): Promise<BootstrapOutcome> {
     throw credentialError(error, 'preflight');
   });
   reportPreflightMessages(preflight);
-  if (!preflight.failures.length && preflight.pending?.length) return { status: 'awaiting-prerequisites', pending: preflight.pending };
-  if (!preflight.ok) {
-    throw new Error(`preflight failed before stack mutation: fix the items above, then rerun${preparation.created ? `; organization ${preparation.organizationId} was already explicitly created` : ' (no changes were made)'}`);
-  }
-  const callerAccountId = preflight.callerAccountId!;
-  const rootId = preflight.rootId!;
+  const handoff = await prepareManagementStackHandoff({ preparation, preflight, hasExistingInventory: existingInventory !== null,
+    installation: { organizationName: config.organizationName, homeRegion: region },
+    async readOrganization() {
+      return (await orgs.send(new DescribeOrganizationCommand({})).catch((error) => {
+        throw credentialError(error, 'describe organization');
+      })).Organization;
+    },
+  });
+  if (handoff.status === 'awaiting-prerequisites') return handoff;
+  const { rootId, installation: { managementAccountId: callerAccountId, organizationId } } = handoff.stack;
 
   // Persist pre-deploy discovery FIRST: the management-stack synth renders
   // OUs under this root, so a placeholder root here would CREATE under it.
-  const orgPre = await orgs.send(new DescribeOrganizationCommand({})).catch((error) => {
-    throw credentialError(error, 'describe organization');
-  });
-  if (orgPre.Organization?.Id !== preparation.organizationId || orgPre.Organization.MasterAccountId !== preparation.managementAccountId) throw new Error('organization management identity changed during bootstrap preparation');
   if (existingProjection) writeFileSync('config/organization.generated.ts', formatGeneratedConfig(existingProjection));
   else writeDiscoveredGenerated('config/organization.generated.ts', {
     managementAccountId: callerAccountId,
-    organizationId: orgPre.Organization?.Id ?? '',
+    organizationId,
     rootId,
     homeRegion: region,
   });
@@ -145,10 +145,7 @@ async function main(): Promise<BootstrapOutcome> {
   const cfn = createNativeCfnClient(cfnClient, { mapError: credentialError });
 
   await assertCommittedBootstrapSource({ run: runCommand }, { workdir: process.cwd(), expectedSourceFingerprint });
-  const ids = await ensureManagementStack({ cfn, run: runCommand }, { config, rootId,
-    installation: installationIdentity({ managementAccountId: callerAccountId, organizationId: orgPre.Organization?.Id ?? '',
-      organizationName: config.organizationName, homeRegion: region }),
-  });
+  const ids = await ensureManagementStack({ cfn, run: runCommand }, { config, ...handoff.stack });
 
   if (identityWork !== 'none') {
     const delegation = await ensureDelegatedAdmin(

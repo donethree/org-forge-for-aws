@@ -1,6 +1,6 @@
 import {
   ROOT_INVENTORY_STACK, parseInventoryManifest,
-  type CfnTemplate, type InstallationIdentity, type InventorySnapshot, type OwnedStackSnapshot,
+  type AccountIdentity, type CfnTemplate, type InstallationIdentity, type InventorySnapshot, type OwnedStackSnapshot,
 } from './types.js';
 
 export interface InventoryReader {
@@ -34,6 +34,29 @@ function validateStack(stack: OwnedStackSnapshot, expected: InstallationIdentity
   }
 }
 
+export function verifyInventoryRoot(root: OwnedStackSnapshot, expected: InstallationIdentity) {
+  validateStack(root, expected, ROOT_INVENTORY_STACK);
+  const manifest = parseInventoryManifest(root.template.Metadata?.OrgForgeInventory);
+  for (const key of Object.keys(expected) as (keyof InstallationIdentity)[]) {
+    if (manifest.installation[key] !== expected[key]) throw new Error(`installation mismatch: ${key}`);
+  }
+  return manifest;
+}
+
+export function verifyInventoryAccount(owner: OwnedStackSnapshot, account: AccountIdentity): string {
+  const resource = owner.template.Resources[account.logicalId];
+  if (resource?.Type !== 'AWS::Organizations::Account' || resource.Properties?.AccountName !== account.accountName ||
+      resource.Properties?.Email !== account.email) {
+    throw new Error(`account ${account.key} native resource identity disagrees with inventory`);
+  }
+  const physicalId = owner.physicalIds[account.logicalId];
+  if (!physicalId || !/^\d{12}$/.test(physicalId) || owner.outputs[account.outputKey] !== physicalId ||
+      (account.accountId !== undefined && account.accountId !== physicalId)) {
+    throw new Error(`account ${account.key} physical ID and output disagree or are missing`);
+  }
+  return physicalId;
+}
+
 /** Reads native ownership, never substitutes a checked-in generated account ID. */
 export async function loadInventory(
   reader: InventoryReader,
@@ -45,11 +68,7 @@ export async function loadInventory(
     if (mode === 'bootstrap' && (await reader.listOwnedStackNames(expected.installationId)).length === 0) return null;
     throw new Error('missing root inventory stack: recovery: inspect existing ownership; do not recreate accounts');
   }
-  validateStack(root, expected, ROOT_INVENTORY_STACK);
-  const manifest = parseInventoryManifest(root.template.Metadata?.OrgForgeInventory);
-  for (const key of Object.keys(expected) as (keyof InstallationIdentity)[]) {
-    if (manifest.installation[key] !== expected[key]) throw new Error(`installation mismatch: ${key}`);
-  }
+  const manifest = verifyInventoryRoot(root, expected);
   const stacks: Record<string, OwnedStackSnapshot> = { [ROOT_INVENTORY_STACK]: root };
   for (const [name, registration] of Object.entries(manifest.stacks)) {
     const stack = await reader.readStack(name, pendingScpCreate(manifest, name));
@@ -74,16 +93,7 @@ export async function loadInventory(
     const planned = manifest.stacks[account.stackName]?.template?.Resources[account.logicalId];
     if (!resource && !account.accountId && planned?.Type === 'AWS::Organizations::Account' &&
         planned.Properties?.AccountName === account.accountName && planned.Properties?.Email === account.email) continue;
-    if (resource?.Type !== 'AWS::Organizations::Account' ||
-        resource.Properties?.AccountName !== account.accountName || resource.Properties?.Email !== account.email) {
-      throw new Error(`account ${key} native resource identity disagrees with inventory`);
-    }
-    const physicalId = owner.physicalIds[account.logicalId];
-    const outputId = owner.outputs[account.outputKey];
-    if (!physicalId || !/^\d{12}$/.test(physicalId) || outputId !== physicalId ||
-        (account.accountId !== undefined && account.accountId !== physicalId)) {
-      throw new Error(`account ${key} physical ID and output disagree or are missing`);
-    }
+    const physicalId = verifyInventoryAccount(owner, account);
     if (discoveredIds.has(physicalId)) throw new Error(`duplicate discovered account ID for ${key}`);
     discoveredIds.add(physicalId);
     account.accountId = physicalId;

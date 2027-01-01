@@ -48,6 +48,14 @@ test('post-create identity or organization drift aborts before any stack can be 
   await expect(prepareManagement({ ...f.deps, async caller() { return callerReads++ ? '222222222222' : '111111111111'; } }, { allowCreateOrganization: true })).rejects.toThrow(/caller|management/i);
 });
 
+test('a post-create describe of a different organization cannot certify its creation', async () => {
+  const f = fixture(null);
+  await expect(prepareManagement({ ...f.deps, async createAllFeatures() {
+    await f.deps.createAllFeatures();
+    return { ...organization, id: 'o-different' };
+  } }, { allowCreateOrganization: true })).rejects.toThrow(/organization.*changed/i);
+});
+
 test('real SDK request shapes create ALL only on the positive not-in-use exception and read no unrelated accounts', async () => {
   const commands: { name: string; input: any }[] = []; let live = false;
   const orgs = { async send(command: any) {

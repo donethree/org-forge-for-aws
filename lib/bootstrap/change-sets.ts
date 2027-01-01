@@ -30,19 +30,23 @@ export async function waitForCloudFormation(client: CloudFormationClient, state:
 export async function createReadyChangeSet(
   cfn: CfnClient,
   input: { stackName: string; changeSetType: 'CREATE' | 'UPDATE'; templateBody: string; tags?: Record<string, string>; guard?: ChangeGuard;
-    beforeExecute?: () => Promise<void> },
+    beforeExecute?: () => Promise<void>;
+    pinCreate?: (created: { StackId?: string; Id?: string } | undefined, name: string) => { StackName: string; ChangeSetName: string; ClientRequestToken: string } },
 ): Promise<'created' | 'no-changes'> {
   const params = { StackName: input.stackName, ChangeSetName: `org-forge-${randomUUID()}` };
   if (input.guard && (input.changeSetType !== 'UPDATE' || !cfn.describeChangeSet || !/^arn:aws:cloudformation:[^:]+:\d{12}:stack\//.test(input.stackName))) {
     throw new Error('guarded change set requires a native stack ARN and a paginated change-set reader');
   }
   let changeSetId: unknown;
+  let pinnedCreate: ReturnType<NonNullable<typeof input.pinCreate>> | undefined;
+  if (input.pinCreate && input.changeSetType !== 'CREATE') throw new Error('native CREATE pin is only supported for CREATE');
   try {
     const created = await cfn.createChangeSet({ ...params, ChangeSetType: input.changeSetType, TemplateBody: input.templateBody, Capabilities: ['CAPABILITY_NAMED_IAM'],
       ...(input.tags ? { Tags: Object.entries(input.tags).map(([Key, Value]) => ({ Key, Value })) } : {}),
-    });
-    changeSetId = (created as { Id?: string } | undefined)?.Id;
-    await cfn.waitFor('ChangeSetCreateComplete', params);
+    }) as { StackId?: string; Id?: string } | undefined;
+    changeSetId = created?.Id;
+    pinnedCreate = input.pinCreate?.(created, params.ChangeSetName);
+    await cfn.waitFor('ChangeSetCreateComplete', pinnedCreate ? { StackName: pinnedCreate.StackName, ChangeSetName: pinnedCreate.ChangeSetName } : params);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (input.changeSetType === 'UPDATE' && isEmptyChangeSetMessage(message)) {
@@ -77,6 +81,6 @@ export async function createReadyChangeSet(
     return 'created';
   }
   await input.beforeExecute?.();
-  await cfn.executeChangeSet(params);
+  await cfn.executeChangeSet(pinnedCreate ?? params);
   return 'created';
 }

@@ -32,6 +32,22 @@ function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+function assertUniqueTopLevelMembers(json: string): void {
+  // JSON.parse has already validated the bounded object. Only string tokens followed
+  // by a colon at depth one are member names; parse those tokens to resolve escapes.
+  const seen = new Set<string>();
+  let depth = 0;
+  for (const [token, name, colon] of json.matchAll(/("(?:[^"\\]|\\.)*")(?:[ \t\r\n]*(:))?|[{}\[\]]/g)) {
+    if (token === '{' || token === '[') ++depth;
+    else if (token === '}' || token === ']') --depth;
+    else if (depth === 1 && colon) {
+      const key: string = JSON.parse(name);
+      if (seen.has(key)) throw unavailable();
+      seen.add(key);
+    }
+  }
+}
+
 async function boundedBody(body: unknown, signal: AbortSignal): Promise<Uint8Array> {
   if (body instanceof Uint8Array && body.byteLength <= maxBodyBytes) return body;
   if (!(body instanceof Readable)) throw unavailable();
@@ -70,11 +86,13 @@ function exactRead(arn: string, signal: AbortSignal) {
       if (object(response) && response.body instanceof Readable) response.body.destroy();
       throw unavailable();
     }
-    // The native SDK maps the JSON HTTP payload to `subscription`, but drops null members.
-    // Reject an explicitly present scheduledChange before native decoding of the bounded bytes.
+    // The SDK drops null members and silently uses the last value for duplicate keys.
+    // Reject either ambiguity before handing the original bytes back to the SDK.
     const bytes = await boundedBody(response.body, signal);
-    const wire: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    const json = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    const wire: unknown = JSON.parse(json);
     if (!object(wire) || Object.hasOwn(wire, 'scheduledChange')) throw unavailable();
+    assertUniqueTopLevelMembers(json);
     response.body = bytes;
     return result;
   }, { step: 'deserialize', priority: 'low', name: 'portalSubscriptionSingleDispatch' });

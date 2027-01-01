@@ -171,6 +171,27 @@ describe('portal subscription readback with the pinned SDK and in-memory HTTP', 
   });
 
   it.each([
+    ['paid tier before Free', '"planTier":"PRO"'],
+    ['escaped tier before Free', String.raw`"plan\u0054ier":"BUSINESS"`],
+    ['failed status before Active', '"status":"FAILED"'],
+    ['identical values', '"planFamily":"CloudFront"'],
+  ])('rejects duplicate top-level subscription members: %s', async (_case, firstMember) => {
+    const ready = JSON.stringify(wireSubscription);
+    const f = offlineSdk(200, `{\n ${firstMember},\n ${ready.slice(1)}`);
+    const result = f.read();
+    await expect(result).rejects.toThrow(unavailable);
+    await expect(result).rejects.not.toHaveProperty('cause');
+    expect(f.handle).toHaveBeenCalledOnce();
+    expect(f.credentials).not.toHaveBeenCalled();
+  });
+
+  it('accepts unique escaped top-level keys, with nested keys and JSON-like text in values', async () => {
+    const extra = { future: [{ planTier: 'PRO' }], statusReason: 'text with braces {[]} and an escaped "planTier": key' };
+    const body = JSON.stringify({ ...extra, ...wireSubscription }).replace('"planTier":"FREE"', String.raw`"plan\u0054ier" : "FREE"`);
+    await expect(offlineSdk(200, body).read()).resolves.toEqual(observation);
+  });
+
+  it.each([
     [403, { __type: 'AccessDeniedException', message: privateDetail }],
     [429, { __type: 'ThrottlingException', message: privateDetail }],
     [500, { __type: 'InternalServerException', message: privateDetail }],
