@@ -43,9 +43,11 @@ test('a real archive contains committed safe blobs and replacement config, never
     expect(readFileSync(join(extracted, 'config/organization.generated.ts'), 'utf8')).toContain("managementAccountId: ''");
     const imports = ['organization.config.ts', 'organization.generated.ts'].map((name) => `import(${JSON.stringify(pathToFileURL(join(extracted, 'config', name)).href)})`).join(',');
     const loaded = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
-      `const [c,g]=await Promise.all([${imports}]);console.log(JSON.stringify({organizationName:c.default.organizationName,projects:c.default.projects,managementAccountId:g.default.managementAccountId}));`],
+      `const [c,g]=await Promise.all([${imports}]);console.log(JSON.stringify({organizationName:c.default.organizationName,foundation:c.default.foundation,projects:c.default.projects,managementAccountId:g.default.managementAccountId,accountIds:g.default.accountIds}));`],
     { encoding: 'utf8', timeout: 30_000 });
-    expect(JSON.parse(loaded)).toEqual({ organizationName: 'example-org', projects: [], managementAccountId: '' });
+    expect(JSON.parse(loaded)).toEqual({ organizationName: 'example-org',
+      foundation: { orgInfra: { accountName: 'org-infra' }, dns: { accountName: 'dns', enabled: true } },
+      projects: [], managementAccountId: '', accountIds: { orgInfra: '' } });
     expect(readdirSync(f.root).sort()).toEqual(['extracted', 'repo', "template 'quoted'.zip"].sort());
     await expect(packageTemplate({ repository: f.repository, revision: 'HEAD', output: f.output })).rejects.toThrow(/exist/i);
   } finally { rmSync(f.root, { recursive: true, force: true }); }
